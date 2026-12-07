@@ -5,6 +5,38 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Upgrade notes
+
+In `alchemy.run.ts`:
+
+- `apps` is now `ssoApps`.
+- `Team({ slug })` is now `Team({ handle })`.
+- AI features sit under the module that offers them:
+  `ai: { features: { email: { classification, translation } } }`.
+
+For integrations:
+
+- Webhook payloads have a documented shape. `email.*` events no longer carry
+  `aiClassification`, `transportState`, `transportError` or
+  `deliveryStatuses`, and `authentication` is a short summary. In `mailbox.*`
+  events, `members` sits next to `mailbox`, with `permissions` in place of
+  `canSend`. See [Webhooks](https://openworkspace.dev/docs/webhooks).
+- The MCP tool `list_addresses` is now `list_workspace_mailboxes`.
+- `/api` is the web app's own and can change in any release. Use MCP, JMAP
+  and webhooks.
+
+For module authors: packages export only their public entry points, and
+`hono`, `drizzle-orm`, `react` and `zod` are peer dependencies.
+
+### Changed
+
+- A mail domain must be a zone of its own: a deploy with a subdomain in
+  `domains` stops before setting up mail.
+- Removing `backups` keeps the backup bucket instead of failing every later
+  deploy.
+
 ## 0.7.5 — 2026-12-06
 
 ### Changed
