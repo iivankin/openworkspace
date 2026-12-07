@@ -18,6 +18,9 @@ export class WorkspaceError extends Error {
   }
 }
 
+/** The workspace runs another release's API (`checkRelease`): every request would be refused. */
+const RELEASE_MISMATCH = "release_mismatch";
+
 export function isSignInFailure(cause: unknown) {
   return (
     cause instanceof SignInError ||
@@ -36,7 +39,9 @@ export function failureKind(cause: unknown) {
 
   if (!(cause instanceof WorkspaceError)) return "retry";
 
-  if ([403, 404].includes(cause.status)) return "fatal";
+  if ([403, 404].includes(cause.status) || cause.code === RELEASE_MISMATCH) {
+    return "fatal";
+  }
 
   return cause.status === 429 || cause.status >= 500 ? "retry" : "item";
 }
@@ -100,7 +105,8 @@ async function checkRelease(response: Response) {
 
   throw new WorkspaceError(
     0,
-    `The workspace runs OpenWorkspace ${running}, and this is the CLI of ${versions.openWorkspace}. Run it as bunx @open-workspace/create@${running} instead.`
+    `The workspace runs OpenWorkspace ${running}, and this is the CLI of ${versions.openWorkspace}. Run it as bunx @open-workspace/create@${running} instead.`,
+    RELEASE_MISMATCH
   );
 }
 

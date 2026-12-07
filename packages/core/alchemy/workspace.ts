@@ -679,6 +679,11 @@ function checkAiFeatures(
  * so a mistake fails the deploy.
  */
 function workspaceConfig(props: OpenWorkspaceProps) {
+  // Before 1.0 it was `apps`; ignored, it would remove every declared app.
+  if ("apps" in props) {
+    throw new Error("OpenWorkspace({ apps }) is now `ssoApps`");
+  }
+
   // The entry writes it as JSON, which leaves out an `ai` that is undefined.
   const input: WorkspaceConfigInput = {
     domains: props.domains,

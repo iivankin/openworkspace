@@ -20,8 +20,9 @@ For integrations:
 
 - Webhook payloads have a documented shape. `email.*` events no longer carry
   `aiClassification`, `transportState`, `transportError` or
-  `deliveryStatuses`, and `authentication` is a short summary. In `mailbox.*`
-  events, `members` sits next to `mailbox`, with `permissions` in place of
+  `deliveryStatuses`, `from` is one address or null instead of a list, and
+  `authentication` is a short summary. In `mailbox.*` events, `mailbox` has
+  no `domain`, and `members` sits next to it, with `permissions` in place of
   `canSend`. See [Webhooks](https://openworkspace.dev/docs/webhooks).
 - The MCP tool `list_addresses` is now `list_workspace_mailboxes`.
 - `/api` is the web app's own and can change in any release. Use MCP, JMAP
