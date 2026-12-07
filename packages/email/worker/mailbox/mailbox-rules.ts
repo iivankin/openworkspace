@@ -298,7 +298,7 @@ export async function mailboxReaders(m: MailboxContext) {
 export function getMailboxAiSettings(m: MailboxContext) {
   return {
     configuration: aiConfiguration(m),
-    globalEnabled: aiFeatureEnabled("classification"),
+    globalEnabled: aiFeatureEnabled("email.classification"),
   };
 }
 

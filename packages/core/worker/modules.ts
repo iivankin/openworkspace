@@ -646,7 +646,30 @@ export function installModules(modules: readonly WorkspaceModule[]) {
     );
   }
 
+  const aliases = new Set<string>();
+
   for (const module of modules) {
+    const own = new Set(module.oauthScopes?.scopes.map((scope) => scope.id));
+
+    // An alias names some of the module's own scopes, under a name no scope
+    // and no other alias has.
+    for (const [alias, stands] of Object.entries(
+      module.oauthScopes?.aliases ?? {}
+    )) {
+      if (
+        scopes.has(alias) ||
+        aliases.has(alias) ||
+        !stands.length ||
+        !stands.every((scope) => own.has(scope))
+      ) {
+        throw new Error(
+          `Scope alias ${alias} of module ${module.name} is already defined, or names scopes that aren't the module's`
+        );
+      }
+
+      aliases.add(alias);
+    }
+
     for (const [event, declaration] of Object.entries(
       module.webhookEvents ?? {}
     )) {

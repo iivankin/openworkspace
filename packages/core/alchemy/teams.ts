@@ -8,7 +8,7 @@ import { declaredTeamSchema } from "../shared/team-declarations.ts";
 export type TeamProps = {
   name: string;
   /** The handle SSO apps see and an app's `access` names, such as stripe-admins. */
-  slug: string;
+  handle: string;
   description?: string;
 };
 
@@ -16,7 +16,7 @@ export type Team = Resource<
   "OpenWorkspace.Team",
   TeamProps,
   {
-    slug: string;
+    handle: string;
     /** What the Worker stores. */
     declaration: Redacted.Redacted<string>;
   }
@@ -34,12 +34,12 @@ const teamProvider = Provider.succeed(Team, {
     Effect.sync(() => {
       const declaration = declaredTeamSchema.parse({
         name: news.name,
-        slug: news.slug,
+        slug: news.handle,
         description: news.description ?? null,
       });
 
       return {
-        slug: declaration.slug,
+        handle: declaration.slug,
         declaration: Redacted.make(JSON.stringify(declaration)),
       };
     }),

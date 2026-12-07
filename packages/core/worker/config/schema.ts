@@ -125,7 +125,8 @@ const aiFeatureName = z
   .string()
   .regex(/^[a-z][a-z0-9_]*$/u, "Use lowercase letters, digits and underscores");
 
-export type AiFeature = string;
+/** A feature as the Worker asks for it: the module's name, a dot, and the feature's, e.g. "email.translation". */
+export type AiFeature = `${string}.${string}`;
 
 const aiSchema = z
   .object({
@@ -136,22 +137,31 @@ const aiSchema = z
         "Model providers by a name of your choice, referenced from each feature"
       ),
     features: z
-      .record(aiFeatureName, featureSchema)
+      .record(
+        z.string().min(1).describe("A module's name, e.g. email"),
+        z.record(aiFeatureName, featureSchema)
+      )
       .default({})
       .describe(
-        "AI features by name, as the modules offer them; one that is missing is off"
+        "AI features by module, then by name, as the modules offer them; one that is missing is off"
       ),
   })
   .strict()
   .superRefine((ai, context) => {
-    for (const [feature, setting] of Object.entries(ai.features)) {
+    const features = Object.entries(ai.features).flatMap(([module, own]) =>
+      Object.entries(own).map(
+        ([name, setting]) => [[module, name], setting] as const
+      )
+    );
+
+    for (const [feature, setting] of features) {
       if (!setting.enabled) continue;
       const provider = ai.providers[setting.provider];
 
       if (!provider) {
         context.addIssue({
           code: "custom",
-          path: ["features", feature, "provider"],
+          path: ["features", ...feature, "provider"],
           message: `Declare the ${setting.provider} provider under ai.providers`,
         });
       } else if (
@@ -160,7 +170,7 @@ const aiSchema = z
       ) {
         context.addIssue({
           code: "custom",
-          path: ["features", feature, "model"],
+          path: ["features", ...feature, "model"],
           message:
             "Cloudflare models are @cf/..., dynamic/..., or openai/..., anthropic/..., google/... from the AI Gateway catalog",
         });

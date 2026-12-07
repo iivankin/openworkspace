@@ -1470,7 +1470,7 @@ export const mailRoutes = new Hono<AppEnv>()
         folderId: view.folderId,
         hasIncoming: view.hasIncoming,
         hasOutgoing: view.hasOutgoing,
-        translationEnabled: aiFeatureEnabled("translation"),
+        translationEnabled: aiFeatureEnabled("email.translation"),
         messageCount: view.messageCount,
         unreadCount: view.unreadCount,
         nextCursor: view.next ? encodeConversationCursor(view.next) : null,
@@ -1633,8 +1633,8 @@ export const mailRoutes = new Hono<AppEnv>()
         return apiError(c, 403, "FORBIDDEN", "Mailbox access is required");
       }
 
-      const model = aiFeatureEnabled("translation")
-        ? await aiModel(c.env, "translation")
+      const model = aiFeatureEnabled("email.translation")
+        ? await aiModel(c.env, "email.translation")
         : null;
 
       if (!model) {

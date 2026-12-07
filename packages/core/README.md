@@ -33,17 +33,21 @@ export default Alchemy.Stack(
 );
 ```
 
-| Prop       |                                                              |
-| ---------- | ------------------------------------------------------------ |
-| `hostname` | Where the app is served, in a zone of the account. Required. |
-| `domains`  | Mail domains, primary first. Required.                       |
-| `ai`       | AI providers and the features that use them.                 |
-| `backups`  | Daily snapshots to a bucket of their own, e.g. `{}`.         |
-| `modules`  | Workspace modules, such as `Email()`.                        |
-| `apps`     | Single sign-on apps declared in code.                        |
-| `webhooks` | Webhook endpoints declared in code.                          |
-| `env`      | Extra Worker bindings or variables.                          |
-| `dev`      | The local server for `bun run dev`, e.g. `{ port: 5173 }`.   |
+| Prop          |                                                              |
+| ------------- | ------------------------------------------------------------ |
+| `hostname`    | Where the app is served, in a zone of the account. Required. |
+| `domains`     | Mail domains, primary first. Required.                       |
+| `ai`          | AI providers and the features that use them.                 |
+| `backups`     | Daily snapshots to a bucket of their own, e.g. `{}`.         |
+| `signIn`      | Hardware passkeys or device-bound sessions only.             |
+| `webfinger`   | WebFinger on each domain, for apps such as Tailscale.        |
+| `modules`     | Workspace modules, such as `Email()`.                        |
+| `ssoApps`     | Single sign-on apps declared in code.                        |
+| `webhooks`    | Webhook endpoints declared in code.                          |
+| `teams`       | Teams declared in code.                                      |
+| `pushContact` | The contact push services see instead of the app's URL.      |
+| `env`         | Extra Worker bindings or variables.                          |
+| `dev`         | The local server for `bun run dev`, e.g. `{ port: 5173 }`.   |
 
 ## Documentation
 

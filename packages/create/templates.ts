@@ -80,8 +80,10 @@ function aiOption(ai: ProjectAnswers["ai"]) {
     ai: {
       providers: { cloudflare: { type: "cloudflare" } },
       features: {
-        classification: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "medium" },
-        translation: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "none" },
+        email: {
+          classification: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "medium" },
+          translation: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "none" },
+        },
       },
     },`;
     }
@@ -92,8 +94,10 @@ function aiOption(ai: ProjectAnswers["ai"]) {
     ai: {
       providers: { openai: { type: "openai", apiKeyEnv: "OPENAI_API_KEY" } },
       features: {
-        classification: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "medium" },
-        translation: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "none" },
+        email: {
+          classification: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "medium" },
+          translation: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "none" },
+        },
       },
     },`;
     }
@@ -104,8 +108,10 @@ function aiOption(ai: ProjectAnswers["ai"]) {
     ai: {
       providers: { anthropic: { type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" } },
       features: {
-        classification: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
-        translation: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
+        email: {
+          classification: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
+          translation: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
+        },
       },
     },`;
     }
@@ -134,7 +140,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     // Single sign-on apps can be declared here instead of in the admin UI,
     // SCIM provisioning included (the token is a secret from .env, never a
-    // plain string), and passed to OpenWorkspace as apps: [grafana]:
+    // plain string), and passed to OpenWorkspace as ssoApps: [grafana]:
     //   const grafana = yield* OidcClient("Grafana", {
     //     name: "Grafana",
     //     redirectUris: ["https://grafana.example.com/login/generic_oauth"],

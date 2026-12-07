@@ -117,9 +117,9 @@ import * as Config from "effect/Config";
 Effect.gen(function* () {
   const engineering = yield* Team("Engineering", {
     name: "Engineering",
-    slug: "engineering",
+    handle: "engineering",
   });
-  const sre = yield* Team("Sre", { name: "SRE", slug: "sre" });
+  const sre = yield* Team("Sre", { name: "SRE", handle: "sre" });
   const grafana = yield* OidcClient("Grafana", {
     name: "Grafana",
     redirectUris: ["https://grafana.acme.com/login/generic_oauth"],
@@ -136,7 +136,7 @@ Effect.gen(function* () {
     domains: ["acme.com"],
     modules: [Email()],
     teams: [engineering, sre],
-    apps: [grafana],
+    ssoApps: [grafana],
   });
   return { issuer: workspace.oidc.issuer };
 });
@@ -183,7 +183,7 @@ Effect.gen(function* () {
   const workspace = yield* OpenWorkspace({
     hostname: "mail.acme.com",
     domains: ["acme.com"],
-    apps: [access],
+    ssoApps: [access],
   });
   yield* Cloudflare.Access.IdentityProvider("WorkspaceLogin", {
     name: "Acme Workspace", // shown on the Access sign-in page
@@ -220,7 +220,7 @@ const access = yield* SamlApp("CloudflareAccess", {
   attributes: { groups: "groups" },
   allowIdpInitiated: false,
 });
-// … OpenWorkspace({ …, apps: [access] }) as above, then:
+// … OpenWorkspace({ …, ssoApps: [access] }) as above, then:
 yield* Cloudflare.Access.IdentityProvider("WorkspaceLogin", {
   name: "Acme Workspace",
   type: "saml",

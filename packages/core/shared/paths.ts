@@ -29,3 +29,6 @@ export const coreWorkerFirst = [
   ...workerFirstPatterns(CORE_PATHS.saml),
   CORE_PATHS.webManifest,
 ];
+
+/** The response header naming the release a signed-in caller's API is (worker/workspace.ts). */
+export const VERSION_HEADER = "OpenWorkspace-Version";

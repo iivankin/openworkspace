@@ -4,8 +4,10 @@ import { HTTPException } from "hono/http-exception";
 import { timing } from "hono/timing";
 import { z } from "zod";
 
+// Bundling the manifest import pins it to the deployed Worker's version.
+import { version } from "../package.json" with { type: "json" };
 import { CORE_CRON } from "../shared/crons";
-import { CORE_PATHS } from "../shared/paths";
+import { CORE_PATHS, VERSION_HEADER } from "../shared/paths";
 import { coreQueueRoles } from "../shared/queues";
 import type { CoreQueueRole } from "../shared/queues";
 import { coreAccountApi, accountApi, resetAccountApi } from "./account-api";
@@ -107,7 +109,21 @@ function offHost(request: Request, env: AppEnv["Bindings"]) {
 
 /** Core's routes; the browser's typed client is built from these. */
 export const coreApp = new Hono<AppEnv>()
-  .use("/api/*", verifySameOrigin)
+  .use("/api/*", verifySameOrigin, async (c, next) => {
+    await next();
+
+    // For the create CLI, which checks it speaks this release's API; only
+    // to someone signed in. A WebSocket upgrade's answer is left as it is,
+    // and one whose headers can't change (a Durable Object's) is copied.
+    if (!c.get("user") || c.res.status === 101) return;
+
+    try {
+      c.res.headers.set(VERSION_HEADER, version);
+    } catch {
+      c.res = new Response(c.res.body, c.res);
+      c.res.headers.set(VERSION_HEADER, version);
+    }
+  })
   .get("/api/health", (c) => c.json({ ok: true as const }))
   .get("/api/modules", (c) =>
     c.json({

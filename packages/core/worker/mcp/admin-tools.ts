@@ -118,7 +118,7 @@ export function registerAdminTools(
       outputSchema: administrationOutput,
       title: "Get account administration",
       description:
-        "List what you may administer: the workspace's domains, people with what they may manage, teams and their members, and SSO applications with the teams that may use them. Sections you have no permission for come back empty. Modules list their own, such as addresses (list_addresses).",
+        "List what you may administer: the workspace's domains, people with what they may manage, teams and their members, and SSO applications with the teams that may use them. Sections you have no permission for come back empty. Modules list their own, such as mailboxes (list_workspace_mailboxes).",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

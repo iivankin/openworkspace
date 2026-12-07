@@ -31,17 +31,19 @@ export const configured = Alchemy.Stack(
         anthropic: { type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" },
       },
       features: {
-        classification: {
-          enabled: true,
-          provider: "cloudflare",
-          model: "openai/gpt-6-luna",
-          reasoning: "medium",
-        },
-        translation: {
-          enabled: true,
-          provider: "anthropic",
-          model: "claude-haiku-5-5",
-          reasoning: "none",
+        email: {
+          classification: {
+            enabled: true,
+            provider: "cloudflare",
+            model: "openai/gpt-6-luna",
+            reasoning: "medium",
+          },
+          translation: {
+            enabled: true,
+            provider: "anthropic",
+            model: "claude-haiku-5-5",
+            reasoning: "none",
+          },
         },
       },
     },

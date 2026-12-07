@@ -35,7 +35,7 @@ export function registerAddressTools(
   api: AccountApiClient
 ) {
   tool(PEOPLE_READ_SCOPE)(
-    "list_addresses",
+    "list_workspace_mailboxes",
     {
       outputSchema: toolOutput({
         mailboxes: z.array(
@@ -49,9 +49,9 @@ export function registerAddressTools(
           .array(z.string())
           .describe("Where new addresses may go, primary first"),
       }),
-      title: "List workspace addresses",
+      title: "List workspace mailboxes",
       description:
-        "List every address in the workspace, personal and shared, with its delivery, owner or team, as someone who manages people or teams sees them.",
+        "List every mailbox in the workspace, personal and shared, with its address, delivery, owner or team, as someone who manages people or teams sees them.",
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

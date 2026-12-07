@@ -37,7 +37,7 @@ export const provisioned = Alchemy.Stack(
     const workspace = yield* OpenWorkspace({
       hostname: "mail.acme.com",
       domains: ["acme.com"],
-      apps: [grafana],
+      ssoApps: [grafana],
     });
 
     return { issuer: workspace.oidc.issuer };
@@ -63,7 +63,7 @@ export const oidc = Alchemy.Stack(
     const workspace = yield* OpenWorkspace({
       hostname: "mail.acme.com",
       domains: ["acme.com"],
-      apps: [access],
+      ssoApps: [access],
     });
 
     yield* Cloudflare.Access.IdentityProvider("WorkspaceLogin", {
@@ -106,7 +106,7 @@ export const saml = Alchemy.Stack(
     const workspace = yield* OpenWorkspace({
       hostname: "mail.acme.com",
       domains: ["acme.com"],
-      apps: [access],
+      ssoApps: [access],
     });
 
     yield* Cloudflare.Access.IdentityProvider("WorkspaceLogin", {

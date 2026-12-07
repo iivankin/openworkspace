@@ -23,7 +23,10 @@ export function aiFeatureSetting(
   feature: AiFeature,
   config: WorkspaceConfig = workspaceConfig()
 ) {
-  const setting = config.ai.features[feature];
+  const dot = feature.indexOf(".");
+
+  const setting =
+    config.ai.features[feature.slice(0, dot)]?.[feature.slice(dot + 1)];
 
   return setting?.enabled ? setting : null;
 }

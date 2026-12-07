@@ -5,11 +5,9 @@ import * as Core from "@alchemy.run/test/Core";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 
-import { OpenWorkspace, providers } from "../alchemy/index.ts";
-import type {
-  OpenWorkspaceProps,
-  WorkspaceServerEntry,
-} from "../alchemy/index.ts";
+import type { WorkspaceServerEntry } from "../alchemy/entry.ts";
+import { DevOpenWorkspace, providers } from "../alchemy/workspace.ts";
+import type { OpenWorkspaceProps } from "../alchemy/workspace.ts";
 import { required } from "../shared/invariant.ts";
 import { internet, serveInternet } from "./internet.ts";
 import {
@@ -49,7 +47,7 @@ export function testWorkspaceStack(props: {
     props.stack,
     { providers: providers(), state: Alchemy.localState() },
     Effect.gen(function* () {
-      return yield* OpenWorkspace({
+      return yield* DevOpenWorkspace({
         // Two mail domains, primary first. The harness deploys in dev
         // mode, so `Email()` sets up no Email Routing or Sending for them.
         domains: ["example.test", "secondary.test"],

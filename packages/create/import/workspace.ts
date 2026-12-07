@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { versions } from "../templates.ts";
 import type { RestoreBody } from "./backup-snapshot.ts";
 import { SignInError } from "./oauth.ts";
 import type { Fetch, TokenSource } from "./oauth.ts";
@@ -73,6 +74,36 @@ export type ImportResult =
     }
   | { status: "duplicate"; id: string; conversationId: string };
 
+/** Names the release a signed-in caller's API is (core's shared/paths.ts). */
+const VERSION_HEADER = "OpenWorkspace-Version";
+
+/** Major, or major and minor before 1.0: releases that share it share the API. */
+function apiLine(version: string) {
+  const [major = "", minor = ""] = version.split(".");
+
+  return major === "0" ? `0.${minor}` : major;
+}
+
+/**
+ * The response, unless the workspace runs a release whose API differs from
+ * this CLI's: `/api` is the app's own and changes between releases. A
+ * workspace that doesn't say is let through.
+ */
+async function checkRelease(response: Response) {
+  const running = response.headers.get(VERSION_HEADER);
+
+  if (!running || apiLine(running) === apiLine(versions.openWorkspace)) {
+    return response;
+  }
+
+  await response.body?.cancel();
+
+  throw new WorkspaceError(
+    0,
+    `The workspace runs OpenWorkspace ${running}, and this is the CLI of ${versions.openWorkspace}. Run it as bunx @open-workspace/create@${running} instead.`
+  );
+}
+
 /** The workspace's HTTP API, signed in with an OAuth token. */
 export class Workspace {
   readonly origin: string;
@@ -109,10 +140,10 @@ export class Workspace {
     const token = await this.auth.token();
     const response = await send(token);
 
-    if (response.status !== 401) return response;
+    if (response.status !== 401) return checkRelease(response);
     await response.body?.cancel();
 
-    return send(await this.auth.refresh(token));
+    return checkRelease(await send(await this.auth.refresh(token)));
   }
 
   /** The API's JSON answer parsed with `schema`, or a WorkspaceError with its message. */

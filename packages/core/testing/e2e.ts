@@ -7,7 +7,7 @@ import { defineConfig, devices, expect } from "playwright/test";
 import type { FullConfig, Page } from "playwright/test";
 import { z } from "zod";
 
-import { providers } from "../alchemy/index.ts";
+import { providers } from "../alchemy/workspace.ts";
 import { required } from "../shared/invariant.ts";
 import { destroyWithLocalObjects } from "./local-objects.ts";
 

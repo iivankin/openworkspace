@@ -104,17 +104,18 @@ export default notes;
 
 Other `WorkspaceModuleInfra` fields:
 
-| Field            | What it does                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `server.classes` | Durable Object and Container classes `server.entry` exports, so bindings can name them as `className`.                              |
-| `env`            | Worker bindings: R2 buckets, Durable Objects, queues, plain values. An Effect for resources; `({ origin }) => …` to use the origin. |
-| `secrets`        | Names of optional secrets, bound when set in the environment or `.env` at deploy.                                                   |
-| `aiFeatures`     | `{ name: description }`. `ai.features` in alchemy.run.ts turns them on; the Worker gets one with `aiModel(env, name)`.              |
-| `consumers`      | Queues the Worker consumes: `{ id, role, queue, settings }`. A batch goes to the server's `queues[role]`.                           |
-| `crons`          | The module's own cron schedules (see [Cron](#cron)).                                                                                |
-| `routes`         | Path prefixes outside `/api` the server's `routes` serve, e.g. `["/jmap"]`. Without it, the app's static files answer them.         |
-| `client.assets`  | Folders copied into the app as they are: `{ from, to }`.                                                                            |
-| `afterWorker`    | Runs once the Worker exists, with its name and the workspace's `domains`, e.g. to route mail to it.                                 |
+| Field            | What it does                                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.classes` | Durable Object and Container classes `server.entry` exports, so bindings can name them as `className`.                                                                                                                                   |
+| `env`            | Worker bindings: R2 buckets, Durable Objects, queues, plain values. An Effect for resources; `({ origin }) => …` to use the origin.                                                                                                      |
+| `secrets`        | Names of optional secrets, bound when set in the environment or `.env` at deploy.                                                                                                                                                        |
+| `aiFeatures`     | `{ name: description }`. `ai.features.<module name>` in alchemy.run.ts turns them on; the Worker gets one with `aiModel(env, "<module name>.<name>")`.                                                                                   |
+| `consumers`      | Queues the Worker consumes: `{ id, role, queue, settings }`. A batch goes to the server's `queues[role]`.                                                                                                                                |
+| `crons`          | The module's own cron schedules (see [Cron](#cron)).                                                                                                                                                                                     |
+| `routes`         | Path prefixes outside `/api` the server's `routes` serve, e.g. `["/jmap"]`. Without it, the app's static files answer them.                                                                                                              |
+| `client.assets`  | Folders copied into the app as they are: `{ from, to }`.                                                                                                                                                                                 |
+| `onDomains`      | `(config) => ({ hostnames?, paths? })`: hostnames to serve on the workspace's domains, such as `mta-sts.<domain>`, and paths of each domain routed to the Worker, such as `/.well-known/jmap`. The domain must be proxied by Cloudflare. |
+| `afterWorker`    | Runs once the Worker exists, with its name and the workspace's `domains`, e.g. to route mail to it.                                                                                                                                      |
 
 Type the bindings by extending the global `Env`:
 
@@ -176,14 +177,14 @@ const ownNotes = new Hono<AppEnv>()
   .post("/", oauthScope(NOTES_WRITE_SCOPE), zValidator("json", noteInputSchema), async (c) => { … });
 ```
 
-| Field             | What it is                                                                                                                                                                                                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oauthScopes`     | `{ group, title, scopes: [{ id, label, byDefault? }] }`. Ids are `area.name`, lowercase letters and underscores. Mark the everyday ones `byDefault`.                                                                                                              |
-| `permissions`     | What an administrator can grant a member: `{ id, label, description, scope }`. Guard their routes with `requirePermission(id)`, under `/api/admin/<section>`.                                                                                                     |
-| `teamPermissions` | `{ id, label, description }`: what a team's members may do with what the team holds, set per member in the team editor (mail's `send_mail`). A new member gets all of them. On a team for everyone, members hold them all (`teamMembership.permissions` is null). |
-| `mcpTools`        | A loader for the MCP tools. Register each through `tool(scope)`, and implement it by calling your own routes through `api`, so a token only sees what its scopes allow.                                                                                           |
-| `webhookEvents`   | `{ [event]: { label, description } }`. Declare them once in `shared/` and set them on both the server and client parts. Send them with `queueWebhookEvent`.                                                                                                       |
-| `routes`          | Routes outside `/api`, mounted at the Worker root. List their prefixes in `WorkspaceModuleInfra.routes` too.                                                                                                                                                      |
+| Field             | What it is                                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oauthScopes`     | `{ group, title, scopes: [{ id, label, byDefault? }], aliases? }`. Ids are `area.name`, lowercase letters and underscores. Mark the everyday ones `byDefault`. `aliases` gives other names apps may ask by, such as a standard scope, each for some of the module's own scopes. |
+| `permissions`     | What an administrator can grant a member: `{ id, label, description, scope }`. Guard their routes with `requirePermission(id)`, under `/api/admin/<section>`.                                                                                                                   |
+| `teamPermissions` | `{ id, label, description }`: what a team's members may do with what the team holds, set per member in the team editor (mail's `send_mail`). A new member gets all of them. On a team for everyone, members hold them all (`teamMembership.permissions` is null).               |
+| `mcpTools`        | A loader for the MCP tools. Register each through `tool(scope)`, and implement it by calling your own routes through `api`, so a token only sees what its scopes allow.                                                                                                         |
+| `webhookEvents`   | `{ [event]: { label, description } }`. Declare them once in `shared/` and set them on both the server and client parts. Send them with `queueWebhookEvent`.                                                                                                                     |
+| `routes`          | Routes outside `/api`, mounted at the Worker root. List their prefixes in `WorkspaceModuleInfra.routes` too.                                                                                                                                                                    |
 
 Permission, team permission and scope ids are unique across the workspace.
 

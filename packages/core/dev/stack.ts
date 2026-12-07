@@ -4,8 +4,8 @@ import path from "node:path";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 
-import { OpenWorkspace, providers } from "../alchemy/index.ts";
-import type { OpenWorkspaceProps } from "../alchemy/index.ts";
+import { DevOpenWorkspace, providers } from "../alchemy/workspace.ts";
+import type { OpenWorkspaceProps } from "../alchemy/workspace.ts";
 
 /** Core's demo: people, teams, their addresses on the primary mail domain, and access links. */
 export const demoSeed = path.join(import.meta.dirname, "seed/demo.sql");
@@ -64,7 +64,7 @@ export function devWorkspaceStack(props: {
       const domains: [string, ...string[]] = [DEMO_DOMAIN];
       const port = Number(process.env.PORT ?? props.port);
 
-      return yield* OpenWorkspace({
+      return yield* DevOpenWorkspace({
         // The seed's addresses are on the first. Modules skip their
         // Cloudflare-only setup for it under `alchemy dev` (Email Routing
         // and Sending in `Email()`).

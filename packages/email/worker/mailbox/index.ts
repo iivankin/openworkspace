@@ -1103,7 +1103,7 @@ export class MailboxDO extends DurableObject<Env> {
 
   /** The model from openworkspace.json; tests substitute one on the instance. */
   protected classificationModel() {
-    return aiModel(this.env, "classification");
+    return aiModel(this.env, "email.classification");
   }
 
   setEmailSenderIntel(
