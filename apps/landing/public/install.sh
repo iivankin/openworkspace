@@ -39,7 +39,13 @@ main() {
   fi
 
   if ( : </dev/tty ) 2>/dev/null; then
-    exec bun create @open-workspace "$@" </dev/tty
+    # The terminal's own device (/dev/ttys003), not /dev/tty: macOS's
+    # kqueue can't watch /dev/tty, so Bun's prompts fail with EINVAL on it.
+    # Its name comes from the process table: a descriptor opened through
+    # /dev/tty names /dev/tty.
+    terminal=/dev/$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')
+    [ -c "$terminal" ] && [ -r "$terminal" ] || terminal=/dev/tty
+    exec bun create @open-workspace "$@" <"$terminal"
   fi
   exec bun create @open-workspace "$@"
 }
