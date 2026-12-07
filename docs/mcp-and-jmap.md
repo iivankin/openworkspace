@@ -7,6 +7,9 @@ what each one may do. There are no personal access tokens.
 An app acts as you and can never do more than you can. If you lose access to a
 mailbox, the app loses it too.
 
+For scripts and integrations, use MCP, JMAP and [webhooks](webhooks.md). The
+`/api` routes belong to the web app and can change in any release.
+
 ## Connect an MCP client
 
 1. Add this server URL to your AI client, such as Claude or ChatGPT:

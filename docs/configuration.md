@@ -23,17 +23,19 @@ export default Alchemy.Stack(
         anthropic: { type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" },
       },
       features: {
-        classification: {
-          enabled: true,
-          provider: "cloudflare",
-          model: "openai/gpt-6-luna",
-          reasoning: "medium",
-        },
-        translation: {
-          enabled: true,
-          provider: "anthropic",
-          model: "claude-haiku-5-5",
-          reasoning: "none",
+        email: {
+          classification: {
+            enabled: true,
+            provider: "cloudflare",
+            model: "openai/gpt-6-luna",
+            reasoning: "medium",
+          },
+          translation: {
+            enabled: true,
+            provider: "anthropic",
+            model: "claude-haiku-5-5",
+            reasoning: "none",
+          },
         },
       },
     },
@@ -52,14 +54,13 @@ export default Alchemy.Stack(
 | `backups`     | Daily backups. See [Backups](#backups).                                                                                                                                                                                                                                                                                                                                                              |
 | `signIn`      | `passkeys: "device-bound"` accepts only new passkeys that stay on one device, such as a security key. Passkeys added before keep working. `sessions: "device-bound"` keeps sessions only in browsers that bind them to the device (Chrome on Windows and macOS). Other sessions sign out, and administrators who use only Safari, Firefox or a phone are locked out until the setting is turned off. |
 | `webfinger`   | `true` answers WebFinger on each of `domains`, for apps such as Tailscale that find the sign-in provider from an address. See [SSO](sso.md#apps-that-find-the-issuer-from-an-address).                                                                                                                                                                                                               |
-| `modules`     | The apps in the workspace, such as `Email()`.                                                                                                                                                                                                                                                                                                                                                        |
-| `apps`        | Single sign-on apps declared in code. See [Single sign-on](sso.md#declare-apps-in-code).                                                                                                                                                                                                                                                                                                             |
+| `modules`     | Workspace modules, such as `Email()`.                                                                                                                                                                                                                                                                                                                                                                |
+| `ssoApps`     | Single sign-on apps declared in code. See [Single sign-on](sso.md#declare-apps-in-code).                                                                                                                                                                                                                                                                                                             |
 | `webhooks`    | Webhook endpoints declared in code. See [Webhooks](webhooks.md#declare-endpoints-in-code).                                                                                                                                                                                                                                                                                                           |
 | `teams`       | Teams declared in code; you put people on them in the workspace. See [SSO](sso.md#declare-apps-in-code).                                                                                                                                                                                                                                                                                             |
 | `pushContact` | A `mailto:` or `https:` contact shown to push notification services instead of the app's URL.                                                                                                                                                                                                                                                                                                        |
 | `env`         | Extra Worker bindings or variables.                                                                                                                                                                                                                                                                                                                                                                  |
-| `mockAuth`    | Local development and tests only: a demo sign-in that works only on `localhost`.                                                                                                                                                                                                                                                                                                                     |
-| `seed`, `dev` | Local development only: SQL files to load into the database, and the host and port for `alchemy dev`.                                                                                                                                                                                                                                                                                                |
+| `dev`         | Local development only: the host and port for `alchemy dev`.                                                                                                                                                                                                                                                                                                                                         |
 
 `Email()` takes these options:
 
@@ -86,6 +87,9 @@ To retire a domain cleanly:
    person's primary address.
 2. Delete the old addresses.
 3. Remove the domain from `domains` and deploy.
+
+The deploy then turns Email Routing off for the domain's zone, which also
+removes any Email Routing rules you made there yourself.
 
 ## Backups
 
@@ -293,7 +297,8 @@ the record, including its policy. A domain without a record gets one with
 ## AI
 
 AI is optional. Under `ai.providers`, list where models run, under names you
-choose. Under `ai.features`, turn features on and point each at a provider.
+choose. Under `ai.features`, turn features on by module and point each at a
+provider, such as `ai.features.email.translation`.
 
 | `type`                          | Settings                                                                                                     | Model ids                                                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
@@ -302,7 +307,7 @@ choose. Under `ai.features`, turn features on and point each at a provider.
 | `openai-compatible`             | `baseURL` (required), `apiKeyEnv` and `headers` (optional). For OpenRouter, vLLM, Ollama and similar.        | Whatever the endpoint accepts                                                                                              |
 
 A feature you leave out, or set to `enabled: false`, is off. If no installed
-module offers a feature, the deploy fails. Mail offers these:
+module offers a feature, the deploy fails. Mail (`email`) offers these:
 
 | Feature          | What it does                                          |
 | ---------------- | ----------------------------------------------------- |

@@ -61,7 +61,18 @@ bun run deploy
 ```
 
 To use an API token instead of a browser login, set `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID`.
+`CLOUDFLARE_ACCOUNT_ID`. The deploy creates resources of many kinds, and a
+token missing a permission fails partway through. Give it:
+
+- **Account:** Workers Scripts, D1, Workers R2 Storage, Queues, Containers,
+  Cloudflare Images, Email Routing Addresses, Email Sending, Account API Tokens
+  (the deploy makes tokens of its own), all **Edit**; Account Settings
+  **Read**; with the `cloudflare` AI provider, Workers AI and AI Gateway
+  **Read**.
+- **Zone**, for the hostname's zone and each mail domain: Zone **Read**; DNS,
+  Workers Routes and Email Routing Rules **Edit**.
+
+The browser login asks for all of these itself.
 
 ## Sign in for the first time
 
@@ -123,9 +134,23 @@ A project created before 0.5.2 has no `update` script. Run
 
 ## Keep the Alchemy state
 
-Alchemy's state holds the workspace's signing keys. If you lose it, the next
-deploy creates new keys. SAML apps then need the new certificate, and people
-have to turn push notifications on again.
+Alchemy's state records which Worker, database and buckets are the
+workspace's, and holds its signing keys. Each Cloudflare resource's name ends
+in a random suffix kept there.
+
+If the state is lost, the next deploy can't find the old resources. It creates
+a second, empty workspace beside them, with new keys. The old data stays where
+it was, but the new workspace doesn't see it. To recover, deploy the new one
+and restore a [backup](configuration.md#restore) into it. SAML apps then need
+the new certificate, and people have to turn push notifications on again.
+
+## Going back to an older release
+
+Updates only go forward. A release can change the database, and an older one
+won't deploy over it. If an update breaks something, deploy a fix or the next
+release. In an emergency, you can roll the Worker back to an earlier version
+in the Cloudflare dashboard (the Worker's **Deployments** tab) until then; the next
+deploy replaces it.
 
 ## Scripted runs
 
