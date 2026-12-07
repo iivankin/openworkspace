@@ -1,30 +1,105 @@
 import { createDb } from "@open-workspace/core/module";
 import type { WorkspaceModule } from "@open-workspace/core/module";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { mailboxAddressSql, mailboxKind } from "../db/mailboxes";
-import { mailboxes } from "../db/schema";
+import type {
+  AuthResult,
+  SenderVerdict,
+} from "../../shared/mail-authentication";
+import { webhookMailbox } from "../admin/address-webhooks";
+import type { WebhookMailbox } from "../admin/address-webhooks";
 import { mailboxStub } from "../mailbox";
+import type { MailAddress } from "../mailbox/model";
 import type { Email } from "../mailbox/schema";
 import { headerAuthentication } from "./header-metadata";
 import { messageText } from "./outbound-content";
 
-function publicEmail(email: Email, bodyHtml: string | null) {
+/** An address in a mail event: a name when the header gave one. */
+export type WebhookAddress = { name: string | null; address: string };
+
+/**
+ * A message as `email.*` events carry it (docs/webhooks.md). A public
+ * contract: fields may be added, never removed or renamed.
+ */
+export type WebhookEmail = {
+  id: string;
+  conversationId: string;
+  direction: "incoming" | "outgoing";
+  from: WebhookAddress | null;
+  to: WebhookAddress[];
+  cc: WebhookAddress[];
+  bcc: WebhookAddress[];
+  replyTo: WebhookAddress[];
+  subject: string;
+  body: { text: string; html: string | null };
+  /** Attachments as listed; their contents are not sent. */
+  attachments: {
+    id: string;
+    filename: string;
+    contentType: string;
+    size: number;
+    contentId: string | null;
+    disposition: "attachment" | "inline";
+  }[];
+  /** How the sender checked out, for received mail; null when unknown or sent. */
+  authentication: {
+    verdict: SenderVerdict;
+    spf: AuthResult | null;
+    dkim: AuthResult | null;
+    dmarc: AuthResult | null;
+  } | null;
+  /** Whether the message was in Spam when the event was sent. */
+  spam: boolean;
+  occurredAt: string;
+};
+
+/** The `data` of an `email.received` or `email.sent` event. */
+export type MailEventData = {
+  mailbox: WebhookMailbox;
+  email: WebhookEmail;
+};
+
+function webhookAddress(address: MailAddress) {
+  return {
+    name: address.name,
+    address: address.address,
+  } satisfies WebhookAddress;
+}
+
+/** Of the message's DKIM signatures: "pass" when one passed, else the first one's result. */
+function dkimResult(results: readonly { result: AuthResult }[]) {
+  return (
+    results.find((dkim) => dkim.result === "pass")?.result ??
+    results[0]?.result ??
+    null
+  );
+}
+
+function webhookAuthentication(email: Email) {
+  const stored = headerAuthentication(email);
+
+  if (!stored) return null;
+
+  return {
+    verdict: stored.verdict,
+    spf: stored.spf?.result ?? null,
+    dkim: dkimResult(stored.dkim),
+    dmarc: stored.dmarc?.result ?? null,
+  } satisfies WebhookEmail["authentication"];
+}
+
+function webhookEmail(email: Email, bodyHtml: string | null, spam: boolean) {
   return {
     id: email.id,
     conversationId: email.conversationId,
     direction: email.direction,
-    from: email.fromJson,
-    to: email.toJson,
-    cc: email.ccJson,
-    bcc: email.bccJson,
-    replyTo: email.replyToJson,
+    from: email.fromJson[0] ? webhookAddress(email.fromJson[0]) : null,
+    to: email.toJson.map(webhookAddress),
+    cc: email.ccJson.map(webhookAddress),
+    bcc: email.bccJson.map(webhookAddress),
+    replyTo: email.replyToJson.map(webhookAddress),
     subject: email.subject,
-    body: {
-      text: messageText(email),
-      html: bodyHtml,
-    },
+    body: { text: messageText(email), html: bodyHtml },
     attachments: email.attachmentsJson.map((attachment) => ({
       id: attachment.id,
       filename: attachment.filename,
@@ -33,26 +108,11 @@ function publicEmail(email: Email, bodyHtml: string | null) {
       contentId: attachment.contentId,
       disposition: attachment.disposition,
     })),
-    authentication: headerAuthentication(email),
-    aiClassification: email.aiClassificationJson,
-    transportState: email.transportState,
-    transportError: email.transportError,
-    deliveryStatuses: email.deliveryStatusJson,
+    authentication: webhookAuthentication(email),
+    spam,
     occurredAt: email.timelineAt.toISOString(),
-  };
+  } satisfies WebhookEmail;
 }
-
-/** The `data` of an `email.received` or `email.sent` event. */
-export type MailEventData = {
-  mailbox: {
-    id: string;
-    address: string;
-    displayName: string;
-    ownerUserId: string | null;
-    kind: ReturnType<typeof mailboxKind>;
-  };
-  email: ReturnType<typeof publicEmail>;
-};
 
 /** What outbound-service queues as an `EMAIL_WEBHOOK_SOURCE` source. */
 const EmailWebhookSource = z.object({
@@ -74,22 +134,12 @@ export const emailWebhookData: WebhookSourceBuilder = async (env, queued) => {
   }
 
   const source = parsed.data;
+  const stub = mailboxStub(env, source.resourceId);
 
-  const [mailbox, email] = await Promise.all([
-    createDb(env.DB)
-      .select({
-        id: mailboxes.id,
-        address: mailboxAddressSql,
-        displayName: mailboxes.displayName,
-        ownerUserId: mailboxes.ownerUserId,
-      })
-      .from(mailboxes)
-      .where(eq(mailboxes.id, source.resourceId))
-      .limit(1)
-      .then(([row]) =>
-        row ? { ...row, kind: mailboxKind(row.ownerUserId) } : null
-      ),
-    mailboxStub(env, source.resourceId).getEmail(source.messageId),
+  const [mailbox, email, place] = await Promise.all([
+    webhookMailbox(createDb(env.DB), source.resourceId),
+    stub.getEmail(source.messageId),
+    stub.getEmailPlace(source.messageId),
   ]);
 
   if (!mailbox || !email) throw new Error("Webhook email no longer exists");
@@ -100,6 +150,10 @@ export const emailWebhookData: WebhookSourceBuilder = async (env, queued) => {
 
   return {
     mailbox,
-    email: publicEmail(email, htmlObject ? await htmlObject.text() : null),
+    email: webhookEmail(
+      email,
+      htmlObject ? await htmlObject.text() : null,
+      place?.mailboxState === "spam"
+    ),
   } satisfies MailEventData;
 };

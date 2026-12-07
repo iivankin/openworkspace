@@ -23,6 +23,7 @@ import { mailboxes } from "../../worker/db/schema";
 import { sessionCookie } from "./cookies.ts";
 import { readJson } from "./json.ts";
 import { bootstrapAdmin } from "./mail-flow-helpers.ts";
+import { pollUntil } from "./poll.ts";
 import { env, hooks, mailbox, useFreshWorkspace, worker } from "./workspace.ts";
 
 useFreshWorkspace();
@@ -45,6 +46,8 @@ const mailboxChoices = z
       resource.kind === "mailbox" ? resource.items : []
     )
   );
+
+const isoDate = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/u);
 
 // "keeps one event ID across queue ingress retries" needs no binding: test/unit/webhook-ingress.test.ts.
 
@@ -194,14 +197,19 @@ describe("account webhooks", () => {
     const createdBody = await readJson(created, createdWebhook);
 
     const [box] = await createDb(env.DB)
-      .select({ id: mailboxes.id, address: mailboxAddressSql })
+      .select({
+        id: mailboxes.id,
+        address: mailboxAddressSql,
+        displayName: mailboxes.displayName,
+        ownerUserId: mailboxes.ownerUserId,
+        teamId: mailboxes.teamId,
+        isPrimary: mailboxes.isPrimary,
+      })
       .from(mailboxes)
       .limit(1);
 
-    const { id: boxId, address: boxAddress } = required(
-      box,
-      "the workspace has a mailbox"
-    );
+    const boxRow = required(box, "the workspace has a mailbox");
+    const { id: boxId, address: boxAddress } = boxRow;
 
     const messageId = "msg_webhook_body";
     const htmlKey = `mailboxes/${boxId}/messages/${messageId}/body.html`;
@@ -253,16 +261,45 @@ describe("account webhooks", () => {
       "the endpoint got the delivery"
     );
 
-    expect(JSON.parse(body)).toMatchObject({
+    // The whole documented payload (docs/webhooks.md): nothing internal.
+    expect(JSON.parse(body)).toEqual({
       id: "evt_webhook_body",
       type: EMAIL_RECEIVED_EVENT,
+      createdAt: isoDate,
       data: {
+        mailbox: {
+          id: boxId,
+          address: boxAddress,
+          displayName: boxRow.displayName,
+          kind: boxRow.ownerUserId ? "personal" : "shared",
+          ownerUserId: boxRow.ownerUserId,
+          teamId: boxRow.teamId,
+          delivery: "inbox",
+          aliasOf: null,
+          forwardTo: [],
+          catchAll: false,
+          isPrimary: boxRow.isPrimary,
+          createdAt: isoDate,
+          updatedAt: isoDate,
+        },
         email: {
+          id: messageId,
+          conversationId: "conv_webhook_body",
+          direction: "incoming",
+          from: { name: "Sender", address: "sender@example.net" },
+          to: [{ name: null, address: boxAddress }],
+          cc: [],
+          bcc: [],
+          replyTo: [],
           subject: "Webhook body",
           body: {
             text: "Hello from text",
             html: "<p>Hello from HTML</p>",
           },
+          attachments: [],
+          authentication: null,
+          spam: false,
+          occurredAt: "2026-08-24T10:00:00.000Z",
         },
       },
     });
@@ -665,6 +702,63 @@ describe("mail webhooks and mailbox access", () => {
     teamMailboxId = (
       await readJson(shared, z.looseObject({ mailboxId: z.string() }))
     ).mailboxId;
+  });
+
+  it("sends mailbox.updated with the mailbox email events carry, and its members", async () => {
+    const url = "https://hooks.example.test/mailboxes";
+
+    const created = await call(adminCookie, "/api/admin/webhooks", {
+      method: "POST",
+      json: {
+        name: "Mailboxes",
+        url,
+        events: ["mailbox.updated"],
+        enabled: true,
+      },
+    });
+
+    expect(created.status).toBe(201);
+    await created.body?.cancel();
+
+    const received = endpoint(url, () => new Response(null, { status: 204 }));
+
+    const renamed = await call(
+      adminCookie,
+      `/api/admin/mailboxes/${teamMailboxId}`,
+      { method: "PATCH", json: { displayName: "Support team" } }
+    );
+
+    expect(renamed.status).toBe(200);
+    await renamed.body?.cancel();
+
+    // The webhooks queue runs on its own.
+    const delivered = await pollUntil(() => Promise.resolve(received[0]), {
+      failure: "mailbox.updated was not delivered",
+    });
+
+    expect(JSON.parse(delivered.body)).toEqual({
+      id: expect.stringMatching(/^evt_/u),
+      type: "mailbox.updated",
+      createdAt: isoDate,
+      data: {
+        mailbox: {
+          id: teamMailboxId,
+          address: "support@example.test",
+          displayName: "Support team",
+          kind: "shared",
+          ownerUserId: null,
+          teamId,
+          delivery: "inbox",
+          aliasOf: null,
+          forwardTo: [],
+          catchAll: false,
+          isPrimary: false,
+          createdAt: isoDate,
+          updatedAt: isoDate,
+        },
+        members: [{ userId: memberId, permissions: ["send_mail"] }],
+      },
+    });
   });
 
   it("gets a new signing secret only from someone who can open its mailboxes", async () => {

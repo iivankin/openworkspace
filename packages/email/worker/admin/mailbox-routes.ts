@@ -366,7 +366,7 @@ async function deleteAddress(
 ): Promise<"deleted" | "primary" | "changed"> {
   const webhookMailbox = await mailboxWebhookData(db, mailboxId);
 
-  if (webhookMailbox?.isPrimary && !primaryToo) return "primary";
+  if (webhookMailbox?.mailbox.isPrimary && !primaryToo) return "primary";
 
   const aliases = await db
     .select({ id: mailboxes.id })

@@ -8,7 +8,7 @@ export type EmailWebhookEvent =
   | typeof EMAIL_RECEIVED_EVENT
   | typeof EMAIL_SENT_EVENT;
 
-/** Addresses created, changed or deleted, for whoever manages people or teams. */
+/** Mailboxes created, changed or deleted, for whoever manages people or teams. */
 export type MailboxWebhookEvent =
   | "mailbox.created"
   | "mailbox.updated"

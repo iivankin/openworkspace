@@ -105,7 +105,7 @@ function fromMatches(address: string, from: string) {
 }
 
 /** The mail events MCP clients may subscribe to: who may is whoever can open the mailbox. */
-/** An address as the `mailbox.*` events give it to MCP clients. */
+/** A mailbox as the `mailbox.*` events give it to MCP clients. */
 const mailboxPayload = z.object({
   mailbox: z.object({
     id: z.string(),
@@ -115,7 +115,7 @@ const mailboxPayload = z.object({
   }),
 });
 
-/** A `mailbox.*` event's payload, from the address its webhook payload carries. */
+/** A `mailbox.*` event's payload, from the mailbox its webhook payload carries. */
 const mailboxEvent = (description: string) =>
   mcpEvent({
     description,
@@ -135,11 +135,11 @@ export const emailMcpEvents: Record<
   EmailWebhookEvent | MailboxWebhookEvent,
   McpEventDefinition
 > = {
-  "mailbox.created": mailboxEvent("A personal or shared address was created."),
+  "mailbox.created": mailboxEvent("A personal or shared mailbox was created."),
   "mailbox.updated": mailboxEvent(
-    "An address's display name or shared membership changed."
+    "A mailbox's display name or shared membership changed."
   ),
-  "mailbox.deleted": mailboxEvent("An address was deleted for good."),
+  "mailbox.deleted": mailboxEvent("A mailbox was deleted for good."),
   [EMAIL_RECEIVED_EVENT]: mcpEvent({
     description:
       "A message arrived in a mailbox, after spam screening and rules. Carries the sender and subject; read the message with get_conversation.",

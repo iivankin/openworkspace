@@ -436,29 +436,54 @@ export function deferWebhookTask<Result>(
   waitUntil(queueWithRetries(task, createId("evt")));
 }
 
+/**
+ * A person as `user.*` events carry them (docs/webhooks.md). A public
+ * contract: fields may be added, never removed or renamed.
+ */
+export type WebhookUser = {
+  id: string;
+  name: string;
+  /** The address they sign in with. */
+  email: string;
+  role: "admin" | "member";
+  status: "invited" | "active" | "disabled";
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** The `data` of a `user.*` event. */
+export type UserEventData = { user: WebhookUser };
+
+/** The `data` of a `webhook.test` event. */
+export type WebhookTestData = { message: string; sentAt: string };
+
 /** A person as `user.*` events carry them; null for someone not there. */
 export async function userWebhookData(db: Database, userId: string) {
   const [user] = await db
     .select({
       id: users.id,
       name: users.name,
+      email: users.email,
       role: users.role,
       status: users.status,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
-      email: users.email,
     })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
 
-  return user
-    ? {
-        ...user,
-        createdAt: user.createdAt.toISOString(),
-        updatedAt: user.updatedAt.toISOString(),
-      }
-    : null;
+  if (!user) return null;
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+  } satisfies WebhookUser;
 }
 
 export async function queueUserWebhookEvent(
@@ -474,7 +499,7 @@ export async function queueUserWebhookEvent(
     eventId,
     eventType,
     occurredAt: Date.now(),
-    source: { kind: "data", data: { user } },
+    source: { kind: "data", data: { user } satisfies UserEventData },
   });
 }
 
@@ -484,14 +509,14 @@ export async function queueUserWebhookEvent(
  */
 export async function queueUserDeletedEvent(
   env: Env,
-  user: NonNullable<Awaited<ReturnType<typeof userWebhookData>>>,
+  user: WebhookUser,
   eventId: string
 ) {
   await queueWebhookEvent(env, {
     eventId,
     eventType: "user.deleted",
     occurredAt: Date.now(),
-    source: { kind: "data", data: { user } },
+    source: { kind: "data", data: { user } satisfies UserEventData },
   });
 }
 
@@ -508,7 +533,7 @@ export function queueWebhookTest(env: Env, endpointId: string) {
       data: {
         message: "OpenWorkspace webhook test",
         sentAt: new Date(now).toISOString(),
-      },
+      } satisfies WebhookTestData,
     },
   });
 }
