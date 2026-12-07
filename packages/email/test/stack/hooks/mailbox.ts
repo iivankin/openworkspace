@@ -1,17 +1,14 @@
 import type { TestHook } from "@open-workspace/core/testing/worker";
-import { resolveBimi } from "@open-workspace/email/worker/mail/bimi.ts";
-import type {
-  DnsAnswer,
-  DnsResolver,
-} from "@open-workspace/email/worker/mail/doh.ts";
-import { withSenderIntel } from "@open-workspace/email/worker/mail/header-metadata.ts";
-import { convertOfficeDocument } from "@open-workspace/email/worker/mail/office-conversion.ts";
-import { consumeOfficePreviews } from "@open-workspace/email/worker/mail/office-preview-queue.ts";
-import { collectSenderIntel } from "@open-workspace/email/worker/mail/sender-intel.ts";
-import { mailboxStub } from "@open-workspace/email/worker/mailbox/index.ts";
 
 import { emailQueueRoles } from "../../../shared/module.ts";
 import type { OfficePreviewJob } from "../../../shared/office-preview.ts";
+import { resolveBimi } from "../../../worker/mail/bimi.ts";
+import type { DnsAnswer, DnsResolver } from "../../../worker/mail/doh.ts";
+import { withSenderIntel } from "../../../worker/mail/header-metadata.ts";
+import { convertOfficeDocument } from "../../../worker/mail/office-conversion.ts";
+import { consumeOfficePreviews } from "../../../worker/mail/office-preview-queue.ts";
+import { collectSenderIntel } from "../../../worker/mail/sender-intel.ts";
+import { mailboxStub } from "../../../worker/mailbox/index.ts";
 import { messageBatch, queueMessage, queueName } from "./fakes.ts";
 
 /** A resolver answering from `"TYPE name" -> records`; NXDOMAIN otherwise. It logs its queries. */

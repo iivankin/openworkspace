@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
 import { z } from "zod";
 
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
 import { sessionCookie } from "./cookies.ts";
 import { readJson } from "./json.ts";
 import { drainInbound } from "./mail-flow-helpers.ts";

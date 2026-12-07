@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { remoteImageUrls } from "@open-workspace/email/shared/mail-remote.ts";
+import { remoteImageUrls } from "../../shared/mail-remote.ts";
 import {
   REMOTE_TOKEN_WINDOW_MS,
   signRemoteToken,
   verifyRemoteToken,
-} from "@open-workspace/email/worker/mail/remote-token.ts";
+} from "../../worker/mail/remote-token.ts";
 
 const SECRET = "test-secret";
 const IMAGE_URL = "https://images.example.net/logo.png";

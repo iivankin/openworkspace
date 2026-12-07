@@ -7,8 +7,8 @@ import {
   mcpAccessToken,
   temporaryDirectory,
 } from "@open-workspace/core/testing";
-import { main } from "@open-workspace/create/import/cli.ts";
 
+import { main } from "../../../create/import/cli.ts";
 import { bootstrapAdmin } from "./mail-flow-helpers.ts";
 import { env, useFreshWorkspace, worker } from "./workspace.ts";
 

@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import { ruleInputSchema } from "@open-workspace/email/worker/mail/rules.ts";
-import type { ruleTestSchema } from "@open-workspace/email/worker/mail/rules.ts";
 import { z } from "zod";
 
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import { ruleInputSchema } from "../../worker/mail/rules.ts";
+import type { ruleTestSchema } from "../../worker/mail/rules.ts";
 import { readJson } from "./json.ts";
 import {
   bootstrapAdmin,

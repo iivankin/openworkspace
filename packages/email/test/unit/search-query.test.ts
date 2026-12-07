@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { buildEmailSearchQuery } from "@open-workspace/email/worker/mail/search.ts";
+import { buildEmailSearchQuery } from "../../worker/mail/search.ts";
 
 describe("buildEmailSearchQuery", () => {
   it.each([

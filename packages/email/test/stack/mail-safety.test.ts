@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { DEMO_UNSUBSCRIBE_HOST } from "@open-workspace/email/worker/mail/demo-routes.ts";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import type { WorkspaceFeedbackSummary } from "@open-workspace/email/worker/mail/workspace-safety.ts";
-import type { NewEmail } from "@open-workspace/email/worker/mailbox/schema.ts";
 import { z } from "zod";
 
+import { DEMO_UNSUBSCRIBE_HOST } from "../../worker/mail/demo-routes.ts";
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import type { WorkspaceFeedbackSummary } from "../../worker/mail/workspace-safety.ts";
+import type { NewEmail } from "../../worker/mailbox/schema.ts";
 import { jsonValue, readJson } from "./json.ts";
 import type { JsonValue } from "./json.ts";
 import { drainInbound } from "./mail-flow-helpers.ts";

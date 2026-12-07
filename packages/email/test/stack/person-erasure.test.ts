@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { draftFileKey } from "@open-workspace/email/worker/mail/uploads.ts";
 import { z } from "zod";
 
+import { draftFileKey } from "../../worker/mail/uploads.ts";
 import { bootstrapAdmin } from "./mail-flow-helpers.ts";
 import { env, hooks, useFreshWorkspace, worker } from "./workspace.ts";
 

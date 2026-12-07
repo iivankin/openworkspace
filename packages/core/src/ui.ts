@@ -25,59 +25,181 @@ export { moduleExtensions } from "./modules";
 export type { AdminTeam, AdminUser } from "./admin/types";
 
 // UI components.
-export * from "./components/ui/alert-dialog";
+export {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./components/ui/alert-dialog";
 
-export * from "./components/ui/avatar";
+export {
+  Avatar,
+  AvatarImage,
+  AvatarFallback,
+  AvatarGroup,
+  AvatarGroupCount,
+  AvatarBadge,
+} from "./components/ui/avatar";
 
-export * from "./components/ui/badge";
+export { Badge, badgeVariants } from "./components/ui/badge";
 
-export * from "./components/ui/button";
+export { Button, buttonVariants } from "./components/ui/button";
 
-export * from "./components/ui/calendar";
+export { Calendar } from "./components/ui/calendar";
 
-export * from "./components/ui/checkbox";
+export { Checkbox } from "./components/ui/checkbox";
 
-export * from "./components/ui/combobox";
+export {
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxStatus,
+  ComboboxValue,
+} from "./components/ui/combobox";
 
-export * from "./components/ui/date-time-picker";
+export { DateTimePicker } from "./components/ui/date-time-picker";
 
-export * from "./components/ui/delayed-fallback";
+export {
+  DelayedFallback,
+  PlaceholderFrame,
+} from "./components/ui/delayed-fallback";
 
-export * from "./components/ui/dialog";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPopup,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from "./components/ui/dialog";
 
-export * from "./components/ui/dropdown-menu";
+export {
+  DropdownMenu,
+  DropdownMenuPortal,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+} from "./components/ui/dropdown-menu";
 
-export * from "./components/ui/field";
+export {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+  FieldContent,
+  FieldTitle,
+} from "./components/ui/field";
 
-export * from "./components/ui/input";
+export { Input } from "./components/ui/input";
 
-export * from "./components/ui/input-group";
+export {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupText,
+  InputGroupInput,
+  InputGroupTextarea,
+} from "./components/ui/input-group";
 
-export * from "./components/ui/label";
+export { Label } from "./components/ui/label";
 
-export * from "./components/ui/popover";
+export {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "./components/ui/popover";
 
-export * from "./components/ui/radio-group";
+export {
+  RadioCard,
+  RadioGroup,
+  RadioGroupItem,
+} from "./components/ui/radio-group";
 
-export * from "./components/ui/select";
+export {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectScrollDownButton,
+  SelectScrollUpButton,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "./components/ui/select";
 
-export * from "./components/ui/sheet";
+export {
+  Sheet,
+  SheetTrigger,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetFooter,
+  SheetTitle,
+  SheetDescription,
+} from "./components/ui/sheet";
 
-export * from "./components/ui/skeleton";
+export { Skeleton } from "./components/ui/skeleton";
 
-export * from "./components/ui/stale-content";
+export { StaleContent } from "./components/ui/stale-content";
 
-export * from "./components/ui/switch";
+export { Switch } from "./components/ui/switch";
 
-export * from "./components/ui/tabs";
+export {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  tabsListVariants,
+} from "./components/ui/tabs";
 
-export * from "./components/ui/textarea";
+export { Textarea } from "./components/ui/textarea";
 
-export * from "./components/ui/toggle";
+export { Toggle, toggleVariants } from "./components/ui/toggle";
 
-export * from "./components/ui/toggle-group";
+export { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group";
 
-export * from "./components/ui/tooltip";
+export {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  TooltipProvider,
+} from "./components/ui/tooltip";
 
 export { cn, initials } from "./lib/utils";
 

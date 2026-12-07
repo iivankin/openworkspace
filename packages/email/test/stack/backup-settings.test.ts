@@ -7,12 +7,12 @@ import {
   mcpAccessToken,
   temporaryDirectory,
 } from "@open-workspace/core/testing";
-import { BACKUP_SCOPES } from "@open-workspace/create/import/backup-source.ts";
-import { main } from "@open-workspace/create/import/cli.ts";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import { draftFileKey } from "@open-workspace/email/worker/mail/uploads.ts";
 import { z } from "zod";
 
+import { BACKUP_SCOPES } from "../../../create/import/backup-source.ts";
+import { main } from "../../../create/import/cli.ts";
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import { draftFileKey } from "../../worker/mail/uploads.ts";
 import type { JsonValue } from "./json.ts";
 import {
   bootstrapAdmin,

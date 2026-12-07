@@ -5,10 +5,9 @@ import {
   parseInboundAuthentication,
   parseListUnsubscribe,
   parseReceivedSpf,
-} from "@open-workspace/email/worker/mail/auth-headers.ts";
-import { messageSecurity } from "@open-workspace/email/worker/mail/message-security.ts";
-import { organizationalDomain } from "@open-workspace/email/worker/mail/org-domain.ts";
-
+} from "../../worker/mail/auth-headers.ts";
+import { messageSecurity } from "../../worker/mail/message-security.ts";
+import { organizationalDomain } from "../../worker/mail/org-domain.ts";
 import genotek from "../fixtures/headers/genotek.txt" with { type: "text" };
 import github from "../fixtures/headers/github.txt" with { type: "text" };
 import hh from "../fixtures/headers/hh.txt" with { type: "text" };

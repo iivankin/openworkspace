@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
+
 import {
   dkimSignatures,
   dkimSigningDomains,
@@ -10,8 +11,7 @@ import {
   originalSenderDetails,
   receivedHops,
   transitTime,
-} from "@open-workspace/email/src/mail/original-message.ts";
-
+} from "../../src/mail/original-message.ts";
 import githubHeaders from "../fixtures/headers/github.txt" with { type: "text" };
 import namecheap from "../fixtures/headers/namecheap.txt" with { type: "text" };
 import playstation from "../fixtures/headers/playstation.txt" with { type: "text" };

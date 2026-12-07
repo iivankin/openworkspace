@@ -30,11 +30,7 @@
   "imports": {
     "#backup-schema": "./dist/backup-schema.ts"
   },
-  "exports": {
-    "./import/backup-source.ts": "./import/backup-source.ts",
-    "./import/cli.ts": "./import/cli.ts",
-    "./import/oauth.ts": "./import/oauth.ts"
-  },
+  "exports": {},
   "scripts": {
     "prepack": "mkdir -p dist && cp ../core/shared/backup-schema.ts ../core/shared/workspace.ts dist/",
     "test": "bun run test:unit",

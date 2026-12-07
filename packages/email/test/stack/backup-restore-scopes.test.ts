@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
 import { mcpAccessToken } from "@open-workspace/core/testing";
-import { MAX_CUSTOM_FOLDER_COUNT } from "@open-workspace/email/shared/mail.ts";
 import { z } from "zod";
 
+import { MAX_CUSTOM_FOLDER_COUNT } from "../../shared/mail.ts";
 import type { JsonObject } from "./json.ts";
 import { bootstrapAdmin, firstMailboxId } from "./mail-flow-helpers.ts";
 import { env, hooks, mailbox, useFreshWorkspace, worker } from "./workspace.ts";

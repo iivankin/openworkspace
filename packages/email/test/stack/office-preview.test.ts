@@ -1,12 +1,12 @@
 import { expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { MAX_OFFICE_PREVIEW_BYTES } from "@open-workspace/email/shared/office-preview.ts";
-import type { OfficePreviewJob } from "@open-workspace/email/shared/office-preview.ts";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import { officePreviewKey } from "@open-workspace/email/worker/mail/storage-keys.ts";
 
 import { emailQueueRoles } from "../../shared/module.ts";
+import { MAX_OFFICE_PREVIEW_BYTES } from "../../shared/office-preview.ts";
+import type { OfficePreviewJob } from "../../shared/office-preview.ts";
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import { officePreviewKey } from "../../worker/mail/storage-keys.ts";
 import { runAlarmUntil, movedCount } from "./mailbox-helpers.ts";
 import {
   env,

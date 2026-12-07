@@ -5,7 +5,7 @@ import {
   parseComposerRecipients,
   recipientsWithPendingInput,
   validateComposerRecipients,
-} from "@open-workspace/email/src/mail/composer-recipients.ts";
+} from "../../src/mail/composer-recipients.ts";
 
 describe("composer recipient parsing", () => {
   it("reports mixed invalid input without dropping the valid addresses", () => {

@@ -5,13 +5,13 @@ import type {
   WebhookDeliveryJob,
   WebhookDispatchJob,
 } from "@open-workspace/core/module";
-import { webhookDeliveries } from "@open-workspace/core/schema";
 import { coreQueueRoles, required } from "@open-workspace/core/shared";
 import { internet } from "@open-workspace/core/testing";
 import { eq } from "drizzle-orm";
 import { Webhook } from "standardwebhooks";
 import { z } from "zod";
 
+import { webhookDeliveries } from "../../../core/worker/db/schema.ts";
 import {
   EMAIL_RECEIVED_EVENT,
   EMAIL_SENT_EVENT,

@@ -6,14 +6,14 @@ import {
   MCP_TEST_ORIGIN,
   mcpAccessToken,
 } from "@open-workspace/core/testing";
-import { MAX_COMPOSER_ATTACHMENT_BYTES } from "@open-workspace/email/shared/mail.ts";
-import {
-  composerUploadFinalKey,
-  composerUploadMetaKey,
-} from "@open-workspace/email/worker/mail/uploads.ts";
 import PostalMime from "postal-mime";
 import { z } from "zod";
 
+import { MAX_COMPOSER_ATTACHMENT_BYTES } from "../../shared/mail.ts";
+import {
+  composerUploadFinalKey,
+  composerUploadMetaKey,
+} from "../../worker/mail/uploads.ts";
 import {
   args,
   downloadPart,

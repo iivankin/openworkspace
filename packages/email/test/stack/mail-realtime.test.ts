@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { D1_BOOKMARK_HEADER, required } from "@open-workspace/core/shared";
 import { mcpAccessToken } from "@open-workspace/core/testing";
-import { parseMailboxRealtimeUpdate } from "@open-workspace/email/shared/mail.ts";
 import { z } from "zod";
 
+import { parseMailboxRealtimeUpdate } from "../../shared/mail.ts";
 import { readJson } from "./json.ts";
 import { env, mailbox, useFreshWorkspace, worker } from "./workspace.ts";
 

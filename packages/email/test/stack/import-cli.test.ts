@@ -7,10 +7,10 @@ import {
   approveConsent,
   temporaryDirectory,
 } from "@open-workspace/core/testing";
-import { main, mboxCommand } from "@open-workspace/create/import/cli.ts";
-import { OAuthSession } from "@open-workspace/create/import/oauth.ts";
 import { z } from "zod";
 
+import { main, mboxCommand } from "../../../create/import/cli.ts";
+import { OAuthSession } from "../../../create/import/oauth.ts";
 import { readJson } from "./json.ts";
 import { bootstrapAdmin } from "./mail-flow-helpers.ts";
 import { env, hooks, useFreshWorkspace, worker } from "./workspace.ts";

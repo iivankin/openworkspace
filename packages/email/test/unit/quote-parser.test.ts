@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { parseReplyText } from "@open-workspace/email/worker/mail/quote-parser.ts";
+import { parseReplyText } from "../../worker/mail/quote-parser.ts";
 
 describe("email quote parsing", () => {
   it("separates a common attribution block from the new reply", () => {

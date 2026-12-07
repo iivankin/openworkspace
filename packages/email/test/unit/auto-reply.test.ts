@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   messageSkipReason,
   parseHeaderBlock,
-} from "@open-workspace/email/worker/mail/auto-reply.ts";
+} from "../../worker/mail/auto-reply.ts";
 
 const OWN = ["sam@example.test", "billing@example.test"];
 

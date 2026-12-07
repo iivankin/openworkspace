@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import type { MailboxPushJob } from "@open-workspace/email/shared/mail.ts";
 import { z } from "zod";
 
+import type { MailboxPushJob } from "../../shared/mail.ts";
 import { emailQueueRoles } from "../../shared/module.ts";
 import { sessionCookie } from "./cookies.ts";
 import { readJson } from "./json.ts";

@@ -2,10 +2,10 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
 import { internet, poll } from "@open-workspace/core/testing";
-import { REMOTE_TOKEN_WINDOW_MS } from "@open-workspace/email/worker/mail/remote-token.ts";
-import type { NewEmail } from "@open-workspace/email/worker/mailbox/schema.ts";
 import { z } from "zod";
 
+import { REMOTE_TOKEN_WINDOW_MS } from "../../worker/mail/remote-token.ts";
+import type { NewEmail } from "../../worker/mailbox/schema.ts";
 import { sessionCookie } from "./cookies.ts";
 import { readJson } from "./json.ts";
 import { env, hooks, mailbox, useFreshWorkspace, worker } from "./workspace.ts";

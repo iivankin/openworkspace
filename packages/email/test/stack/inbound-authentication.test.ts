@@ -1,14 +1,11 @@
 import { expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { inboundHeaderMetadata } from "@open-workspace/email/worker/mail/auth-headers.ts";
-import {
-  inboundMessageId,
-  rawHeaderText,
-} from "@open-workspace/email/worker/mail/inbound.ts";
-import type { Email } from "@open-workspace/email/worker/mailbox/schema.ts";
 import { z } from "zod";
 
+import { inboundHeaderMetadata } from "../../worker/mail/auth-headers.ts";
+import { inboundMessageId, rawHeaderText } from "../../worker/mail/inbound.ts";
+import type { Email } from "../../worker/mailbox/schema.ts";
 import genotek from "../fixtures/headers/genotek.txt" with { type: "text" };
 import { readJson } from "./json.ts";
 import { bootstrapAdmin, firstMailboxId } from "./mail-flow-helpers.ts";

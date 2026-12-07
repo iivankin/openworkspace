@@ -11,25 +11,25 @@ import {
   sendMail,
 } from "@open-workspace/email/module";
 import type { ModuleMail } from "@open-workspace/email/module";
-import { archiveMailboxNow } from "@open-workspace/email/worker/mail/archive.ts";
+
+import { archiveMailboxNow } from "../../../worker/mail/archive.ts";
 import {
   deferEmailSentWebhook,
   submitOutgoing,
-} from "@open-workspace/email/worker/mail/outbound-service.ts";
+} from "../../../worker/mail/outbound-service.ts";
 import {
   discardPreparedObjects,
   prepareOutgoingEmail,
-} from "@open-workspace/email/worker/mail/outbound.ts";
-import { receiveEmail } from "@open-workspace/email/worker/mail/receive.ts";
+} from "../../../worker/mail/outbound.ts";
+import { receiveEmail } from "../../../worker/mail/receive.ts";
 import {
   createComposerUploadIntent,
   discardComposerUploads,
   finalizeComposerUpload,
   loadComposerUpload,
   storeComposerUploadContent,
-} from "@open-workspace/email/worker/mail/uploads.ts";
-import { workspaceFeedbackSummary } from "@open-workspace/email/worker/mail/workspace-safety.ts";
-
+} from "../../../worker/mail/uploads.ts";
+import { workspaceFeedbackSummary } from "../../../worker/mail/workspace-safety.ts";
 import { bucketWith, fakeQueue, messageBatch, queueMessage } from "./fakes.ts";
 
 /**

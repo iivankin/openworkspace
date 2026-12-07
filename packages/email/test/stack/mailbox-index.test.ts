@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import type { MailboxState } from "@open-workspace/email/worker/mailbox/folder-model.ts";
-import type { NewEmail } from "@open-workspace/email/worker/mailbox/schema.ts";
 import { z } from "zod";
 
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import type { MailboxState } from "../../worker/mailbox/folder-model.ts";
+import type { NewEmail } from "../../worker/mailbox/schema.ts";
 import { runAlarmUntil, movedCount } from "./mailbox-helpers.ts";
 import { pollUntil } from "./poll.ts";
 import {

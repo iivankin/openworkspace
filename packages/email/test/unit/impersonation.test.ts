@@ -6,7 +6,7 @@ import {
   impersonatedName,
   lookalikeOf,
   protectedNames,
-} from "@open-workspace/email/worker/mail/impersonation.ts";
+} from "../../worker/mail/impersonation.ts";
 
 describe("decodePunycodeLabel", () => {
   it.each([

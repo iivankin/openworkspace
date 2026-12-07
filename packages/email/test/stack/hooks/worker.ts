@@ -1,9 +1,10 @@
 import type { TestHook } from "@open-workspace/core/testing/worker";
-import { jmapRoutes } from "@open-workspace/email/worker/jmap/routes.ts";
-import { prepareOutboundDelivery } from "@open-workspace/email/worker/mail/outbound-delivery.ts";
-import { signRemoteToken } from "@open-workspace/email/worker/mail/remote-token.ts";
-import { discardComposerUploads } from "@open-workspace/email/worker/mail/uploads.ts";
-import { mailboxStub } from "@open-workspace/email/worker/mailbox/index.ts";
+
+import { jmapRoutes } from "../../../worker/jmap/routes.ts";
+import { prepareOutboundDelivery } from "../../../worker/mail/outbound-delivery.ts";
+import { signRemoteToken } from "../../../worker/mail/remote-token.ts";
+import { discardComposerUploads } from "../../../worker/mail/uploads.ts";
+import { mailboxStub } from "../../../worker/mailbox/index.ts";
 
 /** Test hooks for the stack tests of this area (see index.ts): worker.test.ts, remote-content.test.ts. */
 export const hooks = {

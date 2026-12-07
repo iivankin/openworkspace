@@ -1,10 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { linkedAttachmentTextToken } from "@open-workspace/email/shared/mail.ts";
-import type { prepareOutgoingEmail } from "@open-workspace/email/worker/mail/outbound.ts";
-import { composeSchema } from "@open-workspace/email/worker/mail/schemas.ts";
-import { composerUploadKey } from "@open-workspace/email/worker/mail/uploads.ts";
-
+import { linkedAttachmentTextToken } from "../../shared/mail.ts";
+import type { prepareOutgoingEmail } from "../../worker/mail/outbound.ts";
+import { composeSchema } from "../../worker/mail/schemas.ts";
+import { composerUploadKey } from "../../worker/mail/uploads.ts";
 import { unwrap, uploads } from "./mail-flow-helpers.ts";
 import { env, hooks, useFreshWorkspace } from "./workspace.ts";
 

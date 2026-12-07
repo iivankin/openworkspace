@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import type { MailboxState } from "@open-workspace/email/worker/mailbox/folder-model.ts";
-import type { NewEmail } from "@open-workspace/email/worker/mailbox/schema.ts";
 import { z } from "zod";
 
+import type { MailboxState } from "../../worker/mailbox/folder-model.ts";
+import type { NewEmail } from "../../worker/mailbox/schema.ts";
 import { pollUntil } from "./poll.ts";
 import {
   hooks,

@@ -134,19 +134,25 @@ export {};
 Import core and mail only through these entry points. Anything else can change
 in any release. The doc comments in each entry file are the reference.
 
-| Entry                                                                       | Where it runs | What's in it                                                                                                     |
-| --------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [`@open-workspace/core/alchemy`](../packages/core/alchemy/index.ts)         | Deploy        | `OpenWorkspace`, `WorkspaceModuleInfra`, `OidcClient`, `SamlApp`, `Webhook`, and their types                     |
-| [`@open-workspace/core/module`](../packages/core/worker/module-api.ts)      | Worker        | `WorkspaceModule`, auth and permission middleware, the database, MCP, webhook and push helpers, AI helpers       |
-| [`@open-workspace/core/schema`](../packages/core/worker/db/schema.ts)       | Worker, tools | Core's tables (`users`, `teams`, `teamMembership`…), for a module's schema and queries; loads in drizzle-kit too |
-| [`@open-workspace/core/shared`](../packages/core/shared/index.ts)           | Both          | Permission and webhook event types, email address helpers, `invariant`, `required`                               |
-| [`@open-workspace/core/ui`](../packages/core/src/ui.ts)                     | Browser       | `ClientModule`, UI components, admin panel layout, `AppSwitcher`, `useAuth`, the API client                      |
-| [`@open-workspace/core/dev`](../packages/core/dev/stack.ts)                 | Local         | `devWorkspaceStack`, `demoSeed`                                                                                  |
-| [`@open-workspace/core/testing`](../packages/core/testing/index.ts)         | `bun test`    | `testWorkspaceStack`, `deployTestStack`, `useFreshWorkspace`, MCP token helpers                                  |
-| [`@open-workspace/core/testing/worker`](../packages/core/testing/worker.ts) | Test Worker   | `testWorker` and test hooks                                                                                      |
-| [`@open-workspace/core/testing/e2e`](../packages/core/testing/e2e.ts)       | Playwright    | `e2eConfig`, `deployE2eStack`, `shareToApp`                                                                      |
-| [`@open-workspace/email/module`](../packages/email/worker/module-api.ts)    | Worker        | Mail for other modules: `sendMail`, `mailEventData`, `readReceivedMessage` (see [Sending mail](#sending-mail))   |
-| [`@open-workspace/email/client`](../packages/email/src/extensions.ts)       | Browser       | Types of mail's slots (see [Mail's slots](#mails-slots))                                                         |
+From 1.0, semver covers these entry points, except `/dev`, the `/testing`
+entries and the UI components (in `/ui`, and `theme.css`): those can change in
+any release.
+
+| Entry                                                                        | Where it runs | What's in it                                                                                                                             |
+| ---------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@open-workspace/core/alchemy`](../packages/core/alchemy/index.ts)          | Deploy        | `OpenWorkspace`, `providers`, `WorkspaceModuleInfra`, `OidcClient`, `SamlApp`, `Team`, `Webhook`, and their types                        |
+| [`@open-workspace/core/module`](../packages/core/worker/module-api.ts)       | Worker        | `WorkspaceModule`, auth and permission middleware, the database, MCP, webhook and push helpers, AI helpers                               |
+| [`@open-workspace/core/schema`](../packages/core/worker/db/module-schema.ts) | Worker, tools | Core's tables a module may use (`users`, `teams`, `teamMembers`, `teamMembership`), for its schema and queries; loads in drizzle-kit too |
+| [`@open-workspace/core/shared`](../packages/core/shared/index.ts)            | Both          | Permission and webhook event types, email address helpers, `invariant`, `required`                                                       |
+| [`@open-workspace/core/ui`](../packages/core/src/ui.ts)                      | Browser       | `ClientModule`, UI components, admin panel layout, `AppSwitcher`, `useAuth`, the API client                                              |
+| [`@open-workspace/core/dev`](../packages/core/dev/stack.ts)                  | Local         | `devWorkspaceStack`, `demoSeed`                                                                                                          |
+| [`@open-workspace/core/testing`](../packages/core/testing/index.ts)          | `bun test`    | `testWorkspaceStack`, `deployTestStack`, `useFreshWorkspace`, MCP token helpers                                                          |
+| [`@open-workspace/core/testing/worker`](../packages/core/testing/worker.ts)  | Test Worker   | `testWorker` and test hooks                                                                                                              |
+| [`@open-workspace/core/testing/e2e`](../packages/core/testing/e2e.ts)        | Playwright    | `e2eConfig`, `deployE2eStack`, `shareToApp`                                                                                              |
+| [`@open-workspace/email`](../packages/email/index.ts)                        | Worker        | Mail's Worker part, which `Email()` adds to the Worker                                                                                   |
+| [`@open-workspace/email/alchemy`](../packages/email/alchemy/index.ts)        | Deploy        | `Email`, mail's part of `alchemy.run.ts` (see [Configuration](configuration.md))                                                         |
+| [`@open-workspace/email/module`](../packages/email/worker/module-api.ts)     | Worker        | Mail for other modules: `sendMail`, `mailEventData`, `readReceivedMessage` (see [Sending mail](#sending-mail))                           |
+| [`@open-workspace/email/client`](../packages/email/src/extensions.ts)        | Browser       | Types of mail's slots (see [Mail's slots](#mails-slots))                                                                                 |
 
 ## Tables and migrations
 

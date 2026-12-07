@@ -1,8 +1,7 @@
 import { expect, it } from "bun:test";
 
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import type { NewEmail } from "@open-workspace/email/worker/mailbox/schema.ts";
-
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import type { NewEmail } from "../../worker/mailbox/schema.ts";
 import {
   env,
   hooks,

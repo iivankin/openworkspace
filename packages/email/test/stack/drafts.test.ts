@@ -5,15 +5,15 @@ import {
   MCP_TEST_ORIGIN as origin,
   mcpAccessToken,
 } from "@open-workspace/core/testing";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
+import { z } from "zod";
+
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
 import type {
   saveDraftSchema,
   composeSchema,
   replySchema,
-} from "@open-workspace/email/worker/mail/schemas.ts";
-import { draftFileKey } from "@open-workspace/email/worker/mail/uploads.ts";
-import { z } from "zod";
-
+} from "../../worker/mail/schemas.ts";
+import { draftFileKey } from "../../worker/mail/uploads.ts";
 import { args, jmap } from "./jmap-helpers.ts";
 import {
   bootstrapAdmin,

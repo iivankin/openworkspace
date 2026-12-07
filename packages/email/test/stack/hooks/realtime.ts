@@ -1,14 +1,14 @@
 import { required } from "@open-workspace/core/shared";
 import type { TestHook } from "@open-workspace/core/testing/worker";
-import type { MailboxPushJob } from "@open-workspace/email/shared/mail.ts";
-import { deliverJmapStateChange } from "@open-workspace/email/worker/jmap/push.ts";
+
+import type { MailboxPushJob } from "../../../shared/mail.ts";
+import { emailQueueRoles } from "../../../shared/module.ts";
+import { deliverJmapStateChange } from "../../../worker/jmap/push.ts";
 import {
   listActiveMailboxSessions,
   listMailboxUsersByIds,
-} from "@open-workspace/email/worker/mail/mailbox-directory.ts";
-import { consumePushNotifications } from "@open-workspace/email/worker/mail/push-notifications.ts";
-
-import { emailQueueRoles } from "../../../shared/module.ts";
+} from "../../../worker/mail/mailbox-directory.ts";
+import { consumePushNotifications } from "../../../worker/mail/push-notifications.ts";
 import { fakeQueue, messageBatch, queueMessage, queueName } from "./fakes.ts";
 
 /**

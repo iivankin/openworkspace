@@ -1,14 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-  conditionMatches,
-  evaluateRules,
-} from "@open-workspace/email/worker/mail/rules.ts";
+import { conditionMatches, evaluateRules } from "../../worker/mail/rules.ts";
 import type {
   RuleAction,
   RuleCondition,
   RuleSubject,
-} from "@open-workspace/email/worker/mail/rules.ts";
+} from "../../worker/mail/rules.ts";
 
 const people = (...addresses: string[]) =>
   addresses.map((address) => ({ address, name: null }));

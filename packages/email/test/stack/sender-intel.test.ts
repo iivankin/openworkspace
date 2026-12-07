@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { internet } from "@open-workspace/core/testing";
-import type { InboundAuthentication } from "@open-workspace/email/shared/mail-authentication.ts";
+
+import type { InboundAuthentication } from "../../shared/mail-authentication.ts";
 import type {
   BimiResult,
   SenderIntel,
-} from "@open-workspace/email/shared/mail-sender-intel.ts";
-import { bimiObjectKey } from "@open-workspace/email/worker/mail/bimi.ts";
-
+} from "../../shared/mail-sender-intel.ts";
+import { bimiObjectKey } from "../../worker/mail/bimi.ts";
 import { env, hooks, useFreshWorkspace } from "./workspace.ts";
 
 // The BIMI logo cache lives in the mail bucket; the rest of sender

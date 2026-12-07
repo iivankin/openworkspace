@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { required } from "@open-workspace/core/shared";
-import { issueDownloadLink } from "@open-workspace/email/worker/mail/download-links.ts";
-import { inboundMessageId } from "@open-workspace/email/worker/mail/inbound.ts";
-import { messageIdForRequest } from "@open-workspace/email/worker/mail/outbound.ts";
 import { z } from "zod";
 
+import { issueDownloadLink } from "../../worker/mail/download-links.ts";
+import { inboundMessageId } from "../../worker/mail/inbound.ts";
+import { messageIdForRequest } from "../../worker/mail/outbound.ts";
 import { readJson } from "./json.ts";
 import {
   bootstrapAdmin,

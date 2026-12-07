@@ -4,7 +4,7 @@ import {
   baseSubject,
   forwardSubject,
   replySubject,
-} from "@open-workspace/email/shared/mail.ts";
+} from "../../shared/mail.ts";
 
 describe("subjects", () => {
   it.each([

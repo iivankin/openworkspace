@@ -129,6 +129,9 @@ bun run update
 It installs the latest release and deploys it. Add `--no-deploy` to deploy
 later yourself. If it fails, fix the cause and run it again.
 
+OpenWorkspace pins its Alchemy and Effect versions, and a release may move
+them. `update` sets the project to the versions the release names; use those.
+
 A project created before 0.5.2 has no `update` script. Run
 `bunx @open-workspace/create@latest update` once to add it.
 

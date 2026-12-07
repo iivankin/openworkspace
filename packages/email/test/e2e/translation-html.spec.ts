@@ -9,7 +9,7 @@ import { expect, test } from "playwright/test";
 declare global {
   /** The module, set on the page by the bundle bundleForBrowser builds. */
   var translationHtml:
-    | typeof import("@open-workspace/email/src/mail/translation-html.ts")
+    | typeof import("../../src/mail/translation-html.ts")
     | undefined;
 }
 
@@ -29,10 +29,7 @@ function buildBundle(dir: string) {
   writeFileSync(
     entry,
     `import * as module from ${JSON.stringify(
-      fileURLToPath(
-        import.meta
-          .resolve("@open-workspace/email/src/mail/translation-html.ts")
-      )
+      fileURLToPath(import.meta.resolve("../../src/mail/translation-html.ts"))
     )};\n(window as any).translationHtml = module;\n`
   );
   execFileSync(

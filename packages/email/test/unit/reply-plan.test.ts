@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { buildReplyPlan } from "@open-workspace/email/worker/mail/reply-plan.ts";
+import { buildReplyPlan } from "../../worker/mail/reply-plan.ts";
 
 const OWN = ["sam@example.test", "Billing@Example.test"];
 

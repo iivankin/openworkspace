@@ -4,8 +4,7 @@ import {
   composerUploadFinalKey,
   composerUploadKey,
   composerUploadMetaKey,
-} from "@open-workspace/email/worker/mail/uploads.ts";
-
+} from "../../worker/mail/uploads.ts";
 import { unwrap, uploads } from "./mail-flow-helpers.ts";
 import { hooks, env, useFreshWorkspace } from "./workspace.ts";
 

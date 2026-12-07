@@ -3,9 +3,9 @@ import { describe, expect, it } from "bun:test";
 import { hashToken } from "@open-workspace/core/module";
 import { required } from "@open-workspace/core/shared";
 import { poll } from "@open-workspace/core/testing";
-import { composerUploadMetaKey } from "@open-workspace/email/worker/mail/uploads.ts";
 import { z } from "zod";
 
+import { composerUploadMetaKey } from "../../worker/mail/uploads.ts";
 import { sessionCookie } from "./cookies.ts";
 import { readJson } from "./json.ts";
 import {

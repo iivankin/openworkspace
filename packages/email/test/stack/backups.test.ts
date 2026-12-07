@@ -15,11 +15,11 @@ import {
   mcpAccessToken,
   temporaryDirectory,
 } from "@open-workspace/core/testing";
-import { BACKUP_SCOPES } from "@open-workspace/create/import/backup-source.ts";
-import { main } from "@open-workspace/create/import/cli.ts";
 import PostalMime from "postal-mime";
 import { z } from "zod";
 
+import { BACKUP_SCOPES } from "../../../create/import/backup-source.ts";
+import { main } from "../../../create/import/cli.ts";
 import { fakeEmailRouting } from "./fake-email-routing.ts";
 import { readJson } from "./json.ts";
 import { bootstrapAdmin, drainInbound } from "./mail-flow-helpers.ts";
