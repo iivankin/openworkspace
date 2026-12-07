@@ -405,6 +405,26 @@ export function Email(props: EmailInfraProps = {}) {
         const alchemy = yield* Effect.serviceOption(AlchemyContext);
 
         if (Option.isSome(alchemy) && alchemy.value.dev) return;
+        // Email Routing is set up per zone, and its catch-all is the zone's
+        // own: a subdomain's would take the parent zone's mail, and removing
+        // it would turn routing off there. So each domain must be a zone.
+        const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
+
+        for (const domain of config.domains) {
+          const zone = yield* Cloudflare.Zone.findZoneByName({
+            accountId,
+            name: domain,
+          });
+
+          if (!zone) {
+            return yield* Effect.die(
+              new Error(
+                `${domain} is not a zone of this Cloudflare account: Email() receives mail only on a zone's own domain, not on a subdomain`
+              )
+            );
+          }
+        }
+
         const { queueId: deliveryQueueId } = yield* deliveryEventsQueue;
 
         for (const domain of config.domains) {

@@ -74,6 +74,9 @@ invite everyone else (see [Mail](mail.md)).
 Each deploy sets up mail for your domains in Cloudflare, including the MX, SPF,
 DKIM and DMARC records.
 
+Each mail domain must be a zone of its own in your Cloudflare account, such as
+`example.com`. A subdomain such as `eu.example.com` can't be a mail domain yet.
+
 If a domain still has another provider's MX records, the wizard lists them. You
 can remove them yourself, let the wizard remove them, or deploy later.
 Removing them stops delivery to the old provider. `--yes` and `--no-deploy`

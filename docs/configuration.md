@@ -115,6 +115,10 @@ minutes. One snapshot is kept for each of the last `keepDays` days and
 **Administration → Backups** shows the latest snapshot and any problems, and
 has **Run now**. Only administrators see it.
 
+If you remove `backups` later, snapshots stop, and the bucket stays in your
+account with the snapshots in it. Delete it in the Cloudflare dashboard if you
+don't need it.
+
 ### Keep a copy outside Cloudflare
 
 The backups are in the same Cloudflare account as the workspace. If you lose

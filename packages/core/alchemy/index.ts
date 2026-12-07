@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { AlchemyContext, dotAlchemyDirectory } from "alchemy/AlchemyContext";
 import * as Output from "alchemy/Output";
+import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import { Stack } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import * as Config from "effect/Config";
@@ -559,11 +560,15 @@ const workspaceBindings = (
     if (props.mockAuth) variables.ALLOW_MOCK_AUTH = "true";
 
     if (props.pushContact) variables.VAPID_SUBJECT = props.pushContact;
-    // A bucket of its own, so a mistake in another can't take the backups with it.
+    // A bucket of its own, so a mistake in another can't take the backups
+    // with it. Turning backups off leaves it and its snapshots (retained),
+    // as Alchemy couldn't delete a bucket with objects in it anyway.
     const backup: BackupEnv = {};
 
     if (props.backups) {
-      backup.BACKUP_STORAGE = Cloudflare.R2.Bucket("Backups", {});
+      backup.BACKUP_STORAGE = Cloudflare.R2.Bucket("Backups", {}).pipe(
+        RemovalPolicy.retain(!(yield* isDev))
+      );
     }
 
     // Workers AI only for a `cloudflare` provider: the binding always runs
