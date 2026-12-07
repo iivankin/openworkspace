@@ -12,7 +12,7 @@ import type { ProjectAlchemy } from "../setup/alchemy.ts";
 import { parseCreateArgs } from "../setup/args.ts";
 import type { CreateOptions } from "../setup/args.ts";
 import { cloudflareApi, mxSchema } from "../setup/cloudflare-api.ts";
-import type { Account, MxRecord, Zone } from "../setup/domains.ts";
+import type { Account, MxRecord, RoutingRule, Zone } from "../setup/domains.ts";
 import { runCreate } from "../setup/flow.ts";
 import { Cancelled } from "../setup/ui.ts";
 import type { Choice, Ui } from "../setup/ui.ts";
@@ -216,6 +216,10 @@ export type World = {
   accounts: Account[];
   zones: Record<string, Zone[]>;
   mx: Record<string, MxRecord[]>;
+  /** Accounts on Workers Free, whose Containers API refuses the login. */
+  freeAccounts?: string[];
+  /** Email Routing rules of zones where it is on, by zone id. */
+  routing?: Record<string, RoutingRule[]>;
   deployResult: boolean;
   calls: string[];
 };
@@ -329,7 +333,9 @@ type Envelope = {
   success: boolean;
   errors: { code: number; message: string }[];
   result:
+    | { enabled: boolean }
     | readonly (
+        | RoutingRule
         | Account
         | Zone
         | MxRecord
@@ -375,6 +381,39 @@ export function mockFetch(state: World) {
         result,
         result_info: { page: 1, total_pages: 1 },
       });
+
+    const containers = /\/accounts\/([^/]+)\/containers\/me$/u.exec(pathname);
+
+    if (containers?.[1]) {
+      if (state.freeAccounts?.includes(containers[1])) {
+        return json(
+          {
+            success: false,
+            errors: [{ code: 10_000, message: "Authentication error" }],
+            result: null,
+          },
+          403
+        );
+      }
+
+      return ok([]);
+    }
+
+    const routing = /\/zones\/([^/]+)\/email\/routing(\/rules)?$/u.exec(
+      pathname
+    );
+
+    if (routing?.[1]) {
+      const rules = state.routing?.[routing[1]];
+
+      if (routing[2]) return ok(rules ?? []);
+
+      return json({
+        success: true,
+        errors: [],
+        result: { enabled: rules !== undefined },
+      });
+    }
 
     if (pathname.endsWith("/memberships")) {
       return ok(

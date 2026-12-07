@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 import type { CloudflareAuth } from "./alchemy-protocol.ts";
-import type { Account, MxRecord, Zone } from "./domains.ts";
+import type { Account, MxRecord, RoutingRule, Zone } from "./domains.ts";
 
 export const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 
@@ -19,6 +19,13 @@ export type CloudflareApi = {
   mxRecords(zoneId: string): Promise<MxRecord[]>;
   addMx(zoneId: string, records: MxRecord[]): Promise<void>;
   deleteMx(zoneId: string, records: MxRecord[]): Promise<void>;
+  /**
+   * Whether the account is on Workers Paid, which Containers need: their
+   * API refuses a Free account (and a login without Containers access).
+   */
+  workersPaid(accountId: string): Promise<boolean>;
+  /** The zone's Email Routing rules, its catch-all among them; none while routing is off. */
+  routingRules(zoneId: string): Promise<RoutingRule[]>;
 };
 
 export class CloudflareApiError extends Error {
@@ -64,6 +71,18 @@ export const mxSchema = z.object({
   ttl: z.number().default(1),
   comment: z.string().nullable().optional(),
   tags: z.array(z.string()).optional(),
+});
+
+const routingSchema = z.object({ enabled: z.boolean() });
+
+export const routingRuleSchema = z.object({
+  enabled: z.boolean().default(true),
+  matchers: z.array(
+    z.object({ type: z.string(), value: z.string().optional() })
+  ),
+  actions: z.array(
+    z.object({ type: z.string(), value: z.array(z.string()).optional() })
+  ),
 });
 
 function headers(auth: CloudflareAuth) {
@@ -151,7 +170,54 @@ export function cloudflareApi(
     }
   }
 
+  /** A GET of one object, parsed, or null when the API refuses the login. */
+  async function get<T>(path: string, schema: z.ZodType<T>) {
+    const response = await fetchImpl(`${base}${path}`, {
+      headers: { ...headers(auth), Accept: "application/json" },
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
+
+      return null;
+    }
+
+    const body = statusSchema
+      .extend({ result: schema })
+      .safeParse(await response.json().catch(() => null));
+
+    if (!response.ok || !body.success || !body.data.success) {
+      throw new CloudflareApiError(
+        `GET ${path} failed with HTTP ${response.status}`,
+        response.status
+      );
+    }
+
+    return body.data.result;
+  }
+
   return {
+    async workersPaid(accountId) {
+      return (
+        (await get(
+          `/accounts/${encodeURIComponent(accountId)}/containers/me`,
+          z.unknown()
+        )) !== null
+      );
+    },
+
+    async routingRules(zoneId) {
+      const zone = encodeURIComponent(zoneId);
+      const routing = await get(`/zones/${zone}/email/routing`, routingSchema);
+
+      if (!routing?.enabled) return [];
+
+      return list(
+        `/zones/${zone}/email/routing/rules?per_page=50`,
+        routingRuleSchema
+      );
+    },
+
     /**
      * Accounts the login reaches. Memberships list them for a user's OAuth
      * login; an account API token has none, so /accounts is the fallback

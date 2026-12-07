@@ -93,6 +93,10 @@ can remove them yourself, let the wizard remove them, or deploy later.
 Removing them stops delivery to the old provider. `--yes` and `--no-deploy`
 leave them in place.
 
+If a domain already uses Cloudflare Email Routing, the wizard lists its rules.
+The deploy points the catch-all at the workspace. An address with a rule of its
+own keeps that rule, and its mail goes past the workspace until you delete it.
+
 If you're bringing existing mail over, keep access to the old provider. See
 [Migration](migration.md#cutover-steps).
 

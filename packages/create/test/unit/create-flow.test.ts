@@ -464,6 +464,64 @@ describe("bun create @open-workspace", () => {
     );
   });
 
+  test("stops before writing anything on an account without Workers Paid", async () => {
+    const state = world({
+      environment: { token: "ci", accountId: ACME.id },
+      zones: { [ACME.id]: acmeZones },
+      freeAccounts: [ACME.id],
+    });
+
+    const run = await create(
+      ["acme-workspace", "--yes", "--domains", "acme.com"],
+      [],
+      state
+    );
+
+    expect(run.exitCode).toBe(1);
+    expect(state.calls).toEqual(["bun install"]);
+    expect(run.transcript).toContain("isn't on the Workers Paid plan");
+    expect(existsSync(join(run.cwd, "acme-workspace"))).toBe(false);
+  });
+
+  test("shows the Email Routing rules a domain already has, then deploys", async () => {
+    const state = world({
+      environment: { token: "ci", accountId: ACME.id },
+      zones: { [ACME.id]: acmeZones },
+      routing: {
+        "zone-com": [
+          {
+            enabled: true,
+            matchers: [{ type: "all" }],
+            actions: [{ type: "forward", value: ["me@gmail.example"] }],
+          },
+          {
+            enabled: true,
+            matchers: [{ type: "literal", value: "hello@acme.com" }],
+            actions: [{ type: "drop" }],
+          },
+          {
+            enabled: false,
+            matchers: [{ type: "literal", value: "old@acme.com" }],
+            actions: [{ type: "drop" }],
+          },
+        ],
+      },
+    });
+
+    const run = await create(
+      ["acme-workspace", "--yes", "--domains", "acme.com"],
+      [],
+      state
+    );
+
+    expect(run.exitCode).toBe(0);
+    expect(run.transcript).toContain(
+      "acme.com  catch-all → forward me@gmail.example\n│  hello@acme.com → drop\n"
+    );
+    expect(run.transcript).not.toContain("old@acme.com");
+    expect(state.calls).toEqual(["bun install", "deploy default"]);
+  });
+
   test.each([
     [[], 1],
     [["--no-deploy"], 0],

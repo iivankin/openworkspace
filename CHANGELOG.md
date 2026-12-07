@@ -30,6 +30,11 @@ For integrations:
 For module authors: packages export only their public entry points, and
 `hono`, `drizzle-orm`, `react` and `zod` are peer dependencies.
 
+### Added
+
+- `bun create` stops early on an account without Workers Paid, and lists the
+  Email Routing rules a mail domain already has.
+
 ### Changed
 
 - A mail domain must be a zone of its own: a deploy with a subdomain in

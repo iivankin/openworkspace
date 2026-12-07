@@ -30,6 +30,7 @@ import type { CloudflareApi } from "./cloudflare-api.ts";
 import {
   describeMx,
   findAccount,
+  describeRouting,
   foreignMx,
   hostnameProblem,
   primaryFirst,
@@ -115,6 +116,8 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
       options,
       deps
     );
+
+    await checkPlan(account, deps.cloudflare(credentials.auth), deps);
 
     const zones = await ui.progress(
       `Listing the zones in ${account.name}`,
@@ -669,7 +672,10 @@ async function chooseDomains(
     deps
   );
 
-  if (outcome === "back") {
+  if (
+    outcome === "back" ||
+    (await settleRouting(chosen, zones.length > 1, api, deps)) === "back"
+  ) {
     return chooseDomains(
       zones,
       api,
@@ -741,6 +747,87 @@ async function settleMx(
   if (next === "remove") return "remove";
 
   return next === "back" ? "back" : "blocked";
+}
+
+/**
+ * Stops unless the account is on Workers Paid: the deploy needs Containers
+ * (Office previews), which a Free account can't create, and would fail
+ * partway through.
+ */
+async function checkPlan(
+  account: Account,
+  api: CloudflareApi,
+  deps: CreateDeps
+) {
+  let paid = true;
+
+  try {
+    paid = await deps.ui.progress(
+      `Checking ${account.name}'s Workers plan`,
+      () => api.workersPaid(account.id),
+      (onPaid) => (onPaid ? "On Workers Paid" : "Not on Workers Paid")
+    );
+  } catch (failure) {
+    deps.ui.warn(
+      `Couldn't check ${account.name}'s Workers plan (${failure instanceof Error ? failure.message : String(failure)}). The deploy needs Workers Paid.`
+    );
+  }
+
+  if (!paid) {
+    throw new Stop(
+      `${account.name} isn't on the Workers Paid plan, or this login can't use Containers. OpenWorkspace needs both.`,
+      `Subscribe at https://dash.cloudflare.com/${account.id}/workers/plans, then run bun create @open-workspace again.`
+    );
+  }
+}
+
+/**
+ * Shows the Email Routing rules the chosen zones already have: the deploy
+ * points each catch-all at the workspace, and an address with a rule of its
+ * own keeps getting mail past it.
+ */
+async function settleRouting(
+  chosen: Zone[],
+  canGoBack: boolean,
+  api: CloudflareApi,
+  deps: CreateDeps
+) {
+  const { ui } = deps;
+
+  const lines = (
+    await Promise.all(
+      chosen.map(async (zone) =>
+        describeRouting(
+          zone.name,
+          await api.routingRules(zone.id).catch(() => [])
+        )
+      )
+    )
+  ).flat();
+
+  if (!lines.length) return "clear";
+
+  ui.warn(
+    [
+      "These domains already use Cloudflare Email Routing:",
+      ...lines,
+      "",
+      "The deploy points each catch-all at the workspace.",
+      "Addresses with a rule of their own keep it, and their mail bypasses the workspace until you delete the rule.",
+    ].join("\n")
+  );
+
+  if (!deps.interactive || !canGoBack) return "clear";
+
+  const next = await ui.select({
+    message: "What next?",
+    options: [
+      { value: "continue", label: "Keep these domains" },
+      { value: "back", label: "Choose other mail domains" },
+    ],
+  });
+
+  return next === "back" ? "back" : "clear";
 }
 
 type BeforeMxDelete = (pending: { zone: Zone; records: MxRecord[] }[]) => void;

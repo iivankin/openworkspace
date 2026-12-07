@@ -15,6 +15,13 @@ export type MxRecord = {
   tags?: string[];
 };
 
+/** An Email Routing rule: a catch-all matches `all`, another rule an address (`literal`). */
+export type RoutingRule = {
+  enabled: boolean;
+  matchers: { type: string; value?: string }[];
+  actions: { type: string; value?: string[] }[];
+};
+
 const HOSTNAME =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
 
@@ -111,4 +118,32 @@ export function describeMx(records: readonly MxRecord[]) {
   return [...records]
     .sort((a, b) => a.priority - b.priority)
     .map((record) => `${record.name}  MX ${record.priority} ${record.content}`);
+}
+
+/**
+ * A zone's Email Routing rules that are on, one line each: the deploy
+ * points the catch-all at the workspace, and an address's own rule keeps
+ * taking its mail past it.
+ */
+export function describeRouting(domain: string, rules: readonly RoutingRule[]) {
+  return rules.flatMap((rule) => {
+    if (!rule.enabled) return [];
+    const all = rule.matchers.some((matcher) => matcher.type === "all");
+
+    const target = rule.actions
+      .map((action) =>
+        action.type === "drop"
+          ? "drop"
+          : `${action.type} ${(action.value ?? []).join(", ")}`.trim()
+      )
+      .join("; ");
+
+    const to = all
+      ? `${domain}  catch-all`
+      : rule.matchers
+          .map((matcher) => matcher.value ?? matcher.type)
+          .join(", ");
+
+    return [`${to} → ${target}`];
+  });
 }
