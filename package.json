@@ -22,10 +22,10 @@
     "format:check": "oxfmt --check"
   },
   "devDependencies": {
-    "@astrojs/compiler-rs": "0.5.3",
+    "@astrojs/compiler-rs": "0.6.0",
     "@interfere/landmines": "0.4.0",
     "@oxlint/plugins": "1.96.0",
-    "oxfmt": "0.81.0",
+    "oxfmt": "0.82.0",
     "oxlint": "1.96.0",
     "ultracite": "8.3.2"
   },
