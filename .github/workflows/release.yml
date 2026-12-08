@@ -31,7 +31,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
 
       # npm publishes: trusted publishing needs npm 11.5.1+ and Node 22.14+.
       - uses: actions/setup-node@v6
@@ -85,7 +85,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
 
       # A re-run after the Release exists leaves it as it is.
       - name: Create the GitHub Release

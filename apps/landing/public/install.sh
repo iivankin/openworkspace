@@ -10,15 +10,15 @@ main() {
     else
       # Compressed release archives for the version used by the workspace.
       case "$(uname -s)" in
-        Darwin) size='39–42 MiB' ;;
-        Linux) size='46–50 MiB' ;;
+        Darwin) size='38–42 MiB' ;;
+        Linux) size='46–49 MiB' ;;
         *) printf '%s\n' 'Install Bun from https://bun.com, then run bun create @open-workspace.' >&2; return 1 ;;
       esac
       if ! ( : </dev/tty ) 2>/dev/null; then
         printf '%s\n' 'Bun is missing. Run this installer from a terminal to approve installation.' >&2
         return 1
       fi
-      printf 'Bun is missing. Install Bun 1.4.4 (about %s to download)? [y/N] ' "$size" >/dev/tty
+      printf 'Bun is missing. Install Bun 1.4.5 (about %s to download)? [y/N] ' "$size" >/dev/tty
       IFS= read -r answer </dev/tty || return 1
       case "$answer" in
         y|Y|yes|Yes|YES) ;;
@@ -30,7 +30,7 @@ main() {
       installer=$(mktemp)
       trap 'rm -f "$installer"' 0
       curl -fsSL https://bun.sh/install -o "$installer"
-      bash "$installer" bun-v1.4.4 </dev/tty
+      bash "$installer" bun-v1.4.5 </dev/tty
       rm -f "$installer"
       trap - 0
       PATH="${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"

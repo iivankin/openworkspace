@@ -19,7 +19,7 @@ export const versions = {
   effect: "4.2.1",
   typescript: "7.0.2",
   nodeTypes: "26.6.11",
-  bun: "1.4.4",
+  bun: "1.4.5",
 };
 
 /**
