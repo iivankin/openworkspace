@@ -46,6 +46,16 @@ async function signedIn(options: BrowserContextOptions) {
       json: { ...(await response.json()), releases: [] },
     });
   });
+  // The local demo has no AI provider; the pictures show AI sorting on.
+  await context.route("**/api/mail/mailboxes/*/ai", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...body, settings: { ...body.settings, globalEnabled: true } },
+    });
+  });
   // Notifications not asked for yet, so This device offers Enable.
   await context.grantPermissions(["notifications"], { origin: base });
   await context.addInitScript(() => {
@@ -55,9 +65,49 @@ async function signedIn(options: BrowserContextOptions) {
   await page.goto(`${base}/`);
   await page.getByRole("button", { name: "Open seeded local demo" }).click();
   await page.waitForURL(/\/mail\//u);
+
+  // Sam's own folders right after Inbox (the demo sign-in resets the order).
+  const order = await page.request.put(
+    `${base}/api/mail/mailboxes/mbx_demo_personal/folders/order`,
+    {
+      data: {
+        folderIds: [
+          "Product",
+          "Pitch Decks",
+          "sent",
+          "archive",
+          "spam",
+          "trash",
+        ],
+      },
+      headers: { origin: base },
+    }
+  );
+
+  if (!order.ok()) throw new Error(await order.text());
+  await page.reload();
   await settle(page);
 
   return page;
+}
+
+/** The Folders & AI sorting dialog over Sam's mailbox. */
+async function foldersDialog(page: Page) {
+  await visit(page, "/mail/mbx_demo_personal");
+  await page
+    .getByRole("button", { name: "Manage folders and AI sorting" })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Folders & AI sorting" });
+  await dialog.getByRole("tab", { name: "AI sorting" }).click();
+  // Rules that name the folders, typed in and not saved.
+  await dialog
+    .getByLabel("Classification rules")
+    .fill(
+      "Feature requests and customer feedback go to Product. Investor updates and decks go to Pitch Decks."
+    );
+  await dialog.getByLabel("Classification rules").blur();
+  await settle(page);
 }
 
 /** Lets data arrive, the hover leave and pictures decode. */
@@ -360,6 +410,13 @@ for (const scheme of schemes) {
     );
   }
 
+  await foldersDialog(page);
+  await webp(
+    await page.screenshot(),
+    `${images}/hero-folders-${scheme}-phone.webp`,
+    phoneCrop
+  );
+
   await page.context().close();
 }
 
@@ -381,6 +438,9 @@ for (const scheme of schemes) {
     await visit(page, path);
     await hero(id, scheme, await page.screenshot());
   }
+
+  await foldersDialog(page);
+  await hero("folders", scheme, await page.screenshot());
 
   const url = new URL(`${base}/oauth/authorize`);
 

@@ -12,26 +12,29 @@
   <ol class="walk-steps">
     <li>
       <p>
-        Declare the apps people sign in to: Cloudflare Access over OpenID
-        Connect and a wiki over SAML, with the teams that get in and SCIM for
-        the wiki's accounts.
+        Declare the apps people sign in to: Cloudflare Access and Grafana over
+        OpenID Connect, a wiki over SAML, with the teams that get in and SCIM
+        for Grafana's accounts.
       </p>
       <pre
         tabindex="0"
       ><code is:raw><span class="k">const</span> access = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"CloudflareAccess"</span>, {
   name: <span class="s">"Cloudflare Access"</span>,
   redirectUris: [<span class="s">"https://acme.cloudflareaccess.com/cdn-cgi/access/callback"</span>],
-  scopes: [<span class="s">"openid"</span>, <span class="s">"profile"</span>, <span class="s">"email"</span>, <span class="s">"groups"</span>],
-  access: { teams: { engineering: <span class="s">"engineering"</span> } },
-  trusted: <span class="k">true</span>,
+  access: <span class="s">"everyone"</span>,
+});
+<span class="k">const</span> grafana = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"Grafana"</span>, {
+  name: <span class="s">"Grafana"</span>,
+  redirectUris: [<span class="s">"https://grafana.acme.com/login/generic_oauth"</span>],
+  access: { teams: [<span class="s">"engineering"</span>] },
+  provisioning: { baseUrl: <span class="s">"https://grafana.acme.com/api/scim/v2"</span>,
+    token: <span class="k">yield*</span> Config.Redacted(<span class="s">"GRAFANA_SCIM_TOKEN"</span>) },
 });
 <span class="k">const</span> wiki = <span class="k">yield*</span> <span class="f">SamlApp</span>(<span class="s">"Wiki"</span>, {
   name: <span class="s">"Wiki"</span>,
   entityId: <span class="s">"https://wiki.acme.com/saml/metadata"</span>,
   acsUrl: <span class="s">"https://wiki.acme.com/saml/acs"</span>,
   access: { teams: [<span class="s">"engineering"</span>, <span class="s">"support"</span>] },
-  provisioning: { baseUrl: <span class="s">"https://wiki.acme.com/scim/v2"</span>,
-    token: <span class="k">yield*</span> Config.Redacted(<span class="s">"WIKI_SCIM_TOKEN"</span>) },
 });</code></pre>
     </li>
     <li>
@@ -44,35 +47,32 @@
       ><code is:raw><span class="k">const</span> workspace = <span class="k">yield*</span> <span class="f">OpenWorkspace</span>({
   hostname: <span class="s">"mail.acme.com"</span>,
   domains: [<span class="s">"acme.com"</span>],
-  apps: [access, wiki],
+  ssoApps: [access, grafana, wiki],
   modules: [<span class="f">Email</span>()],
 });</code></pre>
     </li>
     <li>
       <p>
-        Hand the workspace's outputs to Cloudflare. It becomes your Access
-        login, and only the engineering team gets into the admin app.
+        Hand each app what it needs: Access gets the workspace as its login,
+        Grafana its client and issuer, the wiki its SAML metadata.
       </p>
       <pre
         tabindex="0"
-      ><code is:raw><span class="k">const</span> login = <span class="k">yield*</span> Cloudflare.Access.<span class="f">IdentityProvider</span>(<span class="s">"Workspace"</span>, {
-  name: <span class="s">"Acme Workspace"</span>,
+      ><code is:raw><span class="dim">// Cloudflare Access: the workspace as a login method</span>
+<span class="k">yield*</span> Cloudflare.Access.<span class="f">IdentityProvider</span>(<span class="s">"Workspace"</span>, {
   type: <span class="s">"oidc"</span>,
   config: { clientId: access.clientId, authUrl: workspace.oidc.authorizationUrl,
-    <span class="dim">/* secret, token and keys URLs, scopes, claims */</span> },
+    <span class="dim">/* secret, token and keys URLs */</span> },
 });
-<span class="k">yield*</span> Cloudflare.Access.<span class="f">Application</span>(<span class="s">"Admin"</span>, {
-  type: <span class="s">"self_hosted"</span>,
-  domain: <span class="s">"admin.acme.com"</span>,
-  allowedIdps: [login.identityProviderId],
-  policies: [{ decision: <span class="s">"allow"</span>, include: [{ oidc: { claimName: <span class="s">"groups"</span>,
-    claimValue: <span class="s">"engineering"</span>, identityProviderId: login.identityProviderId } }] }],
-});</code></pre>
+<span class="k">return</span> {
+  <span class="dim">// Grafana: its generic OAuth settings</span>
+  grafana: { clientId: grafana.clientId, issuer: workspace.oidc.issuer },
+  <span class="dim">// The wiki: the SAML metadata to paste into its admin</span>
+  wiki: workspace.saml.metadataUrl,
+};</code></pre>
     </li>
   </ol>
   <p class="walk-more">
-    <a href="/docs/sso#connecting-cloudflare-access"
-      >See the full Cloudflare Access example</a
-    >
+    <a href="/docs/sso#declare-apps-in-code">See declaring apps in code</a>
   </p>
 </div>
