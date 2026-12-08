@@ -5,9 +5,12 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
-## Unreleased
+## 0.8.0 — 2026-12-08
 
 ### Upgrade notes
+
+The first deploy upgrades Alchemy's state store in your Cloudflare account
+and asks first; in CI, deploy with `--yes`.
 
 In `alchemy.run.ts`:
 
@@ -42,6 +45,7 @@ For module authors: packages export only their public entry points, and
   `domains` stops before setting up mail.
 - Removing `backups` keeps the backup bucket instead of failing every later
   deploy.
+- Alchemy 2.0.0-beta.88, Effect 4.2 and Bun 1.4.5.
 
 ## 0.7.5 — 2026-12-06
 

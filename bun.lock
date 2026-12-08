@@ -42,7 +42,7 @@
     },
     "packages/core": {
       "name": "@open-workspace/core",
-      "version": "0.7.5",
+      "version": "0.8.0",
       "dependencies": {
         "@ai-sdk/anthropic": "4.0.115",
         "@ai-sdk/google": "4.0.133",
@@ -124,7 +124,7 @@
     },
     "packages/create": {
       "name": "@open-workspace/create",
-      "version": "0.7.5",
+      "version": "0.8.0",
       "bin": {
         "create-open-workspace": "./index.ts",
       },
@@ -144,7 +144,7 @@
     },
     "packages/email": {
       "name": "@open-workspace/email",
-      "version": "0.7.5",
+      "version": "0.8.0",
       "dependencies": {
         "@hono/zod-validator": "0.9.1",
         "@hookform/resolvers": "7.0.12",
@@ -203,7 +203,7 @@
       },
       "peerDependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.88",
-        "@open-workspace/core": "0.7.5",
+        "@open-workspace/core": "0.8.0",
         "alchemy": "2.0.0-beta.88",
         "drizzle-orm": "^0.45.4",
         "effect": "4.2.1",
