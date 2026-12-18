@@ -10,8 +10,8 @@
     "db:generate": "cd modules/notes && drizzle-kit generate"
   },
   "dependencies": {
-    "@open-workspace/core": "0.8.0",
-    "@open-workspace/email": "0.8.0",
+    "@open-workspace/core": "0.9.0",
+    "@open-workspace/email": "0.9.0",
     "drizzle-orm": "0.45.4",
     "effect": "4.2.1",
     "lucide": "1.89.0",
