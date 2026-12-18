@@ -47,10 +47,14 @@ if (viewport) {
       window.innerHeight - viewport.height - viewport.offsetTop
     );
 
-    document.documentElement.style.setProperty(
-      "--keyboard",
-      `${Math.round(covered)}px`
-    );
+    const { style } = document.documentElement;
+
+    style.setProperty("--keyboard", `${Math.round(covered)}px`);
+    // The part of the page that is on screen: iOS may pan it up to keep a
+    // focused field clear of the keyboard, and the phone's search keeps its
+    // results in this part rather than under the top of the screen.
+    style.setProperty("--viewport-top", `${Math.round(viewport.offsetTop)}px`);
+    style.setProperty("--viewport-height", `${Math.round(viewport.height)}px`);
   };
 
   viewport.addEventListener("resize", followKeyboard);

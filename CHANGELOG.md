@@ -5,6 +5,16 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Fixed
+
+- On a phone, search's results stay on screen when the keyboard opens
+  again (iOS pushed them up out of view), and closing search fades into
+  the page instead of flashing.
+- On a touch screen, a row or button no longer stays grey after a finger
+  held it: hover styles apply only where a pointer hovers.
+
 ## 0.10.1 — 2026-12-18
 
 ### Fixed

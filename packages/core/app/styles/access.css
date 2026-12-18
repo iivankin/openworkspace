@@ -245,14 +245,18 @@
   font-size: 13.5px;
   cursor: pointer;
 }
-.scope-item:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .scope-item:hover {
+    background: var(--tint);
+  }
 }
 .scope-item.locked {
   cursor: default;
 }
-.scope-item.locked:hover {
-  background: none;
+@media (hover: hover) {
+  .scope-item.locked:hover {
+    background: none;
+  }
 }
 .scope-item span.text {
   flex: 1;

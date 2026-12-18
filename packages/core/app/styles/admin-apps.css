@@ -34,8 +34,10 @@
 .app-row {
   color: inherit;
 }
-.app-row:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .app-row:hover {
+    background: var(--hover);
+  }
 }
 .app-row .grow small {
   overflow: hidden;
@@ -210,8 +212,10 @@ textarea.input {
   color: var(--ink-2);
   font-size: 13px;
 }
-.radio-card:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .radio-card:hover {
+    background: var(--tint);
+  }
 }
 .radio-card[data-checked] {
   box-shadow: inset 0 0 0 2px var(--cobalt);
@@ -563,8 +567,10 @@ textarea.input {
   text-align: left;
   width: 100%;
 }
-.hook-row:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .hook-row:hover {
+    background: var(--hover);
+  }
 }
 .hook-row .grow small {
   overflow: hidden;

@@ -75,9 +75,11 @@
   place-items: center;
   color: var(--ink-3);
 }
-.fin-clear:hover {
-  background: var(--tint);
-  color: var(--ink);
+@media (hover: hover) {
+  .fin-clear:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .fin-clear .icon {
   width: 16px;
@@ -232,17 +234,20 @@
   .finder-backdrop {
     display: none;
   }
+  /* The finder fills the part of the page on screen, which iOS may pan up
+     for the keyboard; the box's own background fades with it on close. */
   .finder {
+    inset: var(--viewport-top, 0px) 0 auto;
+    height: var(--viewport-height, 100%);
     padding: 0;
     align-items: stretch;
-    background: var(--surface);
   }
   .fbox {
     width: 100%;
     min-height: 100%;
     border-radius: 0;
     box-shadow: none;
-    padding: 18px 10px calc(100px + var(--keyboard, 0px));
+    padding: 18px 10px 100px;
     display: flex;
     flex-direction: column;
   }

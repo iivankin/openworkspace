@@ -45,6 +45,10 @@ html,
 body {
   height: 100%;
 }
+/* No grey flash where a finger presses; hover styles are for pointers that hover. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
 body {
   background:
     radial-gradient(
@@ -113,16 +117,20 @@ button {
   background: var(--accent);
   color: #fff;
 }
-.btn-primary:not(:disabled):hover {
-  background: var(--cobalt-ink);
+@media (hover: hover) {
+  .btn-primary:not(:disabled):hover {
+    background: var(--cobalt-ink);
+  }
 }
 .btn-quiet {
   background: var(--surface);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-.btn-quiet:not(:disabled):hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .btn-quiet:not(:disabled):hover {
+    background: var(--tint);
+  }
 }
 .btn-wide {
   width: 100%;
@@ -203,9 +211,11 @@ button {
     background-color 0.15s,
     color 0.15s;
 }
-.rail-item:hover {
-  background: rgb(255 255 255 / 0.75);
-  color: var(--ink);
+@media (hover: hover) {
+  .rail-item:hover {
+    background: rgb(255 255 255 / 0.75);
+    color: var(--ink);
+  }
 }
 .rail-item[aria-current="page"] {
   background: var(--surface);
@@ -304,11 +314,13 @@ button {
     background-color 0.15s,
     box-shadow 0.15s;
 }
-.acct:hover {
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 10px 24px -18px rgb(22 28 43 / 0.4);
+@media (hover: hover) {
+  .acct:hover {
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 1px var(--line),
+      0 10px 24px -18px rgb(22 28 43 / 0.4);
+  }
 }
 .acct-text {
   min-width: 0;
@@ -381,8 +393,10 @@ button {
   text-decoration: none;
   transition: background-color 0.15s;
 }
-.home-app:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .home-app:hover {
+    background: var(--tint);
+  }
 }
 .home-app-mark {
   flex: none;
@@ -855,8 +869,10 @@ button {
   padding: 6px 8px;
   border-radius: 8px;
 }
-.link:hover {
-  background: var(--cobalt-soft);
+@media (hover: hover) {
+  .link:hover {
+    background: var(--cobalt-soft);
+  }
 }
 .link-danger {
   color: var(--warn);
@@ -1285,12 +1301,17 @@ button {
 .dt-trigger {
   margin-right: 3px;
 }
-.dt-trigger:hover,
-.dt-trigger[data-popup-open],
-.dt-clear:hover,
-.cal-step:hover {
+.dt-trigger[data-popup-open] {
   background: var(--tint);
   color: var(--ink);
+}
+@media (hover: hover) {
+  .dt-trigger:hover,
+  .dt-clear:hover,
+  .cal-step:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .dt-trigger:focus-visible,
 .dt-clear:focus-visible,
@@ -1371,8 +1392,10 @@ button {
   color: var(--ink);
   cursor: pointer;
 }
-.cal-day:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .cal-day:hover {
+    background: var(--tint);
+  }
 }
 .cal-day[data-outside-month] {
   color: #a9b0c0;
@@ -1468,9 +1491,11 @@ button {
   border-radius: 10px;
   color: var(--ink-2);
 }
-.sections-nav a:hover {
-  background: var(--tint);
-  color: var(--ink);
+@media (hover: hover) {
+  .sections-nav a:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .sections-nav a[aria-current="page"] {
   background: var(--accent-soft);

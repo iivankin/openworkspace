@@ -274,8 +274,10 @@
   text-align: left;
   cursor: pointer;
 }
-.address-row:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .address-row:hover {
+    background: var(--hover);
+  }
 }
 .address-row .grow {
   flex: 1;

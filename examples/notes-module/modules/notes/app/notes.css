@@ -129,8 +129,10 @@
   color: var(--ink-2);
   font-size: 13px;
 }
-.notes-order:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .notes-order:hover {
+    background: var(--tint);
+  }
 }
 .notes-order[data-checked] {
   box-shadow: 0 0 0 2px var(--cobalt);
@@ -156,8 +158,10 @@
   display: grid;
   gap: 4px;
 }
-.notes-recent a:hover {
-  color: var(--cobalt-ink);
+@media (hover: hover) {
+  .notes-recent a:hover {
+    color: var(--cobalt-ink);
+  }
 }
 
 /* In mail's reader: the attached-note card and the sender panel's list */
@@ -230,6 +234,8 @@
   text-align: left;
   font-weight: 550;
 }
-.notes-pick button:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .notes-pick button:hover {
+    background: var(--tint);
+  }
 }

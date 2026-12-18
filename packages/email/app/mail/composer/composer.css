@@ -95,8 +95,10 @@
   padding: 1px 4px 1px 0;
   border-radius: 6px;
 }
-.cx-from:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .cx-from:hover {
+    color: var(--ink);
+  }
 }
 .cx-from svg {
   width: 13px;
@@ -125,9 +127,11 @@
   font-size: 12.5px;
   color: var(--ink-2);
 }
-.cx-link:hover {
-  background: var(--tint);
-  color: var(--ink);
+@media (hover: hover) {
+  .cx-link:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .cx-field {
   position: relative;
@@ -188,8 +192,10 @@
   border-radius: 6px;
   color: inherit;
 }
-.cx-chip-x:hover {
-  background: rgb(53 92 212 / 0.14);
+@media (hover: hover) {
+  .cx-chip-x:hover {
+    background: rgb(53 92 212 / 0.14);
+  }
 }
 .cx-chip-x svg {
   width: 13px;

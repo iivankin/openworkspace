@@ -137,8 +137,10 @@
   padding: 4px;
   border-radius: 4px;
 }
-.ow-editor-card-remove:hover {
-  background: var(--hover, #eef0f4);
+@media (hover: hover) {
+  .ow-editor-card-remove:hover {
+    background: var(--hover, #eef0f4);
+  }
 }
 .ow-editor {
   position: relative;
@@ -178,8 +180,10 @@
   color: inherit;
   cursor: pointer;
 }
-.ow-tool:hover:not(:disabled) {
-  background: var(--hover, #eef0f4);
+@media (hover: hover) {
+  .ow-tool:hover:not(:disabled) {
+    background: var(--hover, #eef0f4);
+  }
 }
 .ow-tool.is-pressed,
 .ow-tool[data-popup-open] {
@@ -238,6 +242,8 @@
   cursor: pointer;
   font: inherit;
 }
-.ow-inserts-item:hover {
-  background: var(--hover, #eef0f4);
+@media (hover: hover) {
+  .ow-inserts-item:hover {
+    background: var(--hover, #eef0f4);
+  }
 }

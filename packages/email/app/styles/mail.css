@@ -50,8 +50,10 @@
     height 0.15s,
     background-color 0.15s;
 }
-.mx-splitter:hover::after {
-  background: color-mix(in srgb, var(--ink) 20%, transparent);
+@media (hover: hover) {
+  .mx-splitter:hover::after {
+    background: color-mix(in srgb, var(--ink) 20%, transparent);
+  }
 }
 .mx-splitter:focus-visible::after,
 .mx-splitter[data-dragging]::after {
@@ -122,8 +124,10 @@
   font-weight: 400;
   line-height: 1;
 }
-.mx-face-link:hover .mx-face-sq {
-  transform: translateY(-2px);
+@media (hover: hover) {
+  .mx-face-link:hover .mx-face-sq {
+    transform: translateY(-2px);
+  }
 }
 .mx-face-link.on .mx-face-sq {
   box-shadow:
@@ -203,9 +207,11 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.mx-pill:hover {
-  background: var(--tint);
-  color: var(--ink);
+@media (hover: hover) {
+  .mx-pill:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .mx-pill.on {
   background: var(--accent);
@@ -258,8 +264,10 @@
   display: grid;
   place-items: center;
 }
-.mx-results button:hover {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+@media (hover: hover) {
+  .mx-results button:hover {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
 }
 .mx-results button .icon {
   width: 14px;
@@ -344,8 +352,10 @@
   padding: 10px 10px;
   border-radius: 14px;
 }
-.mx-row:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .mx-row:hover {
+    background: var(--tint);
+  }
 }
 .mx-row.open {
   background: var(--accent-soft);
@@ -518,8 +528,10 @@
   z-index: 3;
   transition: transform 0.2s;
 }
-.mx-fab:hover {
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .mx-fab:hover {
+    transform: translateY(-1px);
+  }
 }
 
 /* Buttons */
@@ -534,9 +546,11 @@
   border-radius: 10px;
   color: var(--ink-2);
 }
-.mx-icon-btn:not(:disabled):hover {
-  background: var(--tint);
-  color: var(--ink);
+@media (hover: hover) {
+  .mx-icon-btn:not(:disabled):hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
 }
 .mx-icon-btn:disabled {
   opacity: 0.35;
@@ -705,8 +719,10 @@
   color: var(--ink-2);
   text-align: left;
 }
-.mx-who-to:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .mx-who-to:hover {
+    color: var(--ink);
+  }
 }
 .mx-who-to svg {
   flex: none;
@@ -922,8 +938,10 @@
   padding: 4px 6px;
   border-radius: 6px;
 }
-.mx-file-preview:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .mx-file-preview:hover {
+    background: var(--accent-soft);
+  }
 }
 .mx-viewed {
   font-size: 12.5px;
@@ -941,9 +959,11 @@
   color: var(--ink-3);
   text-align: left;
 }
-.mx-reply-box:hover {
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: var(--ink-2);
+@media (hover: hover) {
+  .mx-reply-box:hover {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--ink-2);
+  }
 }
 .mx-skel,
 .mx-face-skel,
@@ -1238,8 +1258,10 @@
 .mx-link-btn + .mx-link-btn {
   margin-left: 0;
 }
-.mx-link-btn:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .mx-link-btn:hover {
+    background: var(--accent-soft);
+  }
 }
 .mx-body-skel {
   max-width: 72ch;
@@ -1295,8 +1317,10 @@
   margin: -2px -6px;
   border-radius: 7px;
 }
-.mx-safety-link:not(:disabled):hover {
-  background: var(--cobalt-soft);
+@media (hover: hover) {
+  .mx-safety-link:not(:disabled):hover {
+    background: var(--cobalt-soft);
+  }
 }
 .mx-safety-link:disabled {
   color: var(--ink-3);
@@ -1901,8 +1925,10 @@ b.grow {
   place-items: center;
   color: var(--ink-2);
 }
-.mx-sheet-x:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .mx-sheet-x:hover {
+    background: var(--tint);
+  }
 }
 .mx-sheet-list {
   list-style: none;
@@ -1921,8 +1947,10 @@ b.grow {
   border-radius: 14px;
   text-align: left;
 }
-.mx-sheet-item:hover {
-  background: var(--tint);
+@media (hover: hover) {
+  .mx-sheet-item:hover {
+    background: var(--tint);
+  }
 }
 .mx-sheet-item.on {
   background: var(--accent-soft);
@@ -2137,8 +2165,10 @@ b.grow {
   color: inherit;
   text-decoration: none;
 }
-.mx-home-row:hover {
-  background: rgb(255 255 255 / 0.7);
+@media (hover: hover) {
+  .mx-home-row:hover {
+    background: rgb(255 255 255 / 0.7);
+  }
 }
 .mx-home-row::before {
   content: "";
