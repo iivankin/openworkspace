@@ -1,10 +1,9 @@
 import type { ClientModule, ScreenContext } from "@open-workspace/core/ui";
-import { lazyFallback } from "@open-workspace/core/ui";
+import { lazyFallback, preloadedLazy } from "@open-workspace/core/ui";
 // Declares mail's slots (`extensions` below). Types only: without mail
 // installed, its entries are never shown.
 import type {} from "@open-workspace/email/client";
 import { Effect } from "effect";
-import { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import {
   FilePlus2,
@@ -23,36 +22,37 @@ import {
   notesWebhookEvents,
 } from "../shared/module";
 
-// Each screen is its own chunk, loaded when it is first shown.
-const NotesPage = Component.lazy("NotesPage", () =>
+// Each screen is its own chunk, which the app loads before it first shows,
+// so opening one never shows a placeholder first.
+const NotesPage = preloadedLazy("NotesPage", () =>
   import("./notes-page.ts").then((m) => m.NotesPage)
 );
 
-const NotesSettings = Component.lazy("NotesSettings", () =>
+const NotesSettings = preloadedLazy("NotesSettings", () =>
   import("./notes-settings.ts").then((m) => m.NotesSettings)
 );
 
-const NotesAdmin = Component.lazy("NotesAdmin", () =>
+const NotesAdmin = preloadedLazy("NotesAdmin", () =>
   import("./notes-admin.ts").then((m) => m.NotesAdmin)
 );
 
-const PersonNotes = Component.lazy("PersonNotes", () =>
+const PersonNotes = preloadedLazy("PersonNotes", () =>
   import("./person-notes.ts").then((m) => m.PersonNotes)
 );
 
-const RecentNotes = Component.lazy("RecentNotes", () =>
+const RecentNotes = preloadedLazy("RecentNotes", () =>
   import("./recent-notes.ts").then((m) => m.RecentNotes)
 );
 
-const NoteCard = Component.lazy("NoteCard", () =>
+const NoteCard = preloadedLazy("NoteCard", () =>
   import("./mail-parts.ts").then((m) => m.NoteCard)
 );
 
-const SenderNotes = Component.lazy("SenderNotes", () =>
+const SenderNotes = preloadedLazy("SenderNotes", () =>
   import("./mail-parts.ts").then((m) => m.SenderNotes)
 );
 
-const NotePicker = Component.lazy("NotePicker", () =>
+const NotePicker = preloadedLazy("NotePicker", () =>
   import("./mail-parts.ts").then((m) => m.NotePicker)
 );
 

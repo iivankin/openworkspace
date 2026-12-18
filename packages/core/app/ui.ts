@@ -58,6 +58,8 @@ export {
 
 export { CodeLoadFailed, lazyFallback } from "./ui/code-load-failed.ts";
 
+export { preloadedLazy } from "./ui/preloaded-lazy.ts";
+
 export { RefetchQuery } from "./ui/refetch-query.ts";
 
 export { addToast } from "./ui/toast.ts";

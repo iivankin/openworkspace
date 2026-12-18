@@ -1,9 +1,10 @@
 import type { SessionUser } from "@open-workspace/core/shared/api";
-import { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
-const FinderPanel = Component.lazy("FinderPanel", () =>
+import { preloadedLazy } from "../ui/preloaded-lazy.ts";
+
+const FinderPanel = preloadedLazy("FinderPanel", () =>
   import("./finder-panel.ts").then((m) => m.FinderPanel)
 );
 

@@ -1,11 +1,11 @@
-import { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { AreaContext, AreaView } from "../modules/area.ts";
 import { lazyFallback } from "../ui/code-load-failed.ts";
+import { preloadedLazy } from "../ui/preloaded-lazy.ts";
 
 /** Administration loads on its own, the first time someone opens it. */
-const AdminPage = Component.lazy("AdminPage", () =>
+const AdminPage = preloadedLazy("AdminPage", () =>
   import("./admin-page.ts").then((module) => module.AdminPage)
 );
 

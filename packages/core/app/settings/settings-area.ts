@@ -1,4 +1,3 @@
-import { Component } from "effect/ui";
 import { Bell, Bot, Building2, Plug, ShieldCheck, UserRound } from "lucide";
 
 import "../styles/settings.css";
@@ -8,30 +7,31 @@ import type { ScreenContext } from "../modules/contract.ts";
 import { clientModules } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { lazyFallback } from "../ui/code-load-failed.ts";
+import { preloadedLazy } from "../ui/preloaded-lazy.ts";
 import { SectionShell } from "../ui/section-shell.ts";
 import type { SectionGroup } from "../ui/section-shell.ts";
 
-const AccountCard = Component.lazy("AccountCard", () =>
+const AccountCard = preloadedLazy("AccountCard", () =>
   import("./account-card.ts").then((m) => m.AccountCard)
 );
 
-const ProfileSection = Component.lazy("ProfileSection", () =>
+const ProfileSection = preloadedLazy("ProfileSection", () =>
   import("./profile-section.ts").then((m) => m.ProfileSection)
 );
 
-const NotificationsSection = Component.lazy("NotificationsSection", () =>
+const NotificationsSection = preloadedLazy("NotificationsSection", () =>
   import("./notifications-section.ts").then((m) => m.NotificationsSection)
 );
 
-const SessionsSection = Component.lazy("SessionsSection", () =>
+const SessionsSection = preloadedLazy("SessionsSection", () =>
   import("./sessions-section.ts").then((m) => m.SessionsSection)
 );
 
-const McpSection = Component.lazy("McpSection", () =>
+const McpSection = preloadedLazy("McpSection", () =>
   import("./mcp-section.ts").then((m) => m.McpSection)
 );
 
-const ConnectedAppsSection = Component.lazy("ConnectedAppsSection", () =>
+const ConnectedAppsSection = preloadedLazy("ConnectedAppsSection", () =>
   import("./connected-apps-section.ts").then((m) => m.ConnectedAppsSection)
 );
 

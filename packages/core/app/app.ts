@@ -39,6 +39,7 @@ import { DeviceBackground } from "./settings/device-background.ts";
 import { SettingsArea } from "./settings/settings-area.ts";
 import { ShareArea } from "./share/share-area.ts";
 import { ShellRoute } from "./shell-routes.ts";
+import { preloadLazies } from "./ui/preloaded-lazy.ts";
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: ShellRoute },
@@ -56,6 +57,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   TickedClock: { now: Schema.Number },
   /** A module's unread count changed (its `background`'s `onUnread`). */
   CountedUnread: { module: Schema.String, count: Schema.Number },
+  /** The lazy screens' code loaded (or failed to): the signed-in app shows. */
+  LoadedCode: {},
 });
 
 /** Asks for the session again after the check failed. */
@@ -208,6 +211,12 @@ const AppDef = Html.component({
     now: Schema.Number,
     /** Each module's unread count, by module name. */
     unread: Schema.Record(Schema.String, Schema.Number),
+    /**
+     * Whether `preloadLazies` settled. Until then the signed-in app shows
+     * the boot screen, so no screen opens on a placeholder it then pushes
+     * aside.
+     */
+    codeLoaded: Schema.Boolean,
   }),
   message: AppMessage,
   queries: {
@@ -300,6 +309,7 @@ export const AppNoDeps = AppDef.make({
     entry: { path: pathOf($.props.route), search: searchOf($.props.route) },
     now: $.props.now,
     unread: {},
+    codeLoaded: false,
   }),
   update: {
     ChangedRoute: ($, { route }) => $.evolve({ route }),
@@ -316,6 +326,7 @@ export const AppNoDeps = AppDef.make({
       ),
     ClickedRetrySession: ($) => $.run(RecheckSession.make({})),
     TickedClock: ($, { now }) => $.evolve({ now }),
+    LoadedCode: ($) => $.evolve({ codeLoaded: true }),
     CountedUnread: ($, { module, count }) =>
       $.model.unread[module] === count
         ? $.model
@@ -338,6 +349,16 @@ export const AppNoDeps = AppDef.make({
     Router.subscription(ShellRoute, model.route, (route) =>
       AppMessage.ChangedRoute({ route })
     ),
+    !model.codeLoaded &&
+      signedInBoot(queries.bootstrap) &&
+      Subscription.make("preload-code", null, () =>
+        Stream.fromEffect(
+          Effect.tryPromise(preloadLazies).pipe(
+            Effect.ignore,
+            Effect.as(AppMessage.LoadedCode())
+          )
+        )
+      ),
     Subscription.make("clock", null, () =>
       Stream.tick("1 minute").pipe(
         Stream.mapEffect(() => Clock.currentTimeMillis),
@@ -462,6 +483,10 @@ export const AppNoDeps = AppDef.make({
                   deviceBindingRequired: boot.deviceBinding === "required",
                 },
               });
+        }
+
+        if (!model.codeLoaded) {
+          return h.div.class("boot").attr("aria-busy", "true");
         }
 
         return signedIn(

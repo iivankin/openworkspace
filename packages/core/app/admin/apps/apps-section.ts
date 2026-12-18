@@ -1,11 +1,11 @@
-import { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { AreaContext, AreaView } from "../../modules/area.ts";
 import { lazyFallback } from "../../ui/code-load-failed.ts";
 import { dialogOf } from "../../ui/dialog-route.ts";
+import { preloadedLazy } from "../../ui/preloaded-lazy.ts";
 
-const AppsPage = Component.lazy("AppsPage", () =>
+const AppsPage = preloadedLazy("AppsPage", () =>
   import("./apps-page.ts").then((m) => m.AppsPage)
 );
 

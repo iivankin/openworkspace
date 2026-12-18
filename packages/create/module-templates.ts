@@ -256,13 +256,12 @@ export function ${pascal}() {
 }
 `,
     [`${dir}/app/client.ts`]: `import type { ClientModule } from "@open-workspace/core/ui";
-import { lazyFallback } from "@open-workspace/core/ui";
-import { Component } from "effect/ui";
+import { lazyFallback, preloadedLazy } from "@open-workspace/core/ui";
 import { Boxes } from "lucide";
 import { ${constant}_MODULE, ${constant}_PATH, ${camel}WebhookEvents } from "../shared/module";
 
-/** The screen is its own chunk, loaded when it is first shown. */
-const ItemsPage = Component.lazy("${pascal}ItemsPage", () =>
+/** The screen is its own chunk, which the app loads before it first shows. */
+const ItemsPage = preloadedLazy("${pascal}ItemsPage", () =>
   import("./ItemsPage.ts").then((module) => module.ItemsPage),
 );
 

@@ -4,8 +4,7 @@
  * Every screen is its own lazy chunk.
  */
 import type { ClientModule } from "@open-workspace/core/ui";
-import { lazyFallback } from "@open-workspace/core/ui";
-import { Component } from "effect/ui";
+import { lazyFallback, preloadedLazy } from "@open-workspace/core/ui";
 import {
   Archive,
   FileChartColumn,
@@ -19,15 +18,15 @@ import {
 
 import { MANAGE_BLOCKED_SENDERS } from "../../shared/permissions.ts";
 
-const SignatureSettings = Component.lazy("SignatureSettings", () =>
+const SignatureSettings = preloadedLazy("SignatureSettings", () =>
   import("./signature-settings.ts").then((m) => m.SignatureSettings)
 );
 
-const AutoReplySettings = Component.lazy("AutoReplySettings", () =>
+const AutoReplySettings = preloadedLazy("AutoReplySettings", () =>
   import("./auto-reply-settings.ts").then((m) => m.AutoReplySettings)
 );
 
-const MailboxOrganize = Component.lazy("MailboxOrganize", () =>
+const MailboxOrganize = preloadedLazy("MailboxOrganize", () =>
   import("./mailbox-organize.ts").then((m) => m.MailboxOrganize)
 );
 
@@ -35,27 +34,27 @@ const MailboxOrganize = Component.lazy("MailboxOrganize", () =>
 const mailboxOf = (search: string) =>
   new URLSearchParams(search).get("mailbox");
 
-const MailAppsSettings = Component.lazy("MailAppsSettings", () =>
+const MailAppsSettings = preloadedLazy("MailAppsSettings", () =>
   import("./mail-apps-settings.ts").then((m) => m.MailAppsSettings)
 );
 
-const MailNotifications = Component.lazy("MailNotifications", () =>
+const MailNotifications = preloadedLazy("MailNotifications", () =>
   import("./mail-notifications.ts").then((m) => m.MailNotifications)
 );
 
-const BlockedSenders = Component.lazy("BlockedSenders", () =>
+const BlockedSenders = preloadedLazy("BlockedSenders", () =>
   import("../admin/blocked-senders.ts").then((m) => m.BlockedSenders)
 );
 
-const MailArchive = Component.lazy("MailArchive", () =>
+const MailArchive = preloadedLazy("MailArchive", () =>
   import("../admin/mail-archive.ts").then((m) => m.MailArchive)
 );
 
-const DeliveryReports = Component.lazy("DeliveryReports", () =>
+const DeliveryReports = preloadedLazy("DeliveryReports", () =>
   import("../admin/delivery-reports.ts").then((m) => m.DeliveryReports)
 );
 
-const AddressPanel = Component.lazy("AddressPanel", () =>
+const AddressPanel = preloadedLazy("AddressPanel", () =>
   import("../admin/address-panel.ts").then((m) => m.AddressPanel)
 );
 

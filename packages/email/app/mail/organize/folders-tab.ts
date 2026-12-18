@@ -378,38 +378,6 @@ export const FoldersTabNoDeps = Html.component({
                           h.b.class("grow").children(folder.name),
                           canOrganize &&
                             h.span.class("mx-org-tools").children(
-                              h.button
-                                .class("mx-icon-btn")
-                                .attrs({
-                                  type: "button",
-                                  "aria-label": `Move ${folder.name} up`,
-                                  title: "Move up",
-                                })
-                                .disabled(index === 0)
-                                .on(
-                                  "click",
-                                  FoldersTabMessage.ClickedMoveFolder({
-                                    folderId: folder.id,
-                                    direction: -1,
-                                  })
-                                )
-                                .children(Icon(h, ArrowUp)),
-                              h.button
-                                .class("mx-icon-btn")
-                                .attrs({
-                                  type: "button",
-                                  "aria-label": `Move ${folder.name} down`,
-                                  title: "Move down",
-                                })
-                                .disabled(index === orderable.length - 1)
-                                .on(
-                                  "click",
-                                  FoldersTabMessage.ClickedMoveFolder({
-                                    folderId: folder.id,
-                                    direction: 1,
-                                  })
-                                )
-                                .children(Icon(h, ArrowDown)),
                               folder.kind === "custom"
                                 ? [
                                     h.button
@@ -447,11 +415,43 @@ export const FoldersTabNoDeps = Html.component({
                                       )
                                       .children(Icon(h, Trash2)),
                                   ]
-                                : // System folders keep their names; the blank keeps the arrows in one column.
+                                : // System folders keep their names; the blank keeps the arrows in one column, at the end.
                                   h.span
                                     .key("blank")
                                     .class("mx-org-blank")
-                                    .attr("aria-hidden", "true")
+                                    .attr("aria-hidden", "true"),
+                              h.button
+                                .class("mx-icon-btn")
+                                .attrs({
+                                  type: "button",
+                                  "aria-label": `Move ${folder.name} up`,
+                                  title: "Move up",
+                                })
+                                .disabled(index === 0)
+                                .on(
+                                  "click",
+                                  FoldersTabMessage.ClickedMoveFolder({
+                                    folderId: folder.id,
+                                    direction: -1,
+                                  })
+                                )
+                                .children(Icon(h, ArrowUp)),
+                              h.button
+                                .class("mx-icon-btn")
+                                .attrs({
+                                  type: "button",
+                                  "aria-label": `Move ${folder.name} down`,
+                                  title: "Move down",
+                                })
+                                .disabled(index === orderable.length - 1)
+                                .on(
+                                  "click",
+                                  FoldersTabMessage.ClickedMoveFolder({
+                                    folderId: folder.id,
+                                    direction: 1,
+                                  })
+                                )
+                                .children(Icon(h, ArrowDown))
                             )
                         )
                 )
