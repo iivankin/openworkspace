@@ -76,48 +76,48 @@
 }
 
 /* Read first, edit on demand */
-.card3 {
+:where(.settings) .card3 {
   background: var(--surface);
   border-radius: 18px;
   box-shadow: 0 0 0 1px var(--line);
   overflow: hidden;
 }
-.card3 + .card3,
-.group + .card3,
-.card3 + .dashed {
+:where(.settings) .card3 + .card3,
+:where(.settings) .group + .card3,
+:where(.settings) .card3 + .dashed {
   margin-top: 14px;
 }
-.card3 > header {
+:where(.settings) .card3 > header {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 18px 18px 16px;
   border-bottom: 1px solid var(--line);
 }
-.card3 > header:last-child {
+:where(.settings) .card3 > header:last-child {
   border-bottom: 0;
 }
-.card3 > header .grow {
+:where(.settings) .card3 > header .grow {
   flex: 1;
   min-width: 0;
   display: grid;
 }
-.card3 > header b {
+:where(.settings) .card3 > header b {
   font-size: 17px;
   font-weight: 650;
 }
-.card3 > header small {
+:where(.settings) .card3 > header small {
   color: var(--ink-2);
 }
-.card3 > header .avatar {
+:where(.settings) .card3 > header .avatar {
   width: 72px;
   height: 72px;
   font-size: 24px;
 }
-.card3 > .banner {
+:where(.settings) .card3 > .banner {
   border-radius: 0;
 }
-.card-note {
+:where(.settings) .card-note {
   padding: 0 18px 16px;
   color: var(--ink-2);
   font-size: 13.5px;
@@ -171,7 +171,7 @@
 }
 
 /* Rows */
-.ic2 {
+:where(.settings) .ic2 {
   width: 40px;
   height: 40px;
   border-radius: 12px;
@@ -185,7 +185,7 @@
   background: var(--cobalt-soft);
   color: var(--cobalt);
 }
-.row-trail {
+:where(.settings) .row-trail {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -224,7 +224,7 @@
 .connected-app .row .link {
   margin-top: 2px;
 }
-.scopes {
+:where(.settings) .scopes {
   margin: 0 16px 14px 70px;
   padding: 10px 14px;
   border-radius: 12px;
@@ -232,42 +232,42 @@
   display: grid;
   gap: 8px;
 }
-.scopes > div {
+:where(.settings) .scopes > div {
   display: grid;
   grid-template-columns: 8rem minmax(0, 1fr);
   gap: 12px;
 }
-.scopes dt {
+:where(.settings) .scopes dt {
   color: var(--ink-2);
   font-size: 13px;
   font-weight: 600;
 }
-.scopes dd {
+:where(.settings) .scopes dd {
   margin: 0;
 }
-.scopes ul {
+:where(.settings) .scopes ul {
   list-style: none;
   padding: 0;
   display: grid;
   gap: 4px;
 }
-.scopes li {
+:where(.settings) .scopes li {
   display: flex;
   gap: 8px;
   font-size: 13.5px;
   align-items: flex-start;
 }
-.scopes li .icon {
+:where(.settings) .scopes li .icon {
   width: 15px;
   height: 15px;
   margin-top: 2px;
   color: var(--ok);
 }
-.scopes li.danger {
+:where(.settings) .scopes li.danger {
   color: var(--warn);
   font-weight: 600;
 }
-.scopes li.danger .icon {
+:where(.settings) .scopes li.danger .icon {
   color: var(--warn);
 }
 .note {
@@ -290,7 +290,7 @@
   font-size: 13.5px;
   max-width: 64ch;
 }
-.row-trail > .link:first-child {
+:where(.settings) .row-trail > .link:first-child {
   margin-left: -8px;
 }
 .inline-link {
@@ -371,7 +371,7 @@
 }
 
 @media (max-width: 760px) {
-  .card3 > header .avatar {
+  :where(.settings) .card3 > header .avatar {
     width: 60px;
     height: 60px;
     font-size: 20px;
@@ -382,7 +382,7 @@
   .settings .row .grow {
     flex-basis: calc(100% - 60px);
   }
-  .row-trail {
+  :where(.settings) .row-trail {
     margin-left: 54px;
   }
   .sections-nav .signout {
@@ -395,10 +395,10 @@
   .connected-app .row .link {
     margin-left: 46px;
   }
-  .scopes {
+  :where(.settings) .scopes {
     margin-left: 16px;
   }
-  .scopes > div {
+  :where(.settings) .scopes > div {
     grid-template-columns: 1fr;
     gap: 2px;
   }

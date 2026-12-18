@@ -16,13 +16,6 @@
 .apps-page > .banner + .group {
   margin-top: 0;
 }
-.ph-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
 .sections-back-link {
   color: var(--cobalt);
   font-weight: 600;
@@ -96,7 +89,6 @@
   display: grid;
   gap: 10px;
 }
-.card-foot,
 .form-foot {
   display: flex;
   flex-wrap: wrap;
@@ -104,9 +96,6 @@
   gap: 8px;
   padding: 12px 16px;
   justify-content: flex-end;
-}
-.card-foot .grow {
-  flex: 1;
 }
 .form-foot {
   padding: 4px 0 0;
@@ -425,19 +414,19 @@ textarea.input {
 }
 
 /* App page */
-.detail-head {
+.apps-page .detail-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 14px;
 }
-.detail-head .grow {
+.apps-page .detail-head .grow {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 4px;
 }
-.detail-head h1 {
+.apps-page .detail-head h1 {
   font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -500,11 +489,8 @@ textarea.input {
 .save-bar .help {
   flex: 1;
 }
-.danger-zone {
+.apps-page .danger-zone {
   margin-top: 0;
-}
-.danger-zone b {
-  color: var(--warn);
 }
 .btn-danger-text {
   color: var(--warn);
@@ -555,8 +541,7 @@ textarea.input {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
-.secret-dlg footer,
-.dlg footer {
+.secret-dlg footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -646,7 +631,7 @@ textarea.input {
   .stats dd {
     font-size: 17px;
   }
-  .detail-head h1 {
+  .apps-page .detail-head h1 {
     font-size: 21px;
   }
   .sent-as {
@@ -659,10 +644,6 @@ textarea.input {
   border-top: 0;
 }
 
-.ph-row > div {
-  flex: 1 1 260px;
-  min-width: 0;
-}
 .two {
   align-items: start;
 }

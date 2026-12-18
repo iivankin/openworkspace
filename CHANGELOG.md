@@ -17,7 +17,12 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 
 - Moving around the app no longer shows a placeholder that the screen then
   pushes aside: the app loads its screens' code before it first shows, as
-  0.8.0 did.
+  0.8.0 did. Every loading placeholder (mail's skeletons, the account
+  card's, a spinner) now waits 150ms before it shows, as loading rows
+  already did, so a quick load shows none.
+- A section's styles no longer reach other screens: **People**' Invite
+  person sits beside the heading again, and **Delete this team** has its
+  gap.
 - In **Folders**, the move arrows sit at the end of every row.
 
 ## 0.9.0 — 2026-12-18

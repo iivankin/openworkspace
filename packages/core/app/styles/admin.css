@@ -96,7 +96,7 @@
 .row-link:hover {
   background: var(--tint);
 }
-.row-trail {
+:where(.admin-page) .row-trail {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -135,7 +135,7 @@
   border-radius: 15px;
   font-size: 20px;
 }
-.ic2 {
+:where(.admin-page) .ic2 {
   width: 36px;
   height: 36px;
   flex: none;
@@ -145,7 +145,7 @@
   place-items: center;
   color: var(--ink-2);
 }
-.ic2 .icon {
+:where(.admin-page) .ic2 .icon {
   width: 18px;
   height: 18px;
 }
@@ -171,38 +171,38 @@
 .team > .ph + * {
   margin-top: 0;
 }
-.card3 {
+:where(.admin-page) .card3 {
   background: var(--surface);
   border-radius: 18px;
   box-shadow: 0 0 0 1px var(--line);
   overflow: hidden;
 }
-.card3 + .card3,
-.group + .card3,
-.card3 + .dashed,
-.card3 + .group {
+:where(.admin-page) .card3 + .card3,
+:where(.admin-page) .group + .card3,
+:where(.admin-page) .card3 + .dashed,
+:where(.admin-page) .card3 + .group {
   margin-top: 14px;
 }
-.card3 > header {
+:where(.admin-page) .card3 > header {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 16px 18px;
 }
-.card3 > header + * {
+:where(.admin-page) .card3 > header + * {
   border-top: 1px solid var(--line);
 }
-.card3 > header .grow {
+:where(.admin-page) .card3 > header .grow {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 2px;
 }
-.card3 > header b {
+:where(.admin-page) .card3 > header b {
   font-size: 16px;
   font-weight: 650;
 }
-.card3 > header small {
+:where(.admin-page) .card3 > header small {
   color: var(--ink-2);
   font-size: 13.5px;
 }
@@ -211,14 +211,20 @@
   color: var(--ink-2);
   font-size: 14px;
 }
-.card-note {
+:where(.admin-page) .card-note {
   padding: 0 18px 14px;
 }
-.card-foot {
+:where(.admin-page) .card-foot {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--line);
+}
+:where(.admin-page) .card-foot .grow {
+  flex: 1;
 }
 .access-actions {
   display: flex;
@@ -390,8 +396,11 @@
 .switch-sm[data-checked] .thumb {
   transform: translateX(16px);
 }
-.danger-zone {
+:where(.admin-page) .danger-zone {
   margin-top: 22px;
+}
+:where(.admin-page) .danger-zone b {
+  color: var(--warn);
 }
 
 .f.row2 {
@@ -440,7 +449,7 @@
   border-radius: 0;
   box-shadow: none;
 }
-.scopes {
+:where(.admin-page) .scopes {
   display: grid;
   gap: 6px;
 }
@@ -497,7 +506,7 @@
     width: 100%;
     padding-left: 44px;
   }
-  .card3 > header {
+  :where(.admin-page) .card3 > header {
     flex-wrap: wrap;
   }
 }

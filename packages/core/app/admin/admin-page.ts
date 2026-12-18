@@ -300,28 +300,31 @@ export const AdminPageNoDeps = Html.component({
 
     // The release notes sit outside the shell: a phone hides the open
     // section while it shows the list, where the notice is.
-    return h.div.style({ display: "contents" }).children(
-      SectionShell(h, {
-        title: "Administration",
-        top:
-          notice === null
+    return h.div
+      .class("admin-page")
+      .style({ display: "contents" })
+      .children(
+        SectionShell(h, {
+          title: "Administration",
+          top:
+            notice === null
+              ? null
+              : h.button
+                  .class("update-notice")
+                  .attr("type", "button")
+                  .on("click", AdminPageMessage.ClickedUpdateNotice())
+                  .children(Icon(h, ArrowUpCircle), h.span("Update available")),
+          groups: shellGroups,
+          active: open,
+          backHref: AppRoute.AdminIndex.href(),
+        }).children(
+          open === null
             ? null
-            : h.button
-                .class("update-notice")
-                .attr("type", "button")
-                .on("click", AdminPageMessage.ClickedUpdateNotice())
-                .children(Icon(h, ArrowUpCircle), h.span("Update available")),
-        groups: shellGroups,
-        active: open,
-        backHref: AppRoute.AdminIndex.href(),
-      }).children(
-        open === null
-          ? null
-          : sectionView(h, props, open, () => h.children.team())
-      ),
-      notice !== null &&
-        updateDialog(h, notice, dialogOf(props.route) === "update")
-    );
+            : sectionView(h, props, open, () => h.children.team())
+        ),
+        notice !== null &&
+          updateDialog(h, notice, dialogOf(props.route) === "update")
+      );
   },
 });
 

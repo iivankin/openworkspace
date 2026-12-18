@@ -672,8 +672,14 @@ button {
   color: var(--ink-2);
   font-size: 13px;
 }
-/* A load that ends quickly shows no placeholder: it appears after 150ms. */
-.loading {
+/*
+ * A load that ends quickly shows no placeholder: it appears after 150ms,
+ * holding its space until then. Every loading placeholder takes it
+ * (`LoadingRows`, the account card's, mail's skeletons, a spinner).
+ */
+.loading,
+.acct-mini.skel,
+.access-loading {
   animation: placeholder-reveal 0s linear 150ms both;
 }
 @keyframes placeholder-reveal {

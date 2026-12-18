@@ -74,7 +74,7 @@ export const ForwardStatusNoDeps = Html.component({
   },
   view: (h) =>
     h.div.class("forward-status").children(
-      h.h3.class("detail-head").children("Forward destinations"),
+      h.h3.class("forward-head").children("Forward destinations"),
       AsyncResult.match(h.queries.saved, {
         onInitial: () => LoadingRows(h, 1),
         onFailure: (failure) =>
