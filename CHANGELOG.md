@@ -14,6 +14,8 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 - On a phone, New message sits above the search button, clear of the tab
   bar on phones with a home indicator, and the mailboxes' unread badges
   aren't cut off at the top.
+- Mail's list no longer scrolls sideways when a row's name or subject is
+  long: it ellipsizes, and the time stays in view.
 
 ## 0.10.0 — 2026-12-18
 

@@ -309,7 +309,7 @@
 .mx-rows {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden auto;
   padding: 0 6px 96px;
 }
 .mx-rows[aria-busy="true"] .mx-rowlist {
@@ -395,6 +395,8 @@
   flex: 1;
   min-width: 0;
   display: grid;
+  /* One column no wider than the row: long names and subjects ellipsize. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   text-align: left;
 }
