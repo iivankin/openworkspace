@@ -116,6 +116,12 @@
 .mx-face-sq.me-face {
   border-radius: 50%;
 }
+/* A shared mailbox's emoji, set in Administration, in place of its initials. */
+.mx-face-sq.emoji {
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+}
 .mx-face-link:hover .mx-face-sq {
   transform: translateY(-2px);
 }
@@ -1060,6 +1066,9 @@
     border-radius: 9px;
     font-size: 11px;
   }
+  .mx-face-sq.emoji {
+    font-size: 15px;
+  }
   .mx-face-link.on {
     background: var(--accent);
     color: #fff;
@@ -1913,6 +1922,9 @@ b.grow {
 }
 .mx-sheet-item .mx-face-sq.me-face {
   border-radius: 50%;
+}
+.mx-sheet-item .mx-face-sq.emoji {
+  font-size: 18px;
 }
 .mx-sheet-name {
   flex: 1;

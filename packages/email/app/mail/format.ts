@@ -1,3 +1,4 @@
+import type { MailboxColor } from "../../shared/addresses.ts";
 import type { Mailbox, MailFolder } from "../../shared/api/mail-schemas.ts";
 import { DRAFTS_FOLDER_ID, sortFolders } from "../../shared/folder-order.ts";
 
@@ -122,12 +123,83 @@ const accents = [
 
 export function accentOf(mailbox: Mailbox | undefined) {
   if (!mailbox || mailbox.kind === "personal") return "#355cd4";
+
+  if (mailbox.color !== null) return mailboxPalette[mailbox.color].accent;
   let hash = 0;
 
   for (const char of mailbox.id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
 
   // The index is in range: a remainder of the list's length.
   return accents[Math.abs(hash) % accents.length] ?? "#355cd4";
+}
+
+/** Each colour an administrator can give a team address: its face's tints and the screen's accent. */
+export const mailboxPalette: Record<
+  MailboxColor,
+  {
+    readonly label: string;
+    readonly background: string;
+    readonly color: string;
+    readonly accent: string;
+  }
+> = {
+  peach: {
+    label: "Peach",
+    background: "#fde4d0",
+    color: "#9a4a1f",
+    accent: "#c2562b",
+  },
+  sun: {
+    label: "Sun",
+    background: "#fff0c4",
+    color: "#7a5a12",
+    accent: "#b48712",
+  },
+  mint: {
+    label: "Mint",
+    background: "#d9f0e0",
+    color: "#2c6e45",
+    accent: "#2c8a5a",
+  },
+  sky: {
+    label: "Sky",
+    background: "#dce6ff",
+    color: "#2b4bb8",
+    accent: "#355cd4",
+  },
+  lilac: {
+    label: "Lilac",
+    background: "#f2e0f7",
+    color: "#8a3a7d",
+    accent: "#9b3c8c",
+  },
+  slate: {
+    label: "Slate",
+    background: "#e9ebef",
+    color: "#3d4555",
+    accent: "#5d6577",
+  },
+};
+
+/**
+ * A shared mailbox's face: its emoji, or its initials, on its colour (or
+ * one its id picks). A personal mailbox's face is its owner's.
+ */
+export function faceOf(mailbox: {
+  readonly id: string;
+  readonly displayName: string;
+  readonly icon: string | null;
+  readonly color: MailboxColor | null;
+}) {
+  const tint =
+    mailbox.color === null ? tintOf(mailbox.id) : mailboxPalette[mailbox.color];
+
+  return {
+    text: mailbox.icon ?? initials(mailbox.displayName),
+    emoji: mailbox.icon !== null,
+    background: tint.background,
+    color: tint.color,
+  };
 }
 
 export function mailboxLabel(mailbox: Mailbox) {

@@ -235,6 +235,8 @@ export function demoMailboxes() {
     version: 1,
     canOrganize: true,
     signature: null,
+    icon: null,
+    color: null,
   };
 
   const mailboxes: Mailbox[] = [
@@ -251,6 +253,8 @@ export function demoMailboxes() {
       address: "support@demo.example",
       displayName: "Customer care",
       kind: "shared",
+      icon: "🛟",
+      color: "peach",
     },
   ];
 

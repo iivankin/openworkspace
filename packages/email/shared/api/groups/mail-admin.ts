@@ -13,7 +13,9 @@ import { Effect, Schema, SchemaTransformation } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  isMailboxIcon,
   listPostingPolicies,
+  mailboxColors,
   mailboxDeliveries,
   MAX_FORWARD_DESTINATIONS,
 } from "../../addresses.ts";
@@ -36,6 +38,14 @@ const Done = Schema.Struct(ok);
 /* Addresses ------------------------------------------------------------ */
 
 export const MailboxDelivery = Schema.Literals(mailboxDeliveries);
+
+export const MailboxColor = Schema.Literals(mailboxColors);
+
+/** A team address's icon: one emoji. */
+export const MailboxIcon = Schema.String.check(
+  rule(isMailboxIcon, "Use one emoji")
+);
+
 export const ListPostingPolicy = Schema.Literals(listPostingPolicies);
 
 /** An address as Administration lists it. Dates are ISO strings. */
@@ -51,6 +61,9 @@ export const AdminAddress = Schema.Struct({
   aliasOf: Schema.NullOr(Schema.String),
   forwardTo: Schema.NullOr(Schema.Array(Schema.String)),
   catchAll: Schema.Boolean,
+  /** A team address's emoji and colour in the mail app; null for none. */
+  icon: Schema.NullOr(Schema.String),
+  color: Schema.NullOr(MailboxColor),
   domain: Schema.String,
   createdByUserId: Schema.String,
   createdAt: Schema.String,
@@ -121,6 +134,12 @@ const deliveryFields = {
   catchAll: Schema.optionalKey(Schema.Boolean),
 };
 
+/** A team address's face in the mail app: one emoji and a colour, each null for none. */
+const faceFields = {
+  icon: Schema.optionalKey(Schema.NullOr(MailboxIcon)),
+  color: Schema.optionalKey(Schema.NullOr(MailboxColor)),
+};
+
 /** A new address: it belongs to one person, or is shared by the members of one team. */
 export const AddressInput = Schema.Struct({
   address: EmailAddress,
@@ -136,6 +155,7 @@ export const AddressInput = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed("workspace" as const))
   ),
   ...deliveryFields,
+  ...faceFields,
 }).check(
   ruleAt(
     "teamId",
@@ -150,6 +170,15 @@ export const AddressInput = Schema.Struct({
     (input: { readonly delivery: string; readonly teamId: string | null }) =>
       input.delivery !== "list" || Boolean(input.teamId),
     "Only a team address can be a mailing list"
+  ),
+  ruleAt(
+    "icon",
+    (input: {
+      readonly teamId: string | null;
+      readonly icon?: string | null;
+      readonly color?: string | null;
+    }) => Boolean(input.teamId) || (!input.icon && !input.color),
+    "Only a team address has an icon and a colour"
   )
 );
 
@@ -163,6 +192,7 @@ export const AddressChange = Schema.Struct({
   delivery: Schema.optionalKey(MailboxDelivery),
   listPosting: Schema.optionalKey(ListPostingPolicy),
   ...deliveryFields,
+  ...faceFields,
 });
 
 export type AddressChange = typeof AddressChange.Type;

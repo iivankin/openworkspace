@@ -41,3 +41,34 @@ export const listPostingCopy: Record<
     description: "Only verified mail from people on the team.",
   },
 };
+
+/**
+ * The colours a team address's face can take, as in the mail app's
+ * mailbox switcher; `app/mail/format.ts` has each one's tints.
+ */
+export const mailboxColors = [
+  "peach",
+  "sun",
+  "mint",
+  "sky",
+  "lilac",
+  "slate",
+] as const;
+
+export type MailboxColor = (typeof mailboxColors)[number];
+
+/** One emoji as Unicode recommends it: a flag, a keycap and a ZWJ family each count as one. */
+// oxlint-disable-next-line eslint/prefer-regex-literals -- TypeScript takes the `v` flag in a literal only from ES2024
+const oneEmoji = new RegExp(String.raw`^\p{RGI_Emoji}$`, "v");
+
+/**
+ * Whether `value` can be a team address's icon: exactly one emoji. A
+ * variation selector the emoji doesn't need (☕️, as keyboards type it) is
+ * allowed.
+ */
+export function isMailboxIcon(value: string) {
+  return (
+    value.length <= 32 &&
+    (oneEmoji.test(value) || oneEmoji.test(value.replaceAll("\uFE0F", "")))
+  );
+}

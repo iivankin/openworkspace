@@ -5,9 +5,10 @@
 import type { IconNode } from "lucide";
 import { Forward, Inbox, Mail, Send, Shuffle } from "lucide";
 
-import { listPostingCopy } from "../../shared/addresses.ts";
+import { isMailboxIcon, listPostingCopy } from "../../shared/addresses.ts";
 import type {
   ListPostingPolicy,
+  MailboxColor,
   MailboxDelivery,
 } from "../../shared/addresses.ts";
 
@@ -22,6 +23,8 @@ export type AddressLike = {
   readonly aliasOf: string | null;
   readonly forwardTo: readonly string[] | null;
   readonly catchAll: boolean;
+  readonly icon: string | null;
+  readonly color: MailboxColor | null;
 };
 
 /** The typed forward destinations, one per comma, space or line. */
@@ -142,6 +145,9 @@ export type AddressForm = {
   readonly aliasOf: string | null;
   readonly forwardTo: string;
   readonly catchAll: boolean;
+  /** A team inbox's emoji as typed or picked; "" for none. */
+  readonly icon: string;
+  readonly color: MailboxColor | null;
 };
 
 export function addressForm(displayName: string, mailbox: AddressLike | null) {
@@ -152,6 +158,8 @@ export function addressForm(displayName: string, mailbox: AddressLike | null) {
     aliasOf: mailbox?.aliasOf ?? null,
     forwardTo: mailbox?.forwardTo?.join(", ") ?? "",
     catchAll: mailbox?.catchAll ?? false,
+    icon: mailbox?.icon ?? "",
+    color: mailbox?.color ?? null,
   };
 }
 
@@ -175,6 +183,18 @@ export function addressFormErrors(form: AddressForm) {
       forwardDestinations(form.forwardTo).length === 0
         ? "Add an address to forward to"
         : null,
+    icon:
+      form.icon.trim() !== "" && !isMailboxIcon(form.icon.trim())
+        ? "Use one emoji"
+        : null,
+  };
+}
+
+/** What the admin API stores of a team inbox's face: its emoji (null for none) and colour. */
+export function faceInput(form: AddressForm) {
+  return {
+    icon: form.icon.trim() === "" ? null : form.icon.trim(),
+    color: form.color,
   };
 }
 

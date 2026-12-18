@@ -793,6 +793,97 @@ describe("a team's addresses", () => {
   });
 });
 
+describe("a team inbox's face", () => {
+  it("keeps the emoji and colour an administrator picks, and shows them to the team", async () => {
+    const everyone = await call(adminCookie, "/api/admin/teams", {
+      method: "POST",
+      json: {
+        name: "Front desk",
+        slug: "front-desk",
+        description: null,
+        everyone: true,
+        members: [],
+      },
+    });
+
+    expect(everyone.status).toBe(201);
+
+    const { teamId: frontDesk } = z
+      .object({ teamId: z.string() })
+      .parse(await everyone.json());
+
+    const inbox = await create({
+      address: "front@example.test",
+      displayName: "Front desk",
+      ownerUserId: null,
+      teamId: frontDesk,
+      icon: "🧑‍🍳",
+      color: "mint",
+    });
+
+    expect(inbox).toMatchObject({ status: 201, message: "" });
+
+    const face = z.object({
+      mailboxes: z.array(
+        z.looseObject({
+          id: z.string(),
+          icon: z.string().nullable(),
+          color: z.string().nullable(),
+        })
+      ),
+    });
+
+    const faceIn = async (path: string) =>
+      face
+        .parse(await (await call(adminCookie, path)).json())
+        .mailboxes.find((mailbox) => mailbox.id === inbox.id);
+
+    expect(await faceIn("/api/admin/mailboxes")).toMatchObject({
+      icon: "🧑‍🍳",
+      color: "mint",
+    });
+    // The mail app's list: everyone on the team opens it.
+    expect(await faceIn("/api/mail/mailboxes")).toMatchObject({
+      icon: "🧑‍🍳",
+      color: "mint",
+    });
+
+    // A PATCH changes only what it sends; null takes the emoji away.
+    expect(await update(inbox.id, { icon: null })).toBe(200);
+    expect(await faceIn("/api/mail/mailboxes")).toMatchObject({
+      icon: null,
+      color: "mint",
+    });
+  });
+
+  it("is one emoji, and only a team address has one", async () => {
+    const words = await create({
+      address: "words@example.test",
+      displayName: "Words",
+      ownerUserId: null,
+      teamId,
+      icon: "CC",
+    });
+
+    expect(words).toMatchObject({ status: 400 });
+    expect(words.message).toContain("Use one emoji");
+
+    const personal = await create({
+      address: "sam.face@example.test",
+      displayName: "Sam",
+      ownerUserId: samId,
+      teamId: null,
+      icon: "🛟",
+    });
+
+    expect(personal).toMatchObject({ status: 400 });
+    expect(personal.message).toContain(
+      "Only a team address has an icon and a colour"
+    );
+    expect(await update(samPrimaryId, { color: "sky" })).toBe(400);
+  });
+});
+
 describe("the address list", () => {
   it("names domains the config dropped, whose addresses keep working", async () => {
     const listed = z.object({

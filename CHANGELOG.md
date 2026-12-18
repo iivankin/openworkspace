@@ -5,6 +5,21 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Added
+
+- A shared inbox can have an emoji and a colour, picked in its address's
+  editor under **Teams**. The mail app shows the emoji in place of its
+  initials and takes on the colour while it is open. Backups keep both.
+
+### Fixed
+
+- Moving around the app no longer shows a placeholder that the screen then
+  pushes aside: the app loads its screens' code before it first shows, as
+  0.8.0 did.
+- In **Folders**, the move arrows sit at the end of every row.
+
 ## 0.9.0 — 2026-12-18
 
 ### Upgrade notes

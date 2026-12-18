@@ -13,7 +13,11 @@ import {
 } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { listPostingPolicies, mailboxDeliveries } from "../../shared/addresses";
+import {
+  listPostingPolicies,
+  mailboxColors,
+  mailboxDeliveries,
+} from "../../shared/addresses";
 import type { RichImage } from "../../shared/rich-content";
 
 /** D1 tables of the mail module; core's tables are in @open-workspace/core. */
@@ -73,6 +77,10 @@ export const mailboxes = sqliteTable(
     isPrimary: integer("is_primary", { mode: "boolean" })
       .notNull()
       .default(false),
+    /** A team address's emoji in the mail app, in place of its initials; null for none. */
+    icon: text("icon"),
+    /** A team address's colour in the mail app; null picks one from its id. */
+    color: text("color", { enum: mailboxColors }),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),

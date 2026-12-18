@@ -37,6 +37,8 @@ test("saving an address sends only the display name, so another admin's list pos
     aliasOf: null,
     forwardTo: null,
     catchAll: false,
+    icon: null,
+    color: null,
     domain,
     createdByUserId: sam.id,
     createdAt: "2026-12-10T09:00:00.000Z",
@@ -115,6 +117,88 @@ test("saving an address sends only the display name, so another admin's list pos
         displayName: "Team news",
         listPosting: "members",
       });
+    })
+  );
+});
+
+test("a team inbox takes an emoji and a colour, and saves only those", () => {
+  const directory = demoDirectory();
+  directory.teams.push(team("team_front", "Front desk", [sam.id]));
+
+  let address: AdminAddress = {
+    id: "mbx_front",
+    address: `front@${domain}`,
+    displayName: "Front desk",
+    ownerUserId: null,
+    teamId: "team_front",
+    delivery: "inbox",
+    listPosting: "workspace",
+    isPrimary: false,
+    aliasOf: null,
+    forwardTo: null,
+    catchAll: false,
+    icon: null,
+    color: null,
+    domain,
+    createdByUserId: sam.id,
+    createdAt: "2026-12-10T09:00:00.000Z",
+    updatedAt: "2026-12-10T09:00:00.000Z",
+    kind: "shared",
+  };
+
+  const api = mailApi(sam, new FakeMail().fakes());
+
+  api.answer({
+    adminPeople: { state: () => stateOf(directory, sam) },
+    adminWorkspace: { updates: () => upToDate },
+    adminWebhooks: { list: () => noWebhooks },
+    mailAdmin: {
+      addresses: () => ({
+        ok: true,
+        mailboxes: [address],
+        domains: [domain],
+        unlistedDomains: [],
+      }),
+      updateAddress: ({ payload }) => {
+        address = { ...address, ...payload };
+
+        return { ok: true };
+      },
+      // An open team inbox shows its signature too.
+      teamSignature: () => ({ ok: true, signature: null }),
+    },
+  });
+
+  const editor = role("dialog", { name: `Edit front@${domain}` });
+
+  return playApp({ url: "/admin/teams/team_front", api }, (play) =>
+    Effect.gen(function* () {
+      const row = role("button", { name: /^front@/u });
+
+      yield* play.expect(inside(row, text("FD"))).toExist();
+      yield* play.click(row);
+      yield* play.click(role("button", { name: "Edit address" }));
+
+      // Words aren't an icon.
+      yield* play.type(inside(editor, label("Or type an emoji")), "FD");
+      yield* play.click(
+        inside(editor, role("button", { name: "Save address" }))
+      );
+      yield* play.expect(inside(editor, text("Use one emoji"))).toExist();
+
+      yield* play.click(inside(editor, role("button", { name: "🛟" })));
+      yield* play.click(inside(editor, role("button", { name: "Peach" })));
+      yield* play
+        .expect(inside(editor, role("button", { name: "Peach" })))
+        .toHaveAttribute("aria-pressed", "true");
+      yield* play.click(
+        inside(editor, role("button", { name: "Save address" }))
+      );
+      expect(api.bodies("PATCH", "/api/admin/mailboxes/mbx_front")).toEqual([
+        { icon: "🛟", color: "peach" },
+      ]);
+      // The list shows the inbox's face as Mail will.
+      yield* play.expect(inside(row, text("🛟"))).toExist();
     })
   );
 });

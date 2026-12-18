@@ -99,13 +99,18 @@ async function seedDemoAddresses(env: Env) {
           { ownerUserId: "usr_demo_invited" },
           1
         ),
-        address(
-          "mbx_demo_support",
-          "support",
-          "Customer care",
-          { teamId: "team_demo_support" },
-          8
-        ),
+        {
+          ...address(
+            "mbx_demo_support",
+            "support",
+            "Customer care",
+            { teamId: "team_demo_support" },
+            8
+          ),
+          // The face Administration gives a team inbox (address-panel.ts).
+          icon: "🛟",
+          color: "peach" as const,
+        },
         address(
           "mbx_demo_all",
           "all",

@@ -2,7 +2,9 @@ import { emailSchema } from "@open-workspace/core/module";
 import { z } from "zod";
 
 import {
+  isMailboxIcon,
   listPostingPolicies,
+  mailboxColors,
   mailboxDeliveries,
   MAX_FORWARD_DESTINATIONS,
 } from "../../shared/addresses";
@@ -27,6 +29,12 @@ const deliveryFields = {
   catchAll: z.boolean().optional(),
 };
 
+/** A team address's face in the mail app: one emoji and a colour, each null for none. */
+const faceFields = {
+  icon: z.string().refine(isMailboxIcon, "Use one emoji").nullable().optional(),
+  color: z.enum(mailboxColors).nullable().optional(),
+};
+
 /** A mailbox belongs to one person, or is shared by the members of one team. */
 export const createMailboxSchema = z
   .object({
@@ -37,6 +45,7 @@ export const createMailboxSchema = z
     delivery: z.enum(mailboxDeliveries).default("inbox"),
     listPosting: z.enum(listPostingPolicies).default("workspace"),
     ...deliveryFields,
+    ...faceFields,
   })
   .refine((input) => Boolean(input.ownerUserId) !== Boolean(input.teamId), {
     message: "Choose either an owner or a team",
@@ -45,6 +54,10 @@ export const createMailboxSchema = z
   .refine((input) => input.delivery !== "list" || Boolean(input.teamId), {
     message: "Only a team address can be a mailing list",
     path: ["delivery"],
+  })
+  .refine((input) => Boolean(input.teamId) || (!input.icon && !input.color), {
+    message: "Only a team address has an icon and a colour",
+    path: ["icon"],
   });
 
 /** A change to an address: what it leaves out stays as it is. */
@@ -55,4 +68,5 @@ export const updateMailboxSchema = z.object({
   delivery: z.enum(mailboxDeliveries).optional(),
   listPosting: z.enum(listPostingPolicies).optional(),
   ...deliveryFields,
+  ...faceFields,
 });

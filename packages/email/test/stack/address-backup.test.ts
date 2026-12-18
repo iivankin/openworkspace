@@ -67,6 +67,8 @@ const address = (fields: {
   catchAll?: boolean;
   isPrimary?: boolean;
   displayName?: string;
+  icon?: string;
+  color?: string;
 }) => ({
   ownerUserId: null,
   teamId: null,
@@ -121,6 +123,8 @@ describe("restoring addresses", () => {
             id: "mbx_old_desk",
             address: "desk@example.test",
             teamId: "team_desk",
+            icon: "🛟",
+            color: "peach",
           }),
           address({
             id: "mbx_old_help",
@@ -151,10 +155,15 @@ describe("restoring addresses", () => {
     ).toEqual([{ name: "Robin R.", catchAll: 1 }]);
 
     const desk = await rows(
-      "SELECT id FROM mailboxes WHERE local_part = 'desk'"
+      "SELECT id, icon, color FROM mailboxes WHERE local_part = 'desk'"
     );
 
-    const [deskRow] = z.array(z.object({ id: z.string() })).parse(desk);
+    const [deskRow] = z
+      .array(z.object({ id: z.string(), icon: z.string(), color: z.string() }))
+      .parse(desk);
+
+    // Its emoji and colour came back with it.
+    expect(deskRow).toMatchObject({ icon: "🛟", color: "peach" });
     expect(deskRow?.id).not.toBe("mbx_old_desk");
     expect(
       await rows(

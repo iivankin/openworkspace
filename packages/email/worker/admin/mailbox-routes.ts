@@ -533,6 +533,8 @@ export async function createMailboxAddress(
         teamId,
         ...delivery,
         listPosting: input.listPosting,
+        icon: input.icon ?? null,
+        color: input.color ?? null,
         isPrimary,
         createdByUserId,
         createdAt: now,
@@ -622,6 +624,8 @@ export async function listAddresses(env: Env) {
         aliasOf: mailboxes.aliasOf,
         forwardTo: mailboxes.forwardTo,
         catchAll: mailboxes.catchAll,
+        icon: mailboxes.icon,
+        color: mailboxes.color,
         domain: mailboxes.domain,
         createdByUserId: mailboxes.createdByUserId,
         createdAt: mailboxes.createdAt,
@@ -721,6 +725,13 @@ export async function updateAddress(
     );
   }
 
+  if (mailbox.ownerUserId && (input.icon || input.color)) {
+    return apiFailure(
+      "BAD_REQUEST",
+      "Only a team address has an icon and a colour"
+    );
+  }
+
   if (input.teamId && !(await teamExists(db, input.teamId))) {
     return apiFailure("BAD_REQUEST", "Unknown team");
   }
@@ -782,6 +793,8 @@ export async function updateAddress(
             teamId: input.teamId,
             ...delivery,
             listPosting: input.listPosting,
+            icon: input.icon,
+            color: input.color,
             updatedAt: now,
           })
           .where(eq(mailboxes.id, mailboxId)),

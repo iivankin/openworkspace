@@ -55,6 +55,8 @@ const mailbox = (id: string) =>
     kind: "personal",
     canOrganize: true,
     signature: null,
+    icon: null,
+    color: null,
   }) satisfies Mailbox;
 
 const props = {

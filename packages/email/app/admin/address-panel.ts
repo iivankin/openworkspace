@@ -37,10 +37,12 @@ import {
   isAliasTarget,
   listPostingCopy,
   listPostingPolicies,
+  mailboxColors,
   mailboxDeliveries,
 } from "../../shared/addresses.ts";
 import type { AdminAddress } from "../../shared/api/groups/mail-admin.ts";
 import { MailClient } from "../mail/api.ts";
+import { faceOf, mailboxPalette } from "../mail/format.ts";
 import { AutoReplyCard } from "../settings/auto-reply-card.ts";
 import { CardHeader, SwitchRow } from "../settings/fields.ts";
 import {
@@ -56,6 +58,7 @@ import { SignatureCard } from "../settings/signature-card.ts";
 import {
   addressForm,
   addressFormErrors,
+  faceInput,
   deleteAddressCopy,
   deliveryBadge,
   deliveryChoices,
@@ -70,6 +73,23 @@ import "../styles/mail-settings.css";
 
 const Delivery = Schema.Literals(mailboxDeliveries);
 const ListPosting = Schema.Literals(listPostingPolicies);
+const MailboxColor = Schema.Literals(mailboxColors);
+
+/** Emoji offered for a team inbox's icon; any other one can be typed. */
+const suggestedIcons = [
+  "🛟",
+  "💳",
+  "🤝",
+  "👋",
+  "📣",
+  "💼",
+  "🧾",
+  "📦",
+  "🛠️",
+  "🎧",
+  "📰",
+  "⭐️",
+] as const;
 
 const Form = Schema.Struct({
   displayName: Schema.String,
@@ -78,6 +98,8 @@ const Form = Schema.Struct({
   aliasOf: Schema.NullOr(Schema.String),
   forwardTo: Schema.String,
   catchAll: Schema.Boolean,
+  icon: Schema.String,
+  color: Schema.NullOr(MailboxColor),
 });
 
 const Editing = Schema.Struct({
@@ -135,7 +157,7 @@ function addressDialogOf(props: Props) {
 const cardDialogOf = (props: Props) =>
   /^(?:signature|auto-reply):(.+)$/u.exec(props.dialog ?? "")?.[1] ?? null;
 
-const TextName = Schema.Literals(["displayName", "forwardTo"]);
+const TextName = Schema.Literals(["displayName", "forwardTo", "icon"]);
 
 export const AddressPanelMessage = UiSchema.TaggedEnum({
   /** `?dialog=address:…` opened or closed, or the addresses loaded under it: the form follows. */
@@ -149,6 +171,9 @@ export const AddressPanelMessage = UiSchema.TaggedEnum({
   PickedListPosting: { value: ListPosting },
   PickedAliasTarget: { id: Schema.String },
   ToggledCatchAll: { checked: Schema.Boolean },
+  /** A suggested emoji picked for a team inbox's icon; "" for none. */
+  PickedIcon: { icon: Schema.String },
+  PickedColor: { color: Schema.NullOr(MailboxColor) },
   ChangedNewAddress: { value: Schema.String, settle: Schema.Boolean },
   BlurredNewAddress: {},
   PickedDomain: { domain: Schema.String },
@@ -231,6 +256,10 @@ const editForm = (model: Model, change: (form: AddressForm) => AddressForm) =>
         error: null,
       };
 
+/** Whether the address has a face in the mail app: a team inbox's emoji and colour. */
+const hasFace = (props: Props, form: AddressForm) =>
+  props.owner === "team" && form.delivery === "inbox";
+
 /** Runs the save the form asks for: a new address, or only what changed. */
 function saveCommand(
   props: Props,
@@ -253,6 +282,7 @@ function saveCommand(
         teamId: props.owner === "team" ? props.ownerId : null,
         listPosting: form.listPosting,
         ...deliveryInput(form),
+        ...(hasFace(props, form) && faceInput(form)),
       },
     }).pipe(
       Command.match({
@@ -276,6 +306,7 @@ function saveCommand(
     form.catchAll !== opened.catchAll;
 
   const delivery = deliveryInput(form);
+  const face = faceInput(form);
 
   return UpdateAddress.make({
     params: { id },
@@ -287,6 +318,8 @@ function saveCommand(
         listPosting: form.listPosting,
       }),
       ...(deliveryChanged && delivery),
+      ...(form.icon !== opened.icon && { icon: face.icon }),
+      ...(form.color !== opened.color && { color: face.color }),
     },
   }).pipe(
     Command.match({
@@ -389,6 +422,10 @@ export const AddressPanelNoDeps = Html.component({
       ),
     ToggledCatchAll: ($, { checked }) =>
       $.evolve(editForm($.model, (form) => ({ ...form, catchAll: checked }))),
+    PickedIcon: ($, { icon }) =>
+      $.evolve(editForm($.model, (form) => ({ ...form, icon }))),
+    PickedColor: ($, { color }) =>
+      $.evolve(editForm($.model, (form) => ({ ...form, color }))),
     ChangedNewAddress: ($, { value, settle }) =>
       $.model.editing === null
         ? $.model
@@ -441,7 +478,8 @@ export const AddressPanelNoDeps = Html.component({
         refusal !== null ||
         errors.displayName !== null ||
         errors.aliasOf !== null ||
-        errors.forwardTo !== null
+        errors.forwardTo !== null ||
+        errors.icon !== null
       ) {
         return $.evolve({ editing: { ...editing, showErrors: true } });
       }
@@ -635,7 +673,11 @@ function addressItem(
         })
         .on("click", AddressPanelMessage.ClickedAddress({ id: mailbox.id }))
         .children(
-          h.span.class("ic2").children(Icon(h, deliveryIcon[mailbox.delivery])),
+          mailbox.kind === "shared" && mailbox.delivery === "inbox"
+            ? MailboxFace(h, mailbox)
+            : h.span
+                .class("ic2")
+                .children(Icon(h, deliveryIcon[mailbox.delivery])),
           h.span
             .class("grow")
             .children(
@@ -658,6 +700,124 @@ function addressItem(
           .class("address-detail")
           .children(addressDetail(h, mailbox, mailboxes, props))
     );
+}
+
+/** A team inbox's face as the mail app shows it: its emoji or initials on its colour. */
+function MailboxFace(
+  h: Html.H<Msg>,
+  mailbox: {
+    readonly id: string;
+    readonly displayName: string;
+    readonly icon: string | null;
+    readonly color: AdminAddress["color"];
+  }
+) {
+  const face = faceOf(mailbox);
+
+  return h.span
+    .class("mbx-face", face.emoji && "emoji")
+    .style({ background: face.background, color: face.color })
+    .attr("aria-hidden", "true")
+    .children(face.text);
+}
+
+/** A team inbox's icon and colour, with how the mail app will show them. */
+function faceFields(
+  h: Html.H<Msg>,
+  options: {
+    readonly form: AddressForm;
+    /** The address's id, which picks its automatic colour; null for a new one. */
+    readonly id: string | null;
+    readonly iconError: string | null;
+    readonly busy: boolean;
+  }
+) {
+  const { form, iconError, busy } = options;
+  const icon = form.icon.trim();
+
+  return h.div.class("f mbx-face-fields").children(
+    h.div.class("mbx-face-preview").children(
+      MailboxFace(h, {
+        id: options.id ?? form.displayName,
+        displayName: form.displayName || "?",
+        icon: icon === "" || iconError !== null ? null : icon,
+        color: form.color,
+      }),
+      h.small("How the mailbox shows in Mail")
+    ),
+    h.div.class("mbx-face-pick").children(
+      h.span.class("l").id(h.id("icon")).children("Icon"),
+      h.div
+        .class("mbx-emojis")
+        .attrs({ role: "group", "aria-labelledby": h.id("icon") })
+        .children(
+          h.button
+            .key("none")
+            .class("mbx-emoji none")
+            .attrs({
+              type: "button",
+              "aria-pressed": icon === "" ? "true" : "false",
+            })
+            .disabled(busy)
+            .on("click", AddressPanelMessage.PickedIcon({ icon: "" }))
+            .children("Initials"),
+          suggestedIcons.map((emoji) =>
+            h.button
+              .key(emoji)
+              .class("mbx-emoji")
+              .attrs({
+                type: "button",
+                "aria-pressed": icon === emoji ? "true" : "false",
+              })
+              .disabled(busy)
+              .on("click", AddressPanelMessage.PickedIcon({ icon: emoji }))
+              .children(emoji)
+          )
+        ),
+      TextField(h, {
+        key: "icon",
+        label: "Or type an emoji",
+        value: form.icon,
+        error: iconError,
+        disabled: busy,
+        onUpdate: (value) =>
+          AddressPanelMessage.UpdatedText({ name: "icon", value }),
+      })
+    ),
+    h.div.class("mbx-face-pick").children(
+      h.span.class("l").id(h.id("colour")).children("Colour"),
+      h.div
+        .class("mbx-swatches")
+        .attrs({ role: "group", "aria-labelledby": h.id("colour") })
+        .children(
+          h.button
+            .key("auto")
+            .class("mbx-swatch auto")
+            .attrs({
+              type: "button",
+              "aria-pressed": form.color === null ? "true" : "false",
+              title: "Automatic",
+            })
+            .disabled(busy)
+            .on("click", AddressPanelMessage.PickedColor({ color: null }))
+            .children("Auto"),
+          mailboxColors.map((color) =>
+            h.button
+              .key(color)
+              .class("mbx-swatch")
+              .attrs({
+                type: "button",
+                "aria-pressed": form.color === color ? "true" : "false",
+                "aria-label": mailboxPalette[color].label,
+                title: mailboxPalette[color].label,
+              })
+              .style({ "--swatch": mailboxPalette[color].background })
+              .disabled(busy)
+              .on("click", AddressPanelMessage.PickedColor({ color }))
+          )
+        )
+    )
+  );
 }
 
 function addressDetail(
@@ -823,7 +983,7 @@ function addressFields(
 
   const errors = editing.showErrors
     ? addressFormErrors(form)
-    : { displayName: null, aliasOf: null, forwardTo: null };
+    : { displayName: null, aliasOf: null, forwardTo: null, icon: null };
 
   const resolved = resolveAddress(editing.address, domains);
 
@@ -864,6 +1024,8 @@ function addressFields(
       onUpdate: (value) =>
         AddressPanelMessage.UpdatedText({ name: "displayName", value }),
     }),
+    hasFace(props, form) &&
+      faceFields(h, { form, id: editing.id, iconError: errors.icon, busy }),
     !fixed &&
       h.div.class("f").children(
         h.span.class("l").id(h.id("delivery")).children("Delivery"),

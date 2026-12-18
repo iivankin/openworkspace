@@ -9,12 +9,12 @@ import { Check, ChevronsUpDown, X } from "lucide";
 import { GetFolders, ListMailboxes, MailDataLayer } from "./api.ts";
 import {
   accentOf,
+  faceOf,
   folderCount,
   folderCountLabel,
   initials,
   mailboxLabel,
   orderedFolders,
-  tintOf,
 } from "./format.ts";
 import { NavigateMail, resolve, switchFolder } from "./location.ts";
 import type { Resolved } from "./location.ts";
@@ -147,7 +147,7 @@ function Faces(h: H, r: Resolved) {
     .attr("aria-label", "Mailboxes")
     .children(
       r.mailboxes.map((mailbox) => {
-        const tint = tintOf(mailbox.id);
+        const face = faceOf(mailbox);
         const current = mailbox.id === r.mailbox?.id;
 
         return h.a
@@ -167,14 +167,20 @@ function Faces(h: H, r: Resolved) {
           )
           .children(
             h.span
-              .class("mx-face-sq", mailbox.kind === "personal" && "me-face")
+              .class(
+                "mx-face-sq",
+                mailbox.kind === "personal" && "me-face",
+                mailbox.kind === "shared" && face.emoji && "emoji"
+              )
               .style(
                 mailbox.kind === "personal"
                   ? {}
-                  : { background: tint.background, color: tint.color }
+                  : { background: face.background, color: face.color }
               )
               .children(
-                initials(mailbox.displayName),
+                mailbox.kind === "personal"
+                  ? initials(mailbox.displayName)
+                  : face.text,
                 mailbox.unreadCount > 0 &&
                   h.span.class("mx-bd").children(String(mailbox.unreadCount))
               ),
@@ -240,7 +246,7 @@ function MailboxSheet(h: H, r: Resolved) {
               h.ul.class("mx-sheet-list").children(
                 mailboxes.map((mailbox) => {
                   const current = mailbox.id === r.mailbox?.id;
-                  const tint = tintOf(mailbox.id);
+                  const face = faceOf(mailbox);
 
                   return h.li.key(mailbox.id).children(
                     h.button
@@ -259,18 +265,23 @@ function MailboxSheet(h: H, r: Resolved) {
                         h.span
                           .class(
                             "mx-face-sq",
-                            mailbox.kind === "personal" && "me-face"
+                            mailbox.kind === "personal" && "me-face",
+                            mailbox.kind === "shared" && face.emoji && "emoji"
                           )
                           .style(
                             mailbox.kind === "personal"
                               ? {}
                               : {
-                                  background: tint.background,
-                                  color: tint.color,
+                                  background: face.background,
+                                  color: face.color,
                                 }
                           )
                           .attr("aria-hidden", "true")
-                          .children(initials(mailbox.displayName)),
+                          .children(
+                            mailbox.kind === "personal"
+                              ? initials(mailbox.displayName)
+                              : face.text
+                          ),
                         h.span
                           .class("mx-sheet-name")
                           .children(

@@ -29,6 +29,10 @@ Under **Teams** you create team addresses. Each is either:
 - a **mailing list**, which copies each message to every member's primary
   mailbox.
 
+A shared inbox can have an emoji and a colour, set in its address's editor.
+The mail app shows the emoji in place of its initials and takes on the colour
+while it is open.
+
 The Everyone team includes everyone, at `all@`. You use teams to choose who
 can use each [single sign-on app](sso.md).
 

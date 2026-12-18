@@ -27,7 +27,7 @@ import {
 } from "./mail.fixture.ts";
 
 const { label, role } = HtmlLocator;
-const { inside } = Locator;
+const { inside, text } = Locator;
 
 const folders = role("navigation", { name: "Folders" });
 
@@ -173,6 +173,10 @@ test("a slow mailbox switch respects a later folder click", () => {
         (sent) => sent.path === `/api/mail/mailboxes/${support}/folders`
       );
 
+      // A shared mailbox shows the emoji Administration gave it.
+      yield* play
+        .expect(inside(mailboxLink("Customer care"), text("🛟")))
+        .toExist();
       yield* follow(play, mailboxLink("Customer care"));
       expect(browser.path()).toBe(`/mail/${support}`);
 

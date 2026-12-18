@@ -8,7 +8,9 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
+  isMailboxIcon,
   listPostingPolicies,
+  mailboxColors,
   mailboxDeliveries,
   MAX_FORWARD_DESTINATIONS,
 } from "../../shared/addresses";
@@ -35,6 +37,9 @@ const addressesSchema = z.array(
     catchAll: z.boolean(),
     listPosting: z.enum(listPostingPolicies),
     isPrimary: z.boolean(),
+    // An older backup has neither.
+    icon: z.string().max(32).nullable().default(null),
+    color: z.enum(mailboxColors).nullable().default(null),
   })
 );
 
@@ -54,6 +59,8 @@ function exportAddresses(db: Database) {
       catchAll: mailboxes.catchAll,
       listPosting: mailboxes.listPosting,
       isPrimary: mailboxes.isPrimary,
+      icon: mailboxes.icon,
+      color: mailboxes.color,
     })
     .from(mailboxes)
     .orderBy(asc(mailboxes.id));
@@ -172,6 +179,12 @@ const restoreAddresses: NonNullable<
         aliasOf: aliasOf ? (ids.get(aliasOf) ?? null) : null,
         forwardTo: mailbox.forwardTo,
         catchAll,
+        // Only a team address has a face; one that doesn't hold is left out.
+        ...(!mailbox.ownerUserId &&
+          (mailbox.icon === null || isMailboxIcon(mailbox.icon)) && {
+            icon: mailbox.icon,
+            color: mailbox.color,
+          }),
       },
       actorUserId
     );

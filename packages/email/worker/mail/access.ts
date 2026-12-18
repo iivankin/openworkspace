@@ -9,6 +9,7 @@ import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { z } from "zod";
 
+import { mailboxColors } from "../../shared/addresses";
 import {
   mailboxAddressSql,
   mailboxKind,
@@ -37,6 +38,8 @@ const accessColumns = {
 const listColumns = {
   ...accessColumns,
   isPrimary: mailboxes.isPrimary,
+  icon: mailboxes.icon,
+  color: mailboxes.color,
   unreadCount:
     sql<number>`max(0, coalesce(${mailboxCounts.incomingCount}, 0) - coalesce(${mailboxReadCounts.readCount}, 0))`.as(
       "unread_count"
@@ -88,6 +91,8 @@ type AccessRow = z.infer<typeof accessRowSchema>;
 
 export const mailboxListRowSchema = accessRowSchema.extend({
   isPrimary: z.boolean(),
+  icon: z.string().nullable(),
+  color: z.enum(mailboxColors).nullable(),
   unreadCount: z.number(),
   version: z.number(),
   signatureUserId: z.string().nullable(),

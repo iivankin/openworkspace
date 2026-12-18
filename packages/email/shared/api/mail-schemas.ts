@@ -8,6 +8,7 @@
  */
 import { Schema } from "effect";
 
+import { mailboxColors } from "../addresses.ts";
 import {
   InboundAuthentication,
   MessageSecurity,
@@ -33,6 +34,9 @@ export const Mailbox = Schema.Struct({
   unreadCount: Schema.Number,
   version: Schema.Number,
   kind: Schema.Literals(["personal", "shared"]),
+  /** A shared mailbox's emoji and colour, set in Administration; null for none. */
+  icon: Schema.NullOr(Schema.String),
+  color: Schema.NullOr(Schema.Literals(mailboxColors)),
   /** Its folders, rules and AI sorting may be changed by this person. */
   canOrganize: Schema.Boolean,
   /** The signature sending from here adds, if any. */
