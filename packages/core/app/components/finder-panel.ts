@@ -208,6 +208,10 @@ export const FinderMessage = UiSchema.TaggedEnum({
   FollowedResult: { result: Result, remember: Schema.Boolean },
   ClickedOpenSearch: {},
   RequestedCloseFinderDialog: {},
+  /** The field gained or lost focus: a touch on it then focuses it itself. */
+  FocusedField: { focused: Schema.Boolean },
+  /** A finger on the field while it isn't focused (the keyboard is down). */
+  TouchedField: {},
 });
 
 export const FinderEvents = UiSchema.TaggedEnum({
@@ -229,6 +233,15 @@ type Group = {
 
 const SearchInput = Html.ref("FinderInput", "input");
 
+/*
+ * The field is focused without scrolling the page: on a phone it sits at the
+ * bottom, and iOS would otherwise scroll the whole page up to keep it clear
+ * of the keyboard, then the field and results jump back above it.
+ */
+const focusField = HtmlCommand.focus(SearchInput, () => Component.noop, {
+  preventScroll: true,
+});
+
 const matches = (text: string, ...fields: readonly string[]) => {
   const needle = text.toLowerCase();
 
@@ -248,7 +261,7 @@ export const FinderPanelNoDeps = Html.component({
     /** The current tab's icon: on a phone, the circle that closes the finder shows it. */
     tabIcon: Schema.NullOr(IconNodeSchema),
   }),
-  model: Schema.Struct({ scope: Scope }),
+  model: Schema.Struct({ scope: Scope, fieldFocused: Schema.Boolean }),
   message: FinderMessage,
   events: FinderEvents,
   queries: {
@@ -287,7 +300,7 @@ export const FinderPanelNoDeps = Html.component({
   },
   restore: false,
 }).make({
-  init: () => ({ scope: "all" }),
+  init: () => ({ scope: "all", fieldFocused: false }),
   onPropsChange: (props, previous) =>
     props.open && !previous.open ? FinderMessage.Opened() : undefined,
   update: ($, message) => {
@@ -302,21 +315,11 @@ export const FinderPanelNoDeps = Html.component({
         : $.evolve({});
 
     return FinderMessage.match(message, {
-      Opened: () =>
-        $.evolve({ scope: "all" }).run(
-          HtmlCommand.focus(SearchInput, () => Component.noop, {
-            preventScroll: true,
-          })
-        ),
+      Opened: () => $.evolve({ scope: "all" }).run(focusField),
       UpdatedQuery: ({ text }) => $.emit(FinderEvents.ChangedText({ text })),
       ClickedClear: () =>
-        $.emit(FinderEvents.ChangedText({ text: "" })).run(
-          HtmlCommand.focus(SearchInput, () => Component.noop)
-        ),
-      PickedScope: ({ scope }) =>
-        $.evolve({ scope }).run(
-          HtmlCommand.focus(SearchInput, () => Component.noop)
-        ),
+        $.emit(FinderEvents.ChangedText({ text: "" })).run(focusField),
+      PickedScope: ({ scope }) => $.evolve({ scope }).run(focusField),
       PickedResult: ({ result, remember }) =>
         remembering(result, remember).run(
           // The Router's own routes, so a module's query keys stay in the route.
@@ -329,6 +332,8 @@ export const FinderPanelNoDeps = Html.component({
       FollowedResult: ({ result, remember }) => remembering(result, remember),
       ClickedOpenSearch: () => $.emit(FinderEvents.RequestedOpen()),
       RequestedCloseFinderDialog: () => $.emit(FinderEvents.RequestedClose()),
+      FocusedField: ({ focused }) => $.evolve({ fieldFocused: focused }),
+      TouchedField: () => $.run(focusField),
     });
   },
   view: (h, model) => {
@@ -434,14 +439,28 @@ export const FinderPanelNoDeps = Html.component({
           h.div.class("fin").children(
             h.span.class("fin-icon").children(Icon(h, Search)),
             finder.input(
-              h.input.ref(SearchInput).attrs({
-                type: "search",
-                placeholder: "Search mail, people and files",
-                "aria-label": "Search",
-                autocomplete: "off",
-                spellcheck: "false",
-                enterkeyhint: "search",
-              })
+              h.input
+                .ref(SearchInput)
+                .attrs({
+                  type: "search",
+                  placeholder: "Search mail, people and files",
+                  "aria-label": "Search",
+                  autocomplete: "off",
+                  spellcheck: "false",
+                  enterkeyhint: "search",
+                })
+                .on("focus", FinderMessage.FocusedField({ focused: true }))
+                .on("blur", FinderMessage.FocusedField({ focused: false }))
+                // A tap on the field with the keyboard down focuses it the same
+                // way as opening does; once it is focused, taps move the caret.
+                .on(
+                  "mousedown",
+                  ({ pointerType }) =>
+                    pointerType === "touch" && !model.fieldFocused
+                      ? FinderMessage.TouchedField()
+                      : undefined,
+                  { preventDefault: true }
+                )
             ),
             h.props.text !== "" &&
               h.button

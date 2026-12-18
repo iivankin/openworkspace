@@ -5,6 +5,14 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Fixed
+
+- On a phone, tapping search's field again no longer throws the screen up
+  for a moment, the page doesn't show through between the field and the
+  keyboard, and the field rides up and down with the keyboard.
+
 ## 0.10.2 — 2026-12-18
 
 ### Fixed

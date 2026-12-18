@@ -227,15 +227,19 @@
   }
   .finder-cancel {
     left: 12px;
+    transition: bottom 0.25s ease-out;
   }
   .finder-cancel.tab {
     color: var(--cobalt);
   }
+  /* An opaque page under the search that fades in and out with it. It
+     reaches past the screen: iOS ends the part it reports as on screen a
+     little above the keyboard, and the page mustn't show in that strip. */
   .finder-backdrop {
-    display: none;
+    inset: -100vh 0;
+    background: var(--surface);
   }
-  /* The finder fills the part of the page on screen, which iOS may pan up
-     for the keyboard; the box's own background fades with it on close. */
+  /* The finder fills the part of the page on screen, above the keyboard. */
   .finder {
     inset: var(--viewport-top, 0px) 0 auto;
     height: var(--viewport-height, 100%);
@@ -280,7 +284,10 @@
       inset 0 0 0 1px rgb(255 255 255 / 0.9),
       0 0 0 1px rgb(22 28 43 / 0.08),
       0 16px 36px -14px rgb(22 28 43 / 0.4);
-    transition: width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* It follows the keyboard up and down rather than jumping. */
+    transition:
+      width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
+      bottom 0.25s ease-out;
   }
   .fbox[data-starting-style] .fin {
     width: 66px;
@@ -294,6 +301,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .fin,
+  .finder-cancel,
   .fbox,
   .finder-backdrop {
     transition: none;
