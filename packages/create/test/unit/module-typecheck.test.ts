@@ -83,7 +83,8 @@ beforeAll(() => {
       exitCode: run.exitCode,
     });
   }
-});
+  // Two whole type-checks: seconds on a CI runner.
+}, 120_000);
 
 it("a generated module type-checks with its own tsconfigs", () => {
   expect(outputs).toEqual([
