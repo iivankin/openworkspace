@@ -33,6 +33,31 @@ if ("serviceWorker" in navigator) {
   );
 }
 
+/*
+ * How much of the bottom the on-screen keyboard covers, as `--keyboard`:
+ * iOS lays fixed elements out as if it weren't there, so a field pinned to
+ * the bottom (the phone's search) lifts itself by it.
+ */
+const viewport = window.visualViewport;
+
+if (viewport) {
+  const followKeyboard = () => {
+    const covered = Math.max(
+      0,
+      window.innerHeight - viewport.height - viewport.offsetTop
+    );
+
+    document.documentElement.style.setProperty(
+      "--keyboard",
+      `${Math.round(covered)}px`
+    );
+  };
+
+  viewport.addEventListener("resize", followKeyboard);
+  viewport.addEventListener("scroll", followKeyboard);
+  followKeyboard();
+}
+
 const root = document.querySelector("#app");
 
 if (!root) throw new Error("index.html has no #app element to mount in");

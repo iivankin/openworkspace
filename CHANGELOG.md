@@ -5,6 +5,16 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Fixed
+
+- On a phone, search stays above the keyboard (an installed iOS app laid
+  it out behind it), and its close button is round again.
+- On a phone, New message sits above the search button, clear of the tab
+  bar on phones with a home indicator, and the mailboxes' unread badges
+  aren't cut off at the top.
+
 ## 0.10.0 — 2026-12-18
 
 ### Added

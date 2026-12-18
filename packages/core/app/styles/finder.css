@@ -191,6 +191,7 @@
   .finder-cancel {
     position: fixed;
     bottom: max(12px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
     z-index: 21;
     width: 66px;
     height: 66px;
@@ -213,6 +214,15 @@
     width: 22px;
     height: 22px;
   }
+  /* With the keyboard up, the field and its circle sit just above it. */
+  .finder-cancel,
+  .fin {
+    bottom: max(
+      12px,
+      env(safe-area-inset-bottom),
+      calc(var(--keyboard, 0px) + 8px)
+    );
+  }
   .finder-cancel {
     left: 12px;
   }
@@ -232,7 +242,7 @@
     min-height: 100%;
     border-radius: 0;
     box-shadow: none;
-    padding: 18px 10px 100px;
+    padding: 18px 10px calc(100px + var(--keyboard, 0px));
     display: flex;
     flex-direction: column;
   }
@@ -252,7 +262,6 @@
   .fin {
     position: fixed;
     right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
     z-index: 2;
     width: calc(100% - 24px - 76px);
     height: 66px;

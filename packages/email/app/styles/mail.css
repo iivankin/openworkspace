@@ -1052,11 +1052,12 @@
     background: var(--surface);
     padding: 10px 12px 6px;
   }
+  /* Room above the pills for their badges: the strip scrolls, so it clips. */
   .mx-faces {
     min-height: 0;
     gap: 6px;
-    padding: 2px;
-    margin: 0;
+    padding: 8px 8px 2px 2px;
+    margin: -6px 0 0;
   }
   .mx-face-link {
     width: auto;
@@ -1108,11 +1109,15 @@
     overflow: visible;
     padding: 0 4px 120px;
   }
+  /* Above the search circle, centred on it, clear of the tab bar. */
   .mx-fab {
     position: fixed;
-    right: 16px;
-    bottom: 96px;
-    padding: 15px;
+    right: 17px;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 66px + 14px);
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    justify-content: center;
     border-radius: 18px;
   }
   .mx-fab span {
