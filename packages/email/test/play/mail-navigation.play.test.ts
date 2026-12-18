@@ -18,6 +18,7 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import {
+  conversation as fakeConversation,
   FakeMail,
   hold,
   mailApi,
@@ -230,6 +231,44 @@ test("the Folders dialog is the URL's: Back closes it, a link opens it", () => {
 
       yield* goto(`/mail/${personal}?organize=folders`);
       yield* play.expect(inside(dialog, label("New folder name"))).toExist();
+    })
+  );
+});
+
+test("only a shared mailbox says who viewed a message", () => {
+  const { mail, api } = setup();
+
+  const viewedBy = [
+    { userId: sam.id, name: sam.name, readAt: "2026-12-01T10:00:00.000Z" },
+  ];
+
+  mail.conversations.push(
+    fakeConversation({
+      id: "conv_mine",
+      subject: "Read at home",
+      detail: { viewedBy },
+    }),
+    fakeConversation({
+      id: "conv_ours",
+      mailboxId: support,
+      subject: "Read at the desk",
+      detail: { viewedBy },
+    })
+  );
+
+  return playApp({ url: `/mail/${personal}/inbox/conv_mine`, api }, (play) =>
+    Effect.gen(function* () {
+      const reader = role("region", { name: "Conversation" });
+
+      yield* play
+        .expect(inside(reader, role("heading", { name: "Read at home" })))
+        .toExist();
+      yield* play.expect(text(`Viewed by ${sam.name}`)).toHaveCount(0);
+
+      yield* goto(`/mail/${support}/inbox/conv_ours`);
+      yield* play
+        .expect(inside(reader, text(`Viewed by ${sam.name}`)))
+        .toExist();
     })
   );
 });

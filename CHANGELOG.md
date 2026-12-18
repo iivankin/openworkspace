@@ -23,6 +23,8 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 - A section's styles no longer reach other screens: **People**' Invite
   person sits beside the heading again, and **Delete this team** has its
   gap.
+- A personal mailbox no longer says "Viewed by" under your own messages:
+  only a shared inbox shows who read them, as before 0.9.0.
 - In **Folders**, the move arrows sit at the end of every row.
 
 ## 0.9.0 — 2026-12-18

@@ -833,7 +833,7 @@ export function MessageView(
     readonly seen: boolean;
     /** Its details are shown under the header. */
     readonly detailsShown: boolean;
-    /** A shared mailbox reports who viewed its sent messages too. */
+    /** A shared mailbox says who viewed its messages, sent ones too. */
     readonly shared: boolean;
     readonly canSend: boolean;
     readonly canOrganize: boolean;
@@ -1233,7 +1233,9 @@ export function MessageView(
               )
           )
         ),
-    message.viewedBy.length > 0 &&
+    // Only a shared mailbox says who read a message: a personal one has one reader.
+    options.shared &&
+      message.viewedBy.length > 0 &&
       h.p
         .class("mx-viewed")
         .children(
