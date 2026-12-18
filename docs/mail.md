@@ -92,9 +92,10 @@ With the `classification` feature on ([Configuration](configuration.md#ai)),
 incoming mail is checked for spam and filed into the mailbox's custom folders.
 Mail the AI can't place stays in Inbox.
 
-Open **Folders & AI sorting**, next to the mailbox's folders (on phones, the
-gear at the end of the bottom bar), to create folders, write rules, and set how
-sure the AI must be.
+**Manage folders**, at the end of the mailbox's folders, creates and orders
+folders. Rules, AI sorting and blocked senders are in **Settings → Sorting
+rules**, **AI sorting** and **Blocked senders**; pick the mailbox at the top
+when you can open shared ones.
 
 - The AI files only mail that starts a conversation. Replies stay with their
   conversation.
@@ -109,7 +110,7 @@ sure the AI must be.
 
 ## Rules
 
-Rules are in the **Rules** tab of **Folders & AI sorting**. **Filter messages
+Rules are in **Settings → Sorting rules**. **Filter messages
 like this** in a message's menu starts a rule from that sender. Members can
 read a shared inbox's rules; only people who manage teams change them.
 
@@ -164,7 +165,6 @@ on from the installed app. Signing out, or revoking the device's session under
 | Page           | What it holds                                                                          |
 | -------------- | -------------------------------------------------------------------------------------- |
 | Profile        | Your photo (JPEG, PNG, WebP or GIF, up to 2 MB)                                        |
-| Appearance     | Light, dark, or your device's theme                                                    |
 | Notifications  | Push notifications on this device, and which mailboxes send them                       |
 | Sessions       | Where you're signed in. Revoking one signs it out and stops notifications.             |
 | MCP            | How to connect an AI agent ([MCP and JMAP](mcp-and-jmap.md))                           |

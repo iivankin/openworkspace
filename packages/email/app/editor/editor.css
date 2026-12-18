@@ -1,0 +1,243 @@
+/* The rich-text editor: surface, text, atoms, toolbar. Tokens from core's app.css. */
+.ow-rich-text {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.ow-editor-surface {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ow-rich-text.is-readonly .ow-editor-surface {
+  pointer-events: none;
+}
+
+.ow-editor {
+  min-height: 100%;
+  padding: 16px;
+  outline: none;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  white-space: break-spaces;
+  overflow-wrap: break-word;
+  caret-color: var(--accent, #355cd4);
+  color: var(--ink, #161c2b);
+}
+.ow-editor p {
+  margin: 0;
+}
+.ow-editor p + p {
+  margin-top: 0.75rem;
+}
+.ow-editor ul,
+.ow-editor ol {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+.ow-editor ul {
+  list-style: disc;
+}
+.ow-editor ol {
+  list-style: decimal;
+}
+.ow-editor ol[type="a"] {
+  list-style-type: lower-alpha;
+}
+.ow-editor ol[type="A"] {
+  list-style-type: upper-alpha;
+}
+.ow-editor ol[type="i"] {
+  list-style-type: lower-roman;
+}
+.ow-editor ol[type="I"] {
+  list-style-type: upper-roman;
+}
+.ow-editor li > p + p {
+  margin-top: 0.25rem;
+}
+.ow-editor blockquote {
+  margin: 0.75rem 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line, #e6e8ee);
+  color: #5b6478;
+}
+.ow-editor a {
+  color: var(--accent, #355cd4);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ow-editor table {
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+}
+.ow-editor td,
+.ow-editor th {
+  border: 1px solid var(--line, #e6e8ee);
+  padding: 4px 8px;
+  vertical-align: top;
+  min-width: 25px;
+}
+.ow-editor img.composer-inline-image {
+  max-width: 100%;
+  max-height: 18rem;
+  border-radius: 8px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.ow-editor .ow-editor-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.ow-editor [data-selected] {
+  outline: 2px solid color-mix(in srgb, var(--accent, #355cd4) 70%, transparent);
+  outline-offset: 1px;
+  border-radius: 8px;
+}
+.ow-editor .ow-editor-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e6e8ee);
+  border-radius: 8px;
+  background: var(--tint, #f4f6f9);
+  cursor: grab;
+  vertical-align: middle;
+  white-space: normal;
+}
+.ow-editor-card-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ow-editor-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow-editor-card-meta {
+  font-size: 10px;
+  color: #5b6478;
+}
+.ow-editor-card-remove {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px;
+  border-radius: 4px;
+}
+.ow-editor-card-remove:hover {
+  background: var(--hover, #eef0f4);
+}
+.ow-editor {
+  position: relative;
+}
+/* The placeholder floats with no height instead of being positioned: a
+   positioned box paints above the empty line, where its first letter covered
+   the caret, and a float paints below the line's content and takes no room.
+   Its text starts a little after the caret, or a 1px caret merges with an
+   upright first letter (the R of "Reply to…") and seems to be missing. */
+.ow-editor.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  padding-left: 3px;
+  pointer-events: none;
+  user-select: none;
+  color: #8a92a6;
+}
+
+.ow-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line, #e6e8ee);
+  flex-wrap: wrap;
+}
+.ow-tool {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.ow-tool:hover:not(:disabled) {
+  background: var(--hover, #eef0f4);
+}
+.ow-tool.is-pressed,
+.ow-tool[data-popup-open] {
+  background: var(--accent-soft, #e9eefc);
+  color: var(--accent, #355cd4);
+}
+.ow-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ow-tool .icon {
+  width: 16px;
+  height: 16px;
+}
+.ow-tool-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line, #e6e8ee);
+}
+.ow-link-popup,
+.ow-inserts-menu {
+  background: var(--surface, #fff);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 24px rgb(22 28 43 / 0.14),
+    0 0 0 1px rgb(22 28 43 / 0.06);
+  padding: 8px;
+}
+.ow-link-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 18rem;
+}
+.ow-link-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e6e8ee);
+  border-radius: 6px;
+  font: inherit;
+}
+.ow-inserts-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 14rem;
+}
+.ow-inserts-item {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+.ow-inserts-item:hover {
+  background: var(--hover, #eef0f4);
+}

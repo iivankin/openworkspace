@@ -11,12 +11,11 @@ import { CORE_PATHS, VERSION_HEADER } from "../shared/paths";
 import { coreQueueRoles } from "../shared/queues";
 import type { CoreQueueRole } from "../shared/queues";
 import { coreAccountApi, accountApi, resetAccountApi } from "./account-api";
+import { mountHttpApi } from "./api/mount";
 import { avatarRoutes } from "./auth/avatar";
 import { verifySameOrigin } from "./auth/middleware";
-import { mockAuthRoutes } from "./auth/mock";
 import { authRoutes } from "./auth/routes";
 import { runBackupTick } from "./backups/job";
-import { bootstrapRoutes } from "./bootstrap";
 import { configureWorkspace } from "./config";
 import { workspaceDomains } from "./config/domains";
 import type { WorkspaceConfigInput } from "./config/schema";
@@ -40,17 +39,10 @@ import { apiError } from "./lib/http";
 import { mcpRoutes, serveMcp } from "./mcp/routes";
 import { installModules, workspaceModules } from "./modules";
 import type { QueueConsumer, WorkspaceModule } from "./modules";
-import {
-  oidcConsentRoutes,
-  oidcLoginRoutes,
-  oidcLogoutRoutes,
-  oidcRoutes,
-  wellKnownRoutes,
-} from "./oidc/routes";
+import { oidcRoutes, wellKnownRoutes } from "./oidc/routes";
 import { cleanupExpiredOidcArtifacts } from "./oidc/service";
 import { consumeWebPush } from "./push/delivery";
-import { pushRoutes } from "./push/routes";
-import { samlLoginRoutes, samlRoutes } from "./saml/routes";
+import { samlRoutes } from "./saml/routes";
 import { consumeWebhooks } from "./webhooks/delivery";
 import { logoRoutes, webManifest } from "./workspace-branding";
 
@@ -124,6 +116,8 @@ export const coreApp = new Hono<AppEnv>()
       c.res.headers.set(VERSION_HEADER, version);
     }
   })
+  // Endpoints the Effect HttpApi serves (shared/api), ahead of the Hono routes.
+  .route("/", mountHttpApi(new Hono<AppEnv>()))
   .get("/api/health", (c) => c.json({ ok: true as const }))
   .get("/api/modules", (c) =>
     c.json({
@@ -131,18 +125,11 @@ export const coreApp = new Hono<AppEnv>()
       modules: workspaceModules().map((module) => module.name),
     })
   )
-  .route("/api/bootstrap", bootstrapRoutes)
   .route("/api/deploy", deployRoutes)
   .route("/api/workspace-logo", logoRoutes)
   .route("/api/avatars", avatarRoutes)
-  .route("/api/push", pushRoutes)
   .get(CORE_PATHS.webManifest, webManifest)
   .route("/api/auth", authRoutes)
-  .route("/api/auth/mock", mockAuthRoutes)
-  .route("/api/oidc/consent", oidcConsentRoutes)
-  .route("/api/oidc/login", oidcLoginRoutes)
-  .route("/api/oidc/logout", oidcLogoutRoutes)
-  .route("/api/saml/login", samlLoginRoutes)
   .route("/api", coreAccountApi)
   .route(CORE_PATHS.mcp, mcpRoutes)
   .all(`${CORE_PATHS.mcp}/`, serveMcp)
@@ -206,6 +193,13 @@ export function createWorkspace(options: WorkspaceOptions) {
   app.route("/", coreApp);
 
   for (const module of modules) {
+    if (module.httpApi) {
+      app.route(
+        "/",
+        mountHttpApi(new Hono<AppEnv>(), { mounted: module.httpApi })
+      );
+    }
+
     if (module.accountApi) app.route("/api", module.accountApi);
 
     if (module.routes) app.route("/", module.routes);

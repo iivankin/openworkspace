@@ -114,10 +114,6 @@ const featureSchema = z.discriminatedUnion("enabled", [
     .strict(),
 ]);
 
-export const aiProviderTypes = providerSchema.options.map(
-  (option) => option.shape.type.value
-);
-
 export type AiProvider = z.infer<typeof providerSchema>;
 
 /** A feature's name, as a module declares it (`WorkspaceModuleInfra.aiFeatures`), e.g. "translation". */

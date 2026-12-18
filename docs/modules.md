@@ -1,6 +1,6 @@
 # Modules
 
-A module adds an app to the workspace: its own tables, API routes, MCP tools,
+A module adds an app to the workspace: its own tables, JSON API, MCP tools,
 permissions and OAuth scopes, webhook events, and screens. Mail
 ([`@open-workspace/email`](../packages/email/README.md)) is a module.
 
@@ -31,8 +31,8 @@ In your deployment project, run:
 bunx @open-workspace/create module time-off
 ```
 
-This writes `modules/time-off/` with a table, an API route with read and write
-scopes, an MCP tool, a webhook event, and an app at `/time-off`. It adds the
+This writes `modules/time-off/` with a table, an HttpApi group with read and
+write scopes, an MCP tool, a webhook event, and an app at `/time-off`. It adds the
 dependencies and a `db:generate:time-off` script to `package.json`, and lists
 `TimeOff()` in `alchemy.run.ts` (or prints the lines to add).
 
@@ -49,14 +49,17 @@ from Notes when you need them.
 
 A module has three parts:
 
-| Part    | Type                   | Runs           | What it declares                                                                                       |
-| ------- | ---------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
-| Alchemy | `WorkspaceModuleInfra` | On deploy      | The module's `name`, its entry files and migrations, and the Cloudflare resources it binds             |
-| Server  | `WorkspaceModule`      | In the Worker  | Routes, permissions, OAuth scopes, MCP tools, webhook events, and event, queue, mail and cron handlers |
-| Client  | `ClientModule`         | In the browser | The app in the switcher, its screens, and Settings and Administration sections                         |
+| Part    | Type                   | Runs           | What it declares                                                                                            |
+| ------- | ---------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Alchemy | `WorkspaceModuleInfra` | On deploy      | The module's `name`, its entry files and migrations, and the Cloudflare resources it binds                  |
+| Server  | `WorkspaceModule`      | In the Worker  | Its HttpApi, permissions, OAuth scopes, MCP tools, webhook events, and event, queue, mail and cron handlers |
+| Client  | `ClientModule`         | In the browser | The app in the rail, its screens, Home panels, and Settings and Administration sections                     |
 
-Code the parts share (ids, scopes, permissions, webhook events) goes in the
-module's `shared/` folder and imports only `@open-workspace/core/shared`.
+Code the parts share goes in the module's `shared/` folder: ids, scopes,
+permissions and webhook events (`shared/module.ts`), and the API definition
+(`shared/api.ts`), which the Worker implements and the browser derives its
+client from. It imports only `@open-workspace/core/shared`,
+`@open-workspace/core/shared/api` and `effect`.
 
 ```ts
 // modules/notes/alchemy.ts
@@ -65,7 +68,7 @@ export function Notes() {
     name: NOTES_MODULE, // "notes", never changed
     server: { entry: join(import.meta.dirname, "index.ts") },
     migrations: join(import.meta.dirname, "migrations"),
-    client: { entry: join(import.meta.dirname, "src", "client.tsx") },
+    client: { entry: join(import.meta.dirname, "app", "client.ts") },
   } satisfies WorkspaceModuleInfra;
 }
 ```
@@ -75,7 +78,7 @@ export function Notes() {
 export function notes() {
   return {
     name: NOTES_MODULE,
-    accountApi: notesAccountApi,
+    httpApi: notesHttpApi,
     permissions: notesPermissions,
     oauthScopes: notesOauthScopes,
     webhookEvents: notesWebhookEvents,
@@ -85,18 +88,15 @@ export function notes() {
 ```
 
 ```ts
-// modules/notes/src/client.tsx
+// modules/notes/app/client.ts
+const NotesPage = Component.lazy("NotesPage", () =>
+  import("./notes-page.ts").then((m) => m.NotesPage)
+);
+
 const notes: ClientModule = {
   name: NOTES_MODULE,
-  app: { label: "Notes", Icon: NotebookPen, path: NOTES_PATH },
-  routes: [
-    {
-      path: NOTES_PATH,
-      Component: lazy(() =>
-        import("./notes-page").then((m) => ({ default: m.NotesPage }))
-      ),
-    },
-  ],
+  app: { label: "Notes", icon: NotebookPen, path: NOTES_PATH },
+  routes: [{ prefix: NOTES_PATH, view: notesScreen }],
   webhookEvents: notesWebhookEvents,
 };
 export default notes;
@@ -135,31 +135,33 @@ Import core and mail only through these entry points. Anything else can change
 in any release. The doc comments in each entry file are the reference.
 
 From 1.0, semver covers these entry points, except `/dev`, the `/testing`
-entries and the UI components (in `/ui`, and `theme.css`): those can change in
-any release.
+entries and the view blocks in `/ui`: those can change in any release.
 
-| Entry                                                                        | Where it runs | What's in it                                                                                                                             |
-| ---------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@open-workspace/core/alchemy`](../packages/core/alchemy/index.ts)          | Deploy        | `OpenWorkspace`, `providers`, `WorkspaceModuleInfra`, `OidcClient`, `SamlApp`, `Team`, `Webhook`, and their types                        |
-| [`@open-workspace/core/module`](../packages/core/worker/module-api.ts)       | Worker        | `WorkspaceModule`, auth and permission middleware, the database, MCP, webhook and push helpers, AI helpers                               |
-| [`@open-workspace/core/schema`](../packages/core/worker/db/module-schema.ts) | Worker, tools | Core's tables a module may use (`users`, `teams`, `teamMembers`, `teamMembership`), for its schema and queries; loads in drizzle-kit too |
-| [`@open-workspace/core/shared`](../packages/core/shared/index.ts)            | Both          | Permission and webhook event types, email address helpers, `invariant`, `required`                                                       |
-| [`@open-workspace/core/ui`](../packages/core/src/ui.ts)                      | Browser       | `ClientModule`, UI components, admin panel layout, `AppSwitcher`, `useAuth`, the API client                                              |
-| [`@open-workspace/core/dev`](../packages/core/dev/stack.ts)                  | Local         | `devWorkspaceStack`, `demoSeed`                                                                                                          |
-| [`@open-workspace/core/testing`](../packages/core/testing/index.ts)          | `bun test`    | `testWorkspaceStack`, `deployTestStack`, `useFreshWorkspace`, MCP token helpers                                                          |
-| [`@open-workspace/core/testing/worker`](../packages/core/testing/worker.ts)  | Test Worker   | `testWorker` and test hooks                                                                                                              |
-| [`@open-workspace/core/testing/e2e`](../packages/core/testing/e2e.ts)        | Playwright    | `e2eConfig`, `deployE2eStack`, `shareToApp`                                                                                              |
-| [`@open-workspace/email`](../packages/email/index.ts)                        | Worker        | Mail's Worker part, which `Email()` adds to the Worker                                                                                   |
-| [`@open-workspace/email/alchemy`](../packages/email/alchemy/index.ts)        | Deploy        | `Email`, mail's part of `alchemy.run.ts` (see [Configuration](configuration.md))                                                         |
-| [`@open-workspace/email/module`](../packages/email/worker/module-api.ts)     | Worker        | Mail for other modules: `sendMail`, `mailEventData`, `readReceivedMessage` (see [Sending mail](#sending-mail))                           |
-| [`@open-workspace/email/client`](../packages/email/src/extensions.ts)        | Browser       | Types of mail's slots (see [Mail's slots](#mails-slots))                                                                                 |
+| Entry                                                                        | Where it runs | What's in it                                                                                                                                                                        |
+| ---------------------------------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@open-workspace/core/alchemy`](../packages/core/alchemy/index.ts)          | Deploy        | `OpenWorkspace`, `providers`, `WorkspaceModuleInfra`, `OidcClient`, `SamlApp`, `Team`, `Webhook`, and their types                                                                   |
+| [`@open-workspace/core/module`](../packages/core/worker/module-api.ts)       | Worker        | `WorkspaceModule`, `MountedApi` and the HttpApi helpers (`WorkerRequest`, `run`, `fail`), permissions, the database, MCP, webhook, push and AI helpers                              |
+| [`@open-workspace/core/schema`](../packages/core/worker/db/module-schema.ts) | Worker, tools | Core's tables a module may use (`users`, `teams`, `teamMembers`, `teamMembership`), for its schema and queries; loads in drizzle-kit too                                            |
+| [`@open-workspace/core/shared`](../packages/core/shared/index.ts)            | Both          | Permission and webhook event types, email address helpers, `invariant`, `required`                                                                                                  |
+| [`@open-workspace/core/shared/api`](../packages/core/shared/api/index.ts)    | Both          | Core's HttpApi, `ApiFailure`, the `Authenticated` middleware, `CurrentUser`, `OAuthScope`                                                                                           |
+| [`@open-workspace/core/ui`](../packages/core/app/ui.ts)                      | Browser       | `ClientModule` and its types, view blocks (`PageHeader`, `EmptyState`, `LoadingRows`, …), `ConfirmDialog`, `TextField`, `SelectField`, `DateTimeField`, `Icon`, `takeSharedContent` |
+| [`@open-workspace/core/dev`](../packages/core/dev/stack.ts)                  | Local         | `devWorkspaceStack`, `demoSeed`                                                                                                                                                     |
+| [`@open-workspace/core/testing`](../packages/core/testing/index.ts)          | `bun test`    | `testWorkspaceStack`, `deployTestStack`, `useFreshWorkspace`, MCP token helpers                                                                                                     |
+| [`@open-workspace/core/testing/worker`](../packages/core/testing/worker.ts)  | Test Worker   | `testWorker` and test hooks                                                                                                                                                         |
+| [`@open-workspace/core/testing/e2e`](../packages/core/testing/e2e.ts)        | Playwright    | `e2eConfig`, `deployE2eStack`, `shareToApp`                                                                                                                                         |
+| [`@open-workspace/email`](../packages/email/index.ts)                        | Worker        | Mail's Worker part, which `Email()` adds to the Worker                                                                                                                              |
+| [`@open-workspace/email/alchemy`](../packages/email/alchemy/index.ts)        | Deploy        | `Email`, mail's part of `alchemy.run.ts` (see [Configuration](configuration.md))                                                                                                    |
+| [`@open-workspace/email/module`](../packages/email/worker/module-api.ts)     | Worker        | Mail for other modules: `sendMail`, `mailEventData`, `readReceivedMessage` (see [Sending mail](#sending-mail))                                                                      |
+| [`@open-workspace/email/client`](../packages/email/app/extensions.ts)        | Browser       | Types of mail's slots (see [Mail's slots](#mails-slots))                                                                                                                            |
+| [`@open-workspace/email/shared/api`](../packages/email/shared/api/index.ts)  | Both          | Mail's HttpApi, for a module that reads mail from the browser                                                                                                                       |
 
 ## Tables and migrations
 
 Your tables live in the workspace's D1 database, next to core's. They can
 reference core's tables, such as `users.id`, imported from
 `@open-workspace/core/schema`. Declare them with Drizzle, generate migrations
-with `drizzle-kit generate`, and query with `createDb(c.env.DB)`.
+with `drizzle-kit generate`, and query with `createDb(c.env.DB)` (`c` is the
+request, `yield* WorkerRequest` in a handler).
 
 Each module's migrations run after core's and are tracked separately, so they
 never conflict with others.
@@ -170,27 +172,93 @@ never conflict with others.
   migration again.
 - Never edit, rename or delete a deployed migration. Add new ones.
 
-## Routes, scopes and permissions
+## API, scopes and permissions
 
-`accountApi` is a Hono app mounted under `/api`. Put `requireAuth` in front,
-and give each route the OAuth scope a token needs with `oauthScope(...)`. A
-route without a scope refuses tokens. Browser sessions don't use scopes.
+A module's JSON API is an Effect `HttpApi`, defined once in `shared/api.ts`.
+Its groups use the `Authenticated` middleware, which accepts a browser
+session or an app's OAuth token and provides `CurrentUser`. Each endpoint
+names the scope a token needs with `OAuthScope`; an endpoint without one
+refuses tokens. Browser sessions don't use scopes.
 
 ```ts
-const ownNotes = new Hono<AppEnv>()
-  .use("*", requireAuth)
-  .get("/", oauthScope(NOTES_READ_SCOPE), async (c) => { … })
-  .post("/", oauthScope(NOTES_WRITE_SCOPE), zValidator("json", noteInputSchema), async (c) => { … });
+// modules/notes/shared/api.ts
+export class NotesGroup extends HttpApiGroup.make("notes")
+  .add(
+    HttpApiEndpoint.get("list", "/api/notes", {
+      success: Schema.Struct({
+        ok: Schema.Literal(true),
+        order: NoteOrder,
+        notes: Schema.Array(Note),
+      }),
+      error: ApiFailure,
+    }).annotate(OAuthScope, { allOf: [NOTES_READ_SCOPE] }),
+    HttpApiEndpoint.post("create", "/api/notes", {
+      payload: NoteInput,
+      success: Schema.Struct({ ok: Schema.Literal(true), note: Note }).pipe(
+        HttpApiSchema.status(201)
+      ),
+      error: ApiFailure,
+    }).annotate(OAuthScope, { allOf: [NOTES_WRITE_SCOPE] })
+  )
+  .middleware(Authenticated) {}
+
+export class NotesApi extends HttpApi.make("notes").add(NotesGroup) {}
 ```
+
+Answers keep the workspace's wire format: `{ ok: true, … }` on success, and
+`{ ok: false, error: { code, message } }` (`ApiFailure`) on failure, with the
+status that follows from the code.
+
+The handlers are thin. `WorkerRequest` is the request (the Hono context the
+Worker's functions take), `run` calls an async function and turns a throw
+into `INTERNAL_ERROR`, and `fail(code, message)` answers with an error:
+
+```ts
+// modules/notes/worker/api.ts
+.handle("delete", ({ params }) =>
+  Effect.gen(function* () {
+    const c = yield* WorkerRequest;
+    const { user } = yield* CurrentUser;
+    const deleted = yield* run(() =>
+      createDb(c.env.DB)
+        .delete(notes)
+        .where(and(eq(notes.id, params.id), eq(notes.authorUserId, user.id)))
+        .returning({ id: notes.id })
+    );
+    if (!deleted.length) return yield* fail("NOT_FOUND", "Note not found");
+    return { ok: true as const };
+  })
+)
+```
+
+`httpApi` on `WorkspaceModule` takes the API and the Layer of its handlers:
+
+```ts
+export const notesHttpApi: MountedApi = {
+  api: NotesApi as never,
+  handlers: Layer.mergeAll(
+    NotesHandlers,
+    NotesAdminHandlers,
+    NoteAuthorsHandlers
+  ),
+};
+```
+
+- Core serves each endpoint at its path, ahead of its own routes, and to MCP
+  tools in-process.
+- A payload that doesn't decode is answered with HttpApi's bare 400. Notes
+  adds a middleware (`ReadableNotesInput`) that answers it as before: 400
+  `BAD_REQUEST` with a sentence such as "Title is required".
+- Uploads, downloads, WebSockets and protocols stay on Hono (`routes`).
 
 | Field             | What it is                                                                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `oauthScopes`     | `{ group, title, scopes: [{ id, label, byDefault? }], aliases? }`. Ids are `area.name`, lowercase letters and underscores. Mark the everyday ones `byDefault`. `aliases` gives other names apps may ask by, such as a standard scope, each for some of the module's own scopes. |
-| `permissions`     | What an administrator can grant a member: `{ id, label, description, scope }`. Guard their routes with `requirePermission(id)`, under `/api/admin/<section>`.                                                                                                                   |
+| `permissions`     | What an administrator can grant a member: `{ id, label, description, scope }`. Put their endpoints under `/api/admin/<section>` and check `can(c, id)` in the handler.                                                                                                          |
 | `teamPermissions` | `{ id, label, description }`: what a team's members may do with what the team holds, set per member in the team editor (mail's `send_mail`). A new member gets all of them. On a team for everyone, members hold them all (`teamMembership.permissions` is null).               |
-| `mcpTools`        | A loader for the MCP tools. Register each through `tool(scope)`, and implement it by calling your own routes through `api`, so a token only sees what its scopes allow.                                                                                                         |
+| `mcpTools`        | A loader for the MCP tools. Register each through `tool(scope)`, and implement it by calling your own API through `api` (`api.json("/notes")`), so a token only sees what its scopes allow.                                                                                     |
 | `webhookEvents`   | `{ [event]: { label, description } }`. Declare them once in `shared/` and set them on both the server and client parts. Send them with `queueWebhookEvent`.                                                                                                                     |
-| `routes`          | Routes outside `/api`, mounted at the Worker root. List their prefixes in `WorkspaceModuleInfra.routes` too.                                                                                                                                                                    |
+| `routes`          | Hono routes outside `/api`, mounted at the Worker root. List their prefixes in `WorkspaceModuleInfra.routes` too.                                                                                                                                                               |
 
 Permission, team permission and scope ids are unique across the workspace.
 
@@ -502,39 +570,210 @@ goes in core's part of the snapshot instead, through `backup.workspace`:
 
 ## Screens
 
-The client entry exports a `ClientModule`. Load every screen with `lazy()`.
+The client entry default-exports a `ClientModule`. Screens are Effect UI
+components (`effect/ui`, `effect/ui/html`, `effect/ui/kit`); there is no
+React. Load each with `Component.lazy`, so it is its own chunk.
 
-- Build screens from `@open-workspace/core/ui`. Start a full-page app's header
-  like the others: the workspace logo, `<AppSwitcher current={MODULE} />`, and
-  the account menu.
-- Use the theme's color tokens (`bg-surface`, `text-muted-foreground`, …) so
-  light and dark mode both work.
-- Keep the screens in the client entry's folder. Tailwind scans only
-  that one.
-- In `package.json`, list React, React Router, TanStack Query and sonner at
-  core's versions, if the module imports them.
-- `background` is a component mounted while someone is signed in, e.g. for a
+A screen is a view function: it gets `h` and a `ScreenContext` (`path`,
+`search`, `dialog`, `user`, `workspaceName`, `logoUrl`, the module's
+`seed`), and renders the module's component:
+
+```ts
+const notesScreen = <M>(h: Html.H<M>, context: ScreenContext) =>
+  NotesPage(h, {
+    key: "notes",
+    props: { shared: context.path === `${NOTES_PATH}/shared` },
+    fallback: lazyFallback(h),
+  });
+```
+
+`lazyFallback(h, rows?)` from `@open-workspace/core/ui` shows loading rows
+while the chunk loads, and if it didn't load (a deploy replaced the chunks
+this tab was built with, or the connection dropped) a banner with Reload.
+
+What a screen shows belongs in its URL, so Back undoes it and a link
+opens it: a filter or a tab in the module's query keys
+(`ClientModule.search`), and a dialog that edits something in `dialog`,
+the page's `?dialog=`. Open and close one with `StepDialog.make({ dialog })`
+(`null` closes it) from `@open-workspace/core/ui`, which makes each a step
+Back undoes; name yours apart when a page has several (`signature:<id>`).
+Confirmations and secrets shown once stay in the component's Model.
+
+- A component's Model holds UI state only: drafts, menus, a `submitting`
+  flag. Server data comes from queries, and what the screen shows from
+  the URL.
+- Derive queries and Commands from the shared API with `UiHttpApi`, over a
+  client service the component provides itself (`Component.provide`). The
+  host provides the `HttpClient`, the toasts (`ToastProvider`) and the
+  Router.
+
+```ts
+// modules/notes/app/api.ts
+export class NotesClient extends Context.Service<
+  NotesClient,
+  HttpApiClient.ForApi<typeof NotesApi>
+>()("notes/NotesClient") {
+  static readonly layer = Layer.effect(
+    NotesClient,
+    HttpApiClient.make(NotesApi)
+  );
+}
+
+export class GetNotes extends UiHttpApi.QueryService<GetNotes>()(
+  "notes/GetNotes",
+  {
+    api: NotesApi,
+    client: NotesClient,
+    group: "notes",
+    endpoint: "list",
+    staleTime: "30 seconds",
+    tags: [NotesTag],
+  }
+) {}
+
+export class CreateNote extends UiHttpApi.CommandService<CreateNote>()(
+  "notes/CreateNote",
+  {
+    api: NotesApi,
+    client: NotesClient,
+    group: "notes",
+    endpoint: "create",
+    invalidates: () => [NotesTag],
+  }
+) {}
+```
+
+- Messages are past-tense facts (`SubmittedNoteForm`,
+  `SucceededCreateNote`), Commands are named for what they do
+  (`CreateNote`). Map a Command's result to messages where you issue it:
+
+```ts
+SubmittedNoteForm: ($) =>
+  $.evolve({ submitting: true }).run(
+    CreateNote.make({ payload: { title, body } }).pipe(
+      Command.match({
+        onSuccess: () => NotesPageMessage.SucceededCreateNote(),
+        onFailure: (error) => NotesPageMessage.FailedCreateNote({ message: failureMessage(error) }),
+      })
+    )
+  ),
+```
+
+- A toast is a message to the host's provider:
+  `$.send(ToastProvider, { _tag: "RequestedAdd", toast: { id, title, type: "success" } })`.
+- Kit components are controlled: the Model or a query holds their value,
+  and every event they emit is handled.
+- The app draws the rail and the page around a screen. Use the blocks from
+  `@open-workspace/core/ui` and core's CSS classes and tokens (`page`,
+  `group`, `row`, `btn`, `--ink-2`, …). A module's own stylesheet is imported
+  from its client entry (`import "./notes.css"`).
+- Navigating from a Command uses the Router's Commands
+  (`Router.replace(NotesRoute, …)`, with `Router.Replace.layer` provided)
+  over the module's own `Route.union`.
+- `home` replaces core's Home (the first module with one wins), and
+  `homePanels` add panels under the account card on core's Home. Core's
+  Home is shown only with three widgets or more (every module's panels,
+  and "Your apps" when the person has any; the account card doesn't count); with fewer,
+  "/" opens the first module's `app.path` and the rail has no Home.
+- `finderSources` add a scope to the finder, the app's one search (the
+  rail's Search, `/`, a phone's search circle). A source's `search(text,
+  { user, path, search })` is an Effect over the app's `HttpClient` that
+  returns rows (`title`, `detail`, `href`, an `icon` or `avatar`); `path`
+  and `search` say where the app is, so it can search the open place. Each
+  row is a link. `showAll(text, context)` is an optional first row that
+  opens every match on the module's own screen: mail's "Show all mail
+  results" opens the open folder's list with `?q=`, so Enter in the Mail
+  scope gets there.
+
+```ts
+// A files module with its own search endpoint.
+finderSources: [
+  {
+    id: "files.files",
+    label: "Files",
+    scope: "files",
+    search: (text) =>
+      Effect.gen(function* () {
+        const client = yield* HttpApiClient.make(FilesApi);
+        const { files } = yield* client.files.search({ query: { q: text } });
+
+        return files.map((file) => ({
+          id: file.id,
+          title: file.name,
+          detail: file.folder,
+          href: `/files/${file.id}`,
+          icon: FileText,
+        }));
+      }),
+  },
+],
+```
+
+- `background` is a view mounted while someone is signed in, e.g. for a
   realtime connection.
+- `providers` and `layers` hold app-wide state the module's screens share.
+  The app hosts them once on its root (`Component.provide`), so they outlive
+  any screen. A provider is a headless component with `shares`
+  (`Component.define`); components read it with `reads` and send to it with
+  `$.send`, as they do with the toasts. Declare each one in
+  `HostedProviders`, so screens that read it type-check. Its Commands'
+  Layers go in `layers`, which also holds stateful services built once: a
+  component that provides the same Layer value gets that instance.
+
+```ts
+// Mail's outbox finishes a draft's save after its composer closed.
+const mail: ClientModule = {
+  // ...
+  providers: [MailOutbox],
+  layers: [mailOutboxLayer, MailVersions.layer],
+};
+
+declare module "@open-workspace/core/ui" {
+  interface HostedProviders {
+    MailOutbox: typeof MailOutbox;
+  }
+}
+```
+
 - To save a request when the app opens, `bootstrap.load` on `WorkspaceModule`
-  returns what the first screen needs, and `seed` on `ClientModule` puts it in
-  the query cache.
+  returns what the first screen needs; the screen gets it as `seed`.
+
+## Settings and Administration
+
+`settings` adds sections under **Settings**, at `/settings/<id>`. `admin`
+adds sections under **Administration**, at `/admin/<id>`, shown only to
+members with its `permission`. Each section's `view` gets the screen context
+and `id` (an item in the section, from `/admin/<id>/<item>`).
+
+```ts
+admin: [
+  {
+    id: "notes",
+    label: "Notes",
+    title: "Notes",
+    icon: ScrollText,
+    permission: MANAGE_NOTES,
+    view: (h) => NotesAdmin(h, { key: "notes-admin", fallback: lazyFallback(h) }),
+  },
+],
+```
 
 ## People, teams and notifications
 
 These `ClientModule` fields put a module's parts in core's screens:
 
-| Field           | What it adds                                                                                                    |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `person`        | Panels below a person's card under **Administration → People**: `{ id, Component }`, which gets `{ user }`.     |
-| `team`          | Panels below a saved team's card under **Administration → Teams**: `{ id, Component }`, which gets `{ team }`.  |
-| `notifications` | Blocks on **Settings → Notifications**, below this device's switch, e.g. mail's choice of mailboxes.            |
-| `personErasure` | A sentence on what the module's `personErased` deletes, e.g. "Their notes are deleted.", for **Delete person**. |
+| Field           | What it adds                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `person`        | Panels on a person's page under **Administration → People**: `{ id, view }`; the view gets `personId`.  |
+| `team`          | Panels on a saved team's page under **Administration → Teams**: `{ id, view }`; the view gets `teamId`. |
+| `notifications` | Blocks on **Settings → Notifications**, below this device's switch, e.g. mail's choice of mailboxes.    |
+| `personErasure` | A sentence on what `personErased` deletes, e.g. "Their notes are deleted.", for **Delete person**.      |
 
-A `person` or `team` panel draws itself (`adminPanelClass`, `AdminPanelHeader`,
-`AdminPanelBody` from `@open-workspace/core/ui`) and saves with its own
-buttons. Guard its routes with `requirePermission("manage_people")` or
-`requirePermission("manage_teams")`. A route about a person also takes
-`guardUserTarget("<param>")`, so only administrators act on an administrator.
+A `person` or `team` panel draws itself (Notes uses core's `card3` card) and
+saves with its own buttons. Its endpoints check `can(c, "manage_people")` or
+`can(c, "manage_teams")`, and an endpoint about a person checks
+`userTargetRefusal(c, db, [userId])`, so only administrators act on an
+administrator.
 
 ## Share targets
 
@@ -547,22 +786,25 @@ shareTargets: [
   {
     id: "notes.save",
     label: "Save as note",
-    Icon: NotebookPen,
+    icon: NotebookPen,
     accepts: { text: true, files: ["text/*"] },
-    open: async (shared, { navigate }) => {
-      await addNote(shared.title ?? "Shared", shared.text ?? "");
-      navigate("/notes");
-    },
+    href: () => "/notes/shared",
   },
 ],
 ```
 
-- `shared` has `title`, `text`, `url` (each may be missing) and `files`.
+- The app goes to `href`, and keeps what was shared for that screen. The
+  screen reads it once with `takeSharedContent()` (in a Command): `title`,
+  `text`, `url` (each may be null) and `files`, or null when there is none.
+  Notes saves it as a note, then replaces the URL with `/notes`. Put what
+  the screen needs to know in the path: the app keeps only the path of a
+  module's URL when it hands over.
+- `href(shared, { id })` gets a fresh `id` for each share, for what the
+  screen makes of it (a draft's id), so `href` itself
+  stays pure.
 - With files shared, a target is offered if each file matches one of its
   `files` patterns (`"image/*"`, `"application/pdf"`, `"*/*"`). Otherwise
   it is offered if it accepts `text`.
-- If `open` doesn't navigate, the app opens home. If it rejects, the error
-  shows and the person can pick again.
 - In Playwright, `shareToApp(page, shared)` from
   `@open-workspace/core/testing/e2e` shares the way the share sheet does.
 
@@ -588,40 +830,55 @@ installed.
 
 ### Mail's slots
 
-Import their types from `@open-workspace/email/client`:
+Mail declares its slots in `@open-workspace/email/client`
+([`extensions.ts`](../packages/email/app/extensions.ts)). Import it for its
+types only; it adds no code to the app:
 
 ```ts
-import type { MessageAction } from "@open-workspace/email/client";
+// modules/notes/app/client.ts
+import type {} from "@open-workspace/email/client";
 
-const createNote: MessageAction = {
-  id: "notes.create",
-  label: "Create note",
-  Icon: NotebookPen,
-  run: (message) => addNote(message.subject),
+// tryPromise, not promise: a chunk that fails to load is an error mail shows.
+const mailParts = Effect.tryPromise({
+  try: () => import("./mail-parts.ts"),
+  catch: () => "Notes couldn't load. Reload the page and try again.",
+});
+
+const notes: ClientModule = {
+  // …
+  extensions: {
+    "email.messageActions": [
+      {
+        id: "notes.create",
+        label: "Create note",
+        icon: NotebookPen,
+        run: (context) =>
+          Effect.flatMap(mailParts, (m) => m.noteFromMessage(context)),
+      },
+    ],
+  },
 };
-
-// ClientModule
-extensions: { "email.messageActions": [createNote] },
 ```
 
-| Slot                      | Entry                               | Shown                                                                                                                                                                                                |
-| ------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `email.messageActions`    | `{ id, label, Icon, run(message) }` | In a message's **More actions**. `run` gets `mailboxId`, `messageId`, `conversationId`, `subject`, `from` and `date`.                                                                                |
-| `email.attachmentActions` | `{ id, label, Icon, run(file) }`    | In an attachment's menu. `run` gets `mailboxId`, `messageId`, the `attachment` (`id`, `filename`, `contentType`, `size`) and `content()`.                                                            |
-| `email.messageCards`      | `{ id, contentTypes, Component }`   | Above a message's text when it has a part of one of `contentTypes`, e.g. `text/calendar`. Gets `mailboxId`, `messageId` and the `part`.                                                              |
-| `email.composerSources`   | `{ id, label, Icon, Component }`    | In the composer's attach menu, opened in a dialog. Gets `onPick(files)`, which attaches the files like ones from the device, and `onClose()`.                                                        |
-| `email.composerInserts`   | `{ id, label, Icon, Component }`    | In the composer's toolbar (a menu when there are several), opened in a dialog. Gets `insert({ text })` or `insert({ link: { url, text } })`, which puts it at the cursor, and `onClose()`.           |
-| `email.recipientSources`  | `{ id, search(query, { signal }) }` | In the recipient fields' suggestions, after mail's own, each address once. `search` resolves to `{ name?, address }[]`.                                                                              |
-| `email.messagePanels`     | `{ id, label, Icon, Component }`    | A toggle in the conversation's toolbar opens it beside the conversation, or in a sheet on narrow screens. Gets `mailboxId`, `messageId`, `conversationId` and `from` of the latest incoming message. |
+An action's `run` is an Effect over the app's `HttpClient`. Its success can
+name what happened ("Note created"), which mail shows; a failure's message is
+shown as the error. Views are Effect UI view functions that mail draws in its
+own dialogs, cards and panels.
 
+| Slot                      | Shown                                                                     |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `email.messageActions`    | In a message's **More actions**.                                          |
+| `email.attachmentActions` | In an attachment's menu.                                                  |
+| `email.messageCards`      | Above a message's text when it has a part of a given content type.        |
+| `email.composerSources`   | In the composer's attach menu, opened in a dialog; picks files to attach. |
+| `email.composerInserts`   | In the composer's toolbar; inserts text or a link at the cursor.          |
+| `email.recipientSources`  | In the recipient fields' suggestions, after mail's own.                   |
+| `email.messagePanels`     | Beside the conversation, or in a sheet on narrow screens.                 |
+
+- A recipient source's `search(query)` is an Effect over the app's
+  `HttpClient` too. Mail interrupts it when the text changes, and one that
+  fails or takes over 2 seconds adds nothing.
 - Prefix an entry's `id` with the module's name, so it is unique in its slot.
-- Content types are compared without parameters. A card shows once, for the
-  message's first matching part. A received invitation's `text/calendar` part
-  is one of the message's attachments.
-- `content()` downloads the attachment or part as a `Blob`.
-- A `run` that rejects shows its error to the person. A recipient source that
-  rejects or is slow adds nothing, and never holds up mail's suggestions.
-- A link is inserted only for `http:`, `https:` and `mailto:` addresses.
 
 ## Test locally
 
@@ -641,7 +898,7 @@ export default stack;
 ```
 
 Run `ALLOW_MOCK_AUTH=true alchemy dev dev.run.ts`, open the app, and choose
-**Open seeded local demo**.
+**Open the demo as an administrator**.
 
 For automated tests, see how the Notes example uses
 `@open-workspace/core/testing` and `/testing/e2e`. Projects that use them need

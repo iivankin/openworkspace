@@ -20,6 +20,8 @@ import type {
   PermissionDefinition,
   TeamPermissionDefinition,
 } from "../shared/workspace";
+import { endpointsOf } from "./api/endpoints";
+import type { MountedApi } from "./api/endpoints";
 import type { SessionCompanion } from "./auth/session";
 import type { Database } from "./db/client";
 import type { ModuleWebhookSource } from "./db/json";
@@ -44,6 +46,12 @@ export type WorkspaceModule = {
    * reaches them in-process, so they are also its tools' backend.
    */
   accountApi?: Hono<AppEnv>;
+  /**
+   * The module's JSON API as an Effect HttpApi and its handlers, served
+   * under /api ahead of `accountApi` and reachable by the MCP server the
+   * same way. The browser app derives its queries from the same `api`.
+   */
+  httpApi?: MountedApi;
   /**
    * Parts of the workspace this module lets an administrator hand to a
    * member, listed with core's in the people editor. Ids are unique across
@@ -703,8 +711,15 @@ export function installModules(modules: readonly WorkspaceModule[]) {
   installedResources = resourceKinds;
   adminSections = new Set(
     modules.flatMap((module) =>
-      (module.accountApi?.routes ?? []).flatMap((route) => {
-        const [, prefix, section] = route.path.split("/");
+      [
+        ...(module.accountApi?.routes ?? []).map((route) => route.path),
+        ...(module.httpApi
+          ? endpointsOf(module.httpApi.api).map((endpoint) =>
+              endpoint.path.replace(/^\/api/u, "")
+            )
+          : []),
+      ].flatMap((path) => {
+        const [, prefix, section] = path.split("/");
 
         return prefix === "admin" &&
           section &&
@@ -772,11 +787,6 @@ export function eventResource(event: string) {
 /** Every installed module's resources. */
 export function workspaceResources() {
   return [...installedResources.values()];
-}
-
-/** A resource kind of an installed module. */
-export function workspaceResource(kind: string) {
-  return installedResources.get(kind);
 }
 
 type ModuleHooks = NonNullable<WorkspaceModule["hooks"]>;

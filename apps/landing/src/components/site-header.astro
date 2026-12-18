@@ -1,15 +1,15 @@
 ---
-// The site's header, the same on the landing page and the docs: the logo,
-// the site's links, GitHub and X, and the theme toggle. The docs add the menu
-// button for small screens and search. Its styles are scoped here and built
-// on the shared tokens, so the landing page's stylesheet and the docs'
-// Tailwind render it alike.
+// The site's header, on the landing page and the docs: the logo, the site's
+// links, GitHub and X. On the landing page it is a floating glass island that
+// narrows a little once the page scrolls (landing.mjs adds .tight). The docs
+// keep a full-width bar, with the menu button for small screens and search.
+// Its styles are scoped here and built on the shared tokens (tokens.css).
 import { links } from "../site.ts";
 import Icon from "./docs/icon.astro";
 
 type Props = {
   current?: "home" | "docs" | "other";
-  /** The docs' wider grid, the menu button and search. */
+  /** The docs' full-width bar, the menu button and search. */
   docs?: boolean;
 };
 
@@ -17,7 +17,7 @@ const { current = "home", docs = false } = Astro.props;
 const home = current === "home" ? "" : "/";
 ---
 
-<header class="site-header">
+<header class:list={["site-header", docs ? "is-docs" : "is-island"]}>
   <div class="bar">
     {docs && <button
       type="button"
@@ -31,7 +31,7 @@ const home = current === "home" ? "" : "/";
     </button>}
 
     <a href="/" class="logo" aria-label="OpenWorkspace home">
-      <img src="/icons/app-icon.svg" alt="" width="24" height="24" />
+      <img src="/icons/app-icon.svg" alt="" width="28" height="28" />
       <span class:list={["logo-name", docs && "logo-name-docs"]}
         >OpenWorkspace</span
       >
@@ -94,58 +94,103 @@ const home = current === "home" ? "" : "/";
           ></path>
         </svg>
       </a>
-      <button
-        type="button"
-        class="icon-button"
-        aria-label="Dark theme"
-        aria-pressed="false"
-        data-theme-toggle
-      >
-        <Icon name="moon" class="icon theme-moon" />
-        <Icon name="sun" class="icon theme-sun" />
-      </button>
     </div>
   </div>
 </header>
 
 <style>
   .site-header {
+    z-index: 40;
+    color: var(--ink);
+    font: 15px/20px var(--ui);
+  }
+
+  /* The landing page: a floating island, the same material as the app's rail. */
+  .is-island {
+    position: sticky;
+    top: 12px;
+    max-width: 1132px;
+    margin: 12px auto 0;
+    border-radius: 22px;
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    box-shadow: var(--glass-shadow);
+    transition:
+      max-width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+      top 0.4s,
+      box-shadow 0.4s;
+  }
+  .is-island .bar {
+    height: 56px;
+    padding: 0 8px 0 14px;
+    transition: height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .is-island:global(.tight) {
+    max-width: 960px;
+    top: 8px;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(22 28 43 / 0.07),
+      0 16px 34px -16px rgb(22 28 43 / 0.4);
+  }
+  .is-island:global(.tight) .bar {
+    height: 50px;
+  }
+  @media (max-width: 1180px) {
+    .is-island {
+      margin-inline: 12px;
+    }
+  }
+  @media (max-width: 640px) {
+    .is-island {
+      top: 8px;
+      margin: 8px 8px 0;
+    }
+    .is-island .bar {
+      padding-left: 12px;
+    }
+  }
+
+  /* The docs: a full-width bar, 3.5rem tall (docs.css --spacing-header). */
+  .is-docs {
     position: sticky;
     top: 0;
-    z-index: 40;
     height: 56px;
-    border-bottom: 1px solid var(--border);
-    background: color-mix(in oklab, var(--surface) 85%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
     font-size: 14px;
-    line-height: 20px;
-    color: var(--foreground);
   }
-  /* The header's contents are sized in px, so they look the same on every
-     page whatever the root font. The bar follows the page column, the same
-     on the landing page and the docs (--wrap, --gutter). */
+  .is-docs .bar {
+    width: min(100% - 2 * var(--gutter), var(--wrap));
+    height: 100%;
+    margin-inline: auto;
+  }
+
   .bar {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: min(100% - 2 * var(--gutter), var(--wrap));
-    height: 100%;
-    margin-inline: auto;
   }
 
   .logo {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     margin-right: 16px;
-    border-radius: 6px;
-    color: var(--foreground);
-    font-weight: 600;
-    font-size: 15px;
-    letter-spacing: -0.01em;
+    border-radius: 8px;
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: -0.015em;
     text-decoration: none;
+  }
+  .is-docs .logo {
+    font-size: 15px;
+    font-weight: 650;
   }
   .logo img {
     display: block;
@@ -158,7 +203,6 @@ const home = current === "home" ? "" : "/";
       margin-right: 4px;
     }
   }
-
   @media (max-width: 379px) {
     .logo-name {
       display: none;
@@ -170,25 +214,27 @@ const home = current === "home" ? "" : "/";
     align-items: center;
     gap: 4px;
   }
+  .is-island .nav {
+    margin-left: auto;
+  }
   .nav-link {
-    border-radius: 6px;
-    padding: 6px 10px;
-    color: var(--muted-foreground);
+    border-radius: 10px;
+    padding: 7px 11px;
+    color: var(--ink-2);
     text-decoration: none;
     transition:
       color 0.15s,
       background-color 0.15s;
   }
   .nav-link:hover {
-    background: var(--muted);
-    color: var(--foreground);
-    text-decoration: none;
+    background: rgb(22 28 43 / 0.05);
+    color: var(--ink);
   }
   .nav-link[aria-current="page"] {
-    color: var(--foreground);
-    font-weight: 500;
+    color: var(--ink);
+    font-weight: 600;
   }
-  @media (max-width: 767px) {
+  @media (max-width: 420px) {
     .nav-optional {
       display: none;
     }
@@ -197,8 +243,13 @@ const home = current === "home" ? "" : "/";
   .actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
+  }
+  .is-docs .actions {
     margin-left: auto;
+  }
+  .is-island .actions {
+    margin-left: 6px;
   }
 
   .icon-button {
@@ -206,21 +257,21 @@ const home = current === "home" ? "" : "/";
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: 12px;
     background: transparent;
-    color: var(--muted-foreground);
+    color: var(--ink-2);
     cursor: pointer;
     transition:
       color 0.15s,
       background-color 0.15s;
   }
   .icon-button:hover {
-    background: var(--muted);
-    color: var(--foreground);
+    background: rgb(22 28 43 / 0.06);
+    color: var(--ink);
   }
   .menu-button {
     margin-left: -8px;
@@ -246,15 +297,6 @@ const home = current === "home" ? "" : "/";
     width: 16px;
     height: 16px;
   }
-  .icon-button :global(.theme-sun) {
-    display: none;
-  }
-  :global(.dark) .icon-button :global(.theme-sun) {
-    display: block;
-  }
-  :global(.dark) .icon-button :global(.theme-moon) {
-    display: none;
-  }
 
   .search-field {
     display: none;
@@ -264,11 +306,11 @@ const home = current === "home" ? "" : "/";
     height: 36px;
     margin-right: 4px;
     padding: 0 6px 0 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface-sunken);
-    box-shadow: 0 1px 1px -0.5px var(--shadow-color-weak);
-    color: var(--muted-foreground);
+    border: 0;
+    border-radius: 11px;
+    background: var(--tint);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-2);
     font: inherit;
     cursor: pointer;
     transition:
@@ -276,8 +318,8 @@ const home = current === "home" ? "" : "/";
       background-color 0.15s;
   }
   .search-field:hover {
-    background: var(--muted);
-    color: var(--foreground);
+    background: var(--hover);
+    color: var(--ink);
   }
   .search-label {
     flex: 1;
@@ -285,11 +327,11 @@ const home = current === "home" ? "" : "/";
   }
   .search-field kbd {
     pointer-events: none;
-    border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
     padding-inline: 6px;
-    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-family: var(--mono);
     font-size: 11px;
     font-weight: 500;
     line-height: 20px;
@@ -300,6 +342,20 @@ const home = current === "home" ? "" : "/";
     }
     .search-button {
       display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .is-island,
+    .is-island .bar {
+      transition: none;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .site-header {
+      background: var(--surface);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
   }
 </style>

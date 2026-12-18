@@ -16,8 +16,12 @@ test("an invited person registers a passkey and signs in with it", async ({
     "The virtual authenticator is Chromium's, set up once"
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page.getByRole("heading", { name: /^Hello,/u })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Open the demo as an administrator" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: /^Good \w+, /u })
+  ).toBeVisible();
 
   const local = `pat.${Date.now().toString(36)}`;
 
@@ -54,14 +58,14 @@ test("an invited person registers a passkey and signs in with it", async ({
   );
   await guest.goto(invitationPath);
   await expect(
-    guest.getByRole("heading", { name: "Could not check invitation" })
+    guest.getByRole("heading", { name: "Couldn't check the invitation" })
   ).toBeVisible();
-  await guest.getByRole("button", { name: "Retry" }).click();
+  await guest.getByRole("button", { name: "Try again" }).click();
   await expect(guest).toHaveURL((url) => url.pathname === invitationPath);
 
   await guest.getByRole("button", { name: "Register passkey" }).click();
   await expect(
-    guest.getByRole("heading", { name: "Hello, Pat Lee" })
+    guest.getByRole("heading", { name: /^Good \w+, Pat$/u })
   ).toBeVisible();
 
   await context.clearCookies();
@@ -69,11 +73,17 @@ test("an invited person registers a passkey and signs in with it", async ({
   await expect(
     guest.getByRole("heading", { name: "Invitation unavailable" })
   ).toBeVisible();
-  await expect(guest.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(guest.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await guest.goto("/");
+  // Without the passkey, the way back is a recovery link.
+  await expect(
+    guest.getByText(
+      "Lost your passkey? Ask an administrator for a recovery link."
+    )
+  ).toBeVisible();
   await guest.getByRole("button", { name: "Continue with passkey" }).click();
   await expect(
-    guest.getByRole("heading", { name: "Hello, Pat Lee" })
+    guest.getByRole("heading", { name: /^Good \w+, Pat$/u })
   ).toBeVisible();
 
   await context.close();

@@ -1,4 +1,7 @@
 ---
+// The first screen: the headline, the lede and the install command (Get
+// started on a phone, which has no use for it), then the app in a laptop
+// (showroom.astro).
 import Command from "./command.astro";
 ---
 
@@ -7,11 +10,12 @@ import Command from "./command.astro";
     <span class="nw">Team email and SSO,</span> hosted in your Cloudflare
     account
   </h1>
-  <div class="hero-side">
-    <p class="lede">
-      An open-source alternative to <span class="nw">Google Workspace</span>. It
-      deploys with one command and costs about $5 a month.
-    </p>
-    <Command id="cmd-hero" />
+  <p class="hero-lede">
+    An open-source alternative to <span class="nw">Google Workspace</span>. It
+    deploys with one command and costs about $5 a month.
+  </p>
+  <div class="hero-actions">
+    <a class="btn btn-big" href="#start">Get started</a>
+    <Command id="cmd-hero" class="install-hero" />
   </div>
 </section>

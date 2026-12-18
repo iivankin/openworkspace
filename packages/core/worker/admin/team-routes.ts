@@ -1,7 +1,6 @@
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
-import { Hono } from "hono";
 import type { Context } from "hono";
-import { z } from "zod";
+import type { z } from "zod";
 
 import { sameTeamPermissions } from "../../shared/workspace";
 import { createDb } from "../db/client";
@@ -11,22 +10,13 @@ import { teamMembers, teams, users } from "../db/schema";
 import type { AppEnv } from "../env";
 import { inJsonList, insertRowSlices, nonEmptyBatch } from "../lib/batch";
 import type { BatchStatement } from "../lib/batch";
-import { apiError } from "../lib/http";
 import { createId } from "../lib/ids";
-import { zValidator } from "../lib/validator";
 import { allTeamPermissionIds, runModuleHooks } from "../modules";
 import { insertOidcAudit } from "../oidc/service";
-import {
-  changesAccess,
-  changesTeams,
-  followAccessChange,
-} from "./access-changes";
+import { followAccessChange } from "./access-changes";
 import { hasKnownUserIds } from "./records";
-import {
-  personTeamsChangeSchema,
-  teamInputSchema,
-  teamUpdateSchema,
-} from "./schemas";
+import { refused as refusedWith } from "./refusal";
+import type { teamInputSchema } from "./schemas";
 import { userTargetRefusal } from "./target-guard";
 import type { UserTargetRefusal } from "./target-guard";
 
@@ -51,10 +41,6 @@ export function membershipRefusal(
   }
 
   return userTargetRefusal(c, db, [...new Set(userIds)]);
-}
-
-function refused(c: Context<AppEnv>, refusal: MembershipRefusal) {
-  return apiError(c, refusal.status, refusal.code, refusal.message);
 }
 
 /** The teams `userId` is on, or would be while active: theirs, and every team for everyone. */
@@ -280,278 +266,308 @@ export function createTeam(
 const DECLARED_TEAM_MESSAGE =
   "This team is declared in alchemy.run.ts; change or remove it there and deploy";
 
-export const teamAdminRoutes = new Hono<AppEnv>()
-  .post(
-    "/teams",
-    changesTeams,
-    zValidator(
-      "json",
-      teamInputSchema.extend({
-        importId: z
-          .string()
-          .regex(/^team_import_[0-9a-f]{64}$/u)
-          .optional(),
-      })
-    ),
-    async (c) => {
-      const input = c.req.valid("json");
-      const db = createDb(c.env.DB);
+export type TeamMembersInput = readonly {
+  userId: string;
+  permissions?: readonly string[] | undefined;
+}[];
 
-      if (
-        !(await hasKnownUserIds(
-          db,
-          input.members.map((member) => member.userId)
-        ))
-      ) {
-        return apiError(c, 400, "BAD_REQUEST", "Unknown team member");
-      }
+/** Members with every team permission when theirs are left out, as a new member gets them. */
+export function withTeamPermissions(members: TeamMembersInput) {
+  return members.map((member) => ({
+    userId: member.userId,
+    permissions: member.permissions
+      ? [...member.permissions]
+      : allTeamPermissionIds(),
+  }));
+}
 
-      const id = input.importId ?? createId("team");
-      const refusal = await createTeam(c, db, id, input);
+/** POST /api/admin/teams */
+export async function createTeamFromInput(
+  c: Context<AppEnv>,
+  input: {
+    name: string;
+    slug: string;
+    description: string | null;
+    everyone?: boolean | undefined;
+    members: TeamMembersInput;
+    importId?: string | undefined;
+  }
+) {
+  const db = createDb(c.env.DB);
 
-      if (refusal) return refused(c, refusal);
+  if (
+    !(await hasKnownUserIds(
+      db,
+      input.members.map((member) => member.userId)
+    ))
+  ) {
+    return refusedWith("BAD_REQUEST", "Unknown team member");
+  }
 
-      return c.json({ ok: true as const, teamId: id }, 201);
-    }
-  )
-  .patch("/teams/:id", zValidator("json", teamUpdateSchema), async (c) => {
-    const input = c.req.valid("json");
-    const teamId = c.req.param("id");
-    const db = createDb(c.env.DB);
+  const id = input.importId ?? createId("team");
 
-    if (
-      !(await hasKnownUserIds(
-        db,
-        (input.members?.added ?? []).map((member) => member.userId)
-      ))
-    ) {
-      return apiError(c, 400, "BAD_REQUEST", "Unknown team member");
-    }
+  const refusal = await createTeam(c, db, id, {
+    name: input.name,
+    slug: input.slug,
+    description: input.description,
+    everyone: input.everyone ?? false,
+    members: withTeamPermissions(input.members),
+  });
 
-    const [team] = await db
-      .select({
-        slug: teams.slug,
-        everyone: teams.everyone,
-        name: teams.name,
-        description: teams.description,
-        managedBy: teams.managedBy,
-      })
-      .from(teams)
-      .where(eq(teams.id, teamId))
-      .limit(1);
+  if (refusal) return refusedWith(refusal.code, refusal.message);
+  await followAccessChange(c, true);
 
-    if (!team) return apiError(c, 404, "NOT_FOUND", "Team not found");
+  return { ok: true as const, teamId: id };
+}
 
-    // A declared team's name, handle and description are alchemy.run.ts's;
-    // its people are this workspace's. A field sent unchanged is no change.
-    if (
-      team.managedBy &&
-      ((input.name !== undefined && input.name !== team.name) ||
-        (input.slug !== undefined && input.slug !== team.slug) ||
-        (input.description !== undefined &&
-          input.description !== team.description) ||
-        (input.everyone !== undefined && input.everyone !== team.everyone))
-    ) {
-      return apiError(c, 409, "CONFLICT", DECLARED_TEAM_MESSAGE);
-    }
-
-    const everyone = input.everyone ?? team.everyone;
-
-    // A team for everyone keeps no member rows: becoming one takes
-    // everyone listed off it.
-    const change: MembershipChange = everyone
-      ? {
-          added: [],
-          removed: (await currentMembers(db, teamId)).map((userId) => ({
-            teamId,
-            userId,
-          })),
+/** PATCH /api/admin/teams/:id */
+export async function updateTeam(
+  c: Context<AppEnv>,
+  teamId: string,
+  input: {
+    name?: string | undefined;
+    slug?: string | undefined;
+    description?: string | null | undefined;
+    everyone?: boolean | undefined;
+    members?:
+      | {
+          added?: TeamMembersInput | undefined;
+          removed?: readonly string[] | undefined;
         }
-      : {
-          added: (input.members?.added ?? []).map((member) => ({
-            teamId,
-            ...member,
-          })),
-          removed: (input.members?.removed ?? []).map((userId) => ({
-            teamId,
-            userId,
-          })),
-        };
+      | undefined;
+  }
+) {
+  const db = createDb(c.env.DB);
+  const addedMembers = withTeamPermissions(input.members?.added ?? []);
 
-    const refusal = await changeMembership(c, db, change, {
-      everyoneTeamId: everyone === team.everyone ? undefined : teamId,
-      alongside: [
-        db
-          .update(teams)
-          .set({
-            // Drizzle leaves the columns of omitted (undefined) fields unchanged.
-            name: input.name,
-            slug: input.slug,
-            description: input.description,
-            everyone: input.everyone,
-            updatedAt: new Date(),
-          })
-          .where(eq(teams.id, teamId)),
-        insertOidcAudit(db, {
-          eventType: "team.updated",
-          actorUserId: c.get("user").id,
-          detail: { teamId },
-        }),
-      ],
-    });
+  if (
+    !(await hasKnownUserIds(
+      db,
+      addedMembers.map((member) => member.userId)
+    ))
+  ) {
+    return refusedWith("BAD_REQUEST", "Unknown team member");
+  }
 
-    if (refusal) return refused(c, refusal);
+  const [team] = await db
+    .select({
+      slug: teams.slug,
+      everyone: teams.everyone,
+      name: teams.name,
+      description: teams.description,
+      managedBy: teams.managedBy,
+    })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .limit(1);
 
-    const rebindTeams =
-      everyone !== team.everyone ||
-      (input.slug !== undefined && input.slug !== team.slug);
+  if (!team) return refusedWith("NOT_FOUND", "Team not found");
 
-    // SCIM also publishes the team's display name. Descriptions are local.
-    if (
-      rebindTeams ||
-      input.members ||
-      (input.name !== undefined && input.name !== team.name)
-    ) {
-      await followAccessChange(c, rebindTeams);
-    }
+  // A declared team's name, handle and description are alchemy.run.ts's;
+  // its people are this workspace's. A field sent unchanged is no change.
+  if (
+    team.managedBy &&
+    ((input.name !== undefined && input.name !== team.name) ||
+      (input.slug !== undefined && input.slug !== team.slug) ||
+      (input.description !== undefined &&
+        input.description !== team.description) ||
+      (input.everyone !== undefined && input.everyone !== team.everyone))
+  ) {
+    return refusedWith("CONFLICT", DECLARED_TEAM_MESSAGE);
+  }
 
-    return c.json({ ok: true as const });
-  })
-  /**
-   * Puts one person on teams and takes them off others; their other teams
-   * stay as they are. Everyone needs no membership.
-   */
-  .patch(
-    "/teams/person/:userId",
-    changesAccess,
-    zValidator("json", personTeamsChangeSchema),
-    async (c) => {
-      const { add, remove } = c.req.valid("json");
-      const userId = c.req.param("userId");
-      const db = createDb(c.env.DB);
+  const everyone = input.everyone ?? team.everyone;
 
-      const [person] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-
-      if (!person) return apiError(c, 404, "NOT_FOUND", "User not found");
-
-      const wanted = await db
-        .select({ id: teams.id, everyone: teams.everyone })
-        .from(teams)
-        .where(inJsonList(teams.id, add));
-
-      if (wanted.length !== add.length) {
-        return apiError(c, 400, "BAD_REQUEST", "Unknown team");
+  // A team for everyone keeps no member rows: becoming one takes
+  // everyone listed off it.
+  const change: MembershipChange = everyone
+    ? {
+        added: [],
+        removed: (await currentMembers(db, teamId)).map((userId) => ({
+          teamId,
+          userId,
+        })),
       }
+    : {
+        added: addedMembers.map((member) => ({ teamId, ...member })),
+        removed: (input.members?.removed ?? []).map((userId) => ({
+          teamId,
+          userId,
+        })),
+      };
 
-      if (wanted.some((team) => team.everyone)) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "Everyone already includes every active person"
-        );
-      }
+  const refusal = await changeMembership(c, db, change, {
+    everyoneTeamId: everyone === team.everyone ? undefined : teamId,
+    alongside: [
+      db
+        .update(teams)
+        .set({
+          // Drizzle leaves the columns of omitted (undefined) fields unchanged.
+          name: input.name,
+          slug: input.slug,
+          description: input.description,
+          everyone: input.everyone,
+          updatedAt: new Date(),
+        })
+        .where(eq(teams.id, teamId)),
+      insertOidcAudit(db, {
+        eventType: "team.updated",
+        actorUserId: c.get("user").id,
+        detail: { teamId },
+      }),
+    ],
+  });
 
-      const current = new Set(
-        (
-          await db
-            .select({ teamId: teamMembers.teamId })
-            .from(teamMembers)
-            .where(eq(teamMembers.userId, userId))
-        ).map((row) => row.teamId)
-      );
+  if (refusal) return refusedWith(refusal.code, refusal.message);
 
-      // A team they are on keeps their send rights; one they already left
-      // (or that was deleted) needs nothing.
-      const added = add.filter((id) => !current.has(id));
-      const removed = remove.filter((id) => current.has(id));
+  const rebindTeams =
+    everyone !== team.everyone ||
+    (input.slug !== undefined && input.slug !== team.slug);
 
-      if (!added.length && !removed.length) {
-        return c.json({ ok: true as const });
-      }
+  // SCIM also publishes the team's display name. Descriptions are local.
+  if (
+    rebindTeams ||
+    input.members ||
+    (input.name !== undefined && input.name !== team.name)
+  ) {
+    await followAccessChange(c, rebindTeams);
+  }
 
-      const refusal = await changeMembership(
-        c,
-        db,
-        {
-          added: added.map((teamId) => ({
-            teamId,
-            userId,
-            permissions: allTeamPermissionIds(),
-          })),
-          removed: removed.map((teamId) => ({ teamId, userId })),
-        },
-        {
-          alongside: [...added, ...removed].map((teamId) =>
-            insertOidcAudit(db, {
-              eventType: "team.updated",
-              actorUserId: c.get("user").id,
-              detail: { teamId },
-            })
-          ),
-        }
-      );
+  return { ok: true as const };
+}
 
-      if (refusal) return refused(c, refusal);
+/**
+ * PATCH /api/admin/teams/person/:userId: puts one person on teams and takes
+ * them off others; their other teams stay as they are. Everyone needs no
+ * membership.
+ */
+export async function changePersonTeams(
+  c: Context<AppEnv>,
+  userId: string,
+  { add, remove }: { add: readonly string[]; remove: readonly string[] }
+) {
+  const db = createDb(c.env.DB);
 
-      return c.json({ ok: true as const });
-    }
-  )
-  .delete("/teams/:id", changesTeams, async (c) => {
-    const db = createDb(c.env.DB);
-    const teamId = c.req.param("id");
+  const [person] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
 
-    const [team] = await db
-      .select({
-        id: teams.id,
-        everyone: teams.everyone,
-        managedBy: teams.managedBy,
-      })
-      .from(teams)
-      .where(eq(teams.id, teamId))
-      .limit(1);
+  if (!person) return refusedWith("NOT_FOUND", "User not found");
 
-    if (!team) return apiError(c, 404, "NOT_FOUND", "Team not found");
+  const wanted = await db
+    .select({ id: teams.id, everyone: teams.everyone })
+    .from(teams)
+    .where(inJsonList(teams.id, add));
 
-    if (team.managedBy) {
-      return apiError(c, 409, "CONFLICT", DECLARED_TEAM_MESSAGE);
-    }
+  if (wanted.length !== add.length) {
+    return refusedWith("BAD_REQUEST", "Unknown team");
+  }
 
-    const refusal = await membershipRefusal(
+  if (wanted.some((team) => team.everyone)) {
+    return refusedWith(
+      "BAD_REQUEST",
+      "Everyone already includes every active person"
+    );
+  }
+
+  const current = new Set(
+    (
+      await db
+        .select({ teamId: teamMembers.teamId })
+        .from(teamMembers)
+        .where(eq(teamMembers.userId, userId))
+    ).map((row) => row.teamId)
+  );
+
+  // A team they are on keeps their send rights; one they already left
+  // (or that was deleted) needs nothing.
+  const added = add.filter((id) => !current.has(id));
+  const removed = remove.filter((id) => current.has(id));
+
+  if (added.length || removed.length) {
+    const refusal = await changeMembership(
       c,
       db,
-      await currentMembers(db, teamId),
-      team.everyone
+      {
+        added: added.map((teamId) => ({
+          teamId,
+          userId,
+          permissions: allTeamPermissionIds(),
+        })),
+        removed: removed.map((teamId) => ({ teamId, userId })),
+      },
+      {
+        alongside: [...added, ...removed].map((teamId) =>
+          insertOidcAudit(db, {
+            eventType: "team.updated",
+            actorUserId: c.get("user").id,
+            detail: { teamId },
+          })
+        ),
+      }
     );
 
-    if (refusal) return refused(c, refusal);
+    if (refusal) return refusedWith(refusal.code, refusal.message);
+  }
 
-    try {
-      await db.batch([
-        db.delete(teams).where(eq(teams.id, teamId)),
-        insertOidcAudit(db, {
-          eventType: "team.deleted",
-          actorUserId: c.get("user").id,
-          detail: { teamId },
-        }),
-      ]);
-    } catch (error) {
-      // A module's rows that belong to the team (its addresses) hold it.
-      if (violatesForeignKey(error)) {
-        return apiError(
-          c,
-          409,
-          "CONFLICT",
-          "Move what belongs to the team, such as its addresses, to another team or delete it first"
-        );
-      }
+  await followAccessChange(c, false);
 
-      throw error;
+  return { ok: true as const };
+}
+
+/** DELETE /api/admin/teams/:id */
+export async function deleteTeam(c: Context<AppEnv>, teamId: string) {
+  const db = createDb(c.env.DB);
+
+  const [team] = await db
+    .select({
+      id: teams.id,
+      everyone: teams.everyone,
+      managedBy: teams.managedBy,
+    })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .limit(1);
+
+  if (!team) return refusedWith("NOT_FOUND", "Team not found");
+
+  if (team.managedBy) {
+    return refusedWith("CONFLICT", DECLARED_TEAM_MESSAGE);
+  }
+
+  const refusal = await membershipRefusal(
+    c,
+    db,
+    await currentMembers(db, teamId),
+    team.everyone
+  );
+
+  if (refusal) return refusedWith(refusal.code, refusal.message);
+
+  try {
+    await db.batch([
+      db.delete(teams).where(eq(teams.id, teamId)),
+      insertOidcAudit(db, {
+        eventType: "team.deleted",
+        actorUserId: c.get("user").id,
+        detail: { teamId },
+      }),
+    ]);
+  } catch (error) {
+    // A module's rows that belong to the team (its addresses) hold it.
+    if (violatesForeignKey(error)) {
+      return refusedWith(
+        "CONFLICT",
+        "Move what belongs to the team, such as its addresses, to another team or delete it first"
+      );
     }
 
-    return c.json({ ok: true as const });
-  });
+    throw error;
+  }
+
+  await followAccessChange(c, true);
+
+  return { ok: true as const };
+}

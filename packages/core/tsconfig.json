@@ -14,10 +14,9 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "jsx": "react-jsx",
     "types": ["vite/client", "node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "shared", "worker", "alchemy", "drizzle.config.ts"],
+  "include": ["shared", "worker", "alchemy", "drizzle.config.ts"],
   "references": []
 }

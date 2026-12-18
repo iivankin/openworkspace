@@ -408,6 +408,87 @@ describe("server-side drafts", () => {
     expect(await list()).toEqual([]);
   });
 
+  it("says what is wrong with a message that doesn't decode", async () => {
+    const { cookie, mailboxId } = await signIn();
+
+    const refused = await mailApi(cookie, "/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        mailboxId,
+        to: ["not an address"],
+        subject: "Hello",
+        bodyText: "Hi",
+      }),
+    });
+
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      ok: false,
+      error: {
+        code: "BAD_REQUEST",
+        message: expect.stringContaining("valid email address"),
+      },
+    });
+  });
+
+  it("refuses a signed-in browser's write from another site", async () => {
+    const { cookie, mailboxId } = await signIn();
+
+    const fromElsewhere = (path: string, body: string) =>
+      worker.fetch(
+        new Request(`http://example.test${path}`, {
+          method: path.includes("/drafts/") ? "PUT" : "POST",
+          headers: {
+            cookie,
+            origin: "https://attacker.example",
+            "content-type": "application/json",
+          },
+          body,
+        })
+      );
+
+    // A module's endpoint and core's, both served by HttpApi.
+    const draftId = `drf_${crypto.randomUUID().replaceAll("-", "")}`;
+
+    const saved = await fromElsewhere(
+      `/api/mail/drafts/${draftId}?mailboxId=${mailboxId}`,
+      JSON.stringify({ subject: "Planted", expectedVersion: 0 })
+    );
+
+    const loggedOut = await fromElsewhere("/api/auth/logout", "{}");
+
+    const answers = await Promise.all(
+      [saved, loggedOut].map(async (response) => ({
+        status: response.status,
+        body: await response.json(),
+      }))
+    );
+
+    expect(answers).toEqual([
+      {
+        status: 403,
+        body: {
+          ok: false,
+          error: {
+            code: "FORBIDDEN",
+            message: "Cross-origin request rejected",
+          },
+        },
+      },
+      {
+        status: 403,
+        body: {
+          ok: false,
+          error: {
+            code: "FORBIDDEN",
+            message: "Cross-origin request rejected",
+          },
+        },
+      },
+    ]);
+  });
+
   it("submits a file-only message and a file-only reply", async () => {
     const { cookie, mailboxId } = await signIn();
 

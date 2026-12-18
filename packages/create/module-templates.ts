@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { versions } from "./templates";
+
 /**
  * `bunx @open-workspace/create module <name>`: the files of a new module in
  * a deployment project (`modules/<name>/`), and the edits that wire it in.
@@ -11,17 +13,12 @@ export const MODULE_NAME = /^[a-z]+(?:-[a-z]+)*$/u;
 
 /** What the generated module imports, at the versions core is built with. */
 export const moduleDependencies = {
-  "@tanstack/react-query": "5.108.4",
   "drizzle-orm": "0.45.4",
-  hono: "4.13.23",
-  "lucide-react": "1.84.0",
-  react: "19.3.1",
-  "react-router": "8.5.3",
-  zod: "4.6.7",
+  effect: versions.effect,
+  lucide: "1.89.0",
 } satisfies Record<string, string>;
 
 export const moduleDevDependencies = {
-  "@types/react": "19.3.3",
   "drizzle-kit": "0.31.11",
 } satisfies Record<string, string>;
 
@@ -80,7 +77,7 @@ export const ${constant}_MODULE = "${name}";
 /** Where its app lives in the browser. */
 export const ${constant}_PATH = "/${name}";
 
-/** The OAuth scopes an app (an MCP client) needs for its routes and tools. */
+/** The OAuth scopes an app (an MCP client) needs for its endpoints and tools. */
 export const ${constant}_READ_SCOPE = "${snake}.read";
 export const ${constant}_WRITE_SCOPE = "${snake}.write";
 
@@ -121,55 +118,99 @@ export const ${camel}Items = sqliteTable("${snake}_items", {
     .default(sql\`(unixepoch() * 1000)\`),
 });
 `,
-    [`${dir}/worker/routes.ts`]: `import { desc, eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { z } from "zod";
+    [`${dir}/shared/api.ts`]: `import { Schema, SchemaTransformation } from "effect";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+import { ApiFailure, Authenticated, OAuthScope } from "@open-workspace/core/shared/api";
+import { ${constant}_READ_SCOPE, ${constant}_WRITE_SCOPE } from "./module";
+
+/**
+ * The module's JSON API, shared by the Worker (worker/api.ts) and the
+ * browser (app/api.ts). Bodies keep the workspace's wire format:
+ * \`{ ok: true, ... }\`, and \`ApiFailure\` (\`{ ok: false, error: { code, message } }\`).
+ */
+const ok = { ok: Schema.Literal(true) };
+
+export const ${pascal}Item = Schema.Struct({ id: Schema.String, title: Schema.String });
+
+/** The person's items, under /api/${name}; each endpoint names the OAuth scope a token needs. */
+export class ${pascal}Group extends HttpApiGroup.make("items")
+  .add(
+    HttpApiEndpoint.get("list", "/api/${name}", {
+      success: Schema.Struct({ ...ok, items: Schema.Array(${pascal}Item) }),
+      error: ApiFailure,
+    }).annotate(OAuthScope, { allOf: [${constant}_READ_SCOPE] }),
+    HttpApiEndpoint.post("create", "/api/${name}", {
+      payload: Schema.Struct({
+        title: Schema.String.pipe(Schema.decodeTo(Schema.String, SchemaTransformation.trim()))
+          .check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+      }),
+      success: Schema.Struct({ ...ok, item: ${pascal}Item }).pipe(HttpApiSchema.status(201)),
+      error: ApiFailure,
+    }).annotate(OAuthScope, { allOf: [${constant}_WRITE_SCOPE] }),
+  )
+  // A session cookie, or an app's token with the endpoint's scope; provides CurrentUser.
+  .middleware(Authenticated) {}
+
+export class ${pascal}Api extends HttpApi.make("${name}").add(${pascal}Group) {}
+`,
+    [`${dir}/worker/api.ts`]: `import { desc, eq } from "drizzle-orm";
+import { Effect } from "effect";
+import { HttpApiBuilder } from "effect/http-api";
 import {
-  type AppEnv,
+  type MountedApi,
   createDb,
   createId,
   deferWebhookTask,
-  oauthScope,
   queueWebhookEvent,
-  requireAuth,
-  zValidator,
+  run,
+  WorkerRequest,
 } from "@open-workspace/core/module";
-import { ${constant}_READ_SCOPE, ${constant}_WRITE_SCOPE } from "../shared/module";
+import { CurrentUser } from "@open-workspace/core/shared/api";
+import { ${pascal}Api } from "../shared/api";
 import { ${camel}Items } from "./schema";
 
-/** The signed-in person's items, under /api/${name}; each route names the scope a token needs. */
-const items = new Hono<AppEnv>()
-  .use("*", requireAuth)
-  .get("/", oauthScope(${constant}_READ_SCOPE), async (c) => {
-    const rows = await createDb(c.env.DB).select().from(${camel}Items)
-      .where(eq(${camel}Items.authorUserId, c.get("user").id))
-      .orderBy(desc(${camel}Items.createdAt));
-    return c.json({ ok: true as const, items: rows.map((row) => ({ id: row.id, title: row.title })) });
-  })
-  .post("/", oauthScope(${constant}_WRITE_SCOPE), zValidator("json", z.object({ title: z.string().trim().min(1).max(200) })), async (c) => {
-    const user = c.get("user");
-    const item = { id: createId("${snake.slice(0, 8)}"), title: c.req.valid("json").title };
-    await createDb(c.env.DB).insert(${camel}Items).values({ ...item, authorUserId: user.id });
-    deferWebhookTask((eventId) => queueWebhookEvent(c.env, {
-      eventId,
-      eventType: "${snake}.item_created",
-      occurredAt: Date.now(),
-      source: { kind: "data", data: { item, author: { id: user.id, name: user.name } } },
-    }));
-    return c.json({ ok: true as const, item }, 201);
-  });
+const ItemsHandlers = HttpApiBuilder.group(${pascal}Api, "items", (handlers) =>
+  handlers
+    .handle("list", () =>
+      Effect.gen(function* () {
+        const c = yield* WorkerRequest;
+        const { user } = yield* CurrentUser;
+        const rows = yield* run(() =>
+          createDb(c.env.DB).select().from(${camel}Items)
+            .where(eq(${camel}Items.authorUserId, user.id))
+            .orderBy(desc(${camel}Items.createdAt)),
+        );
+        return { ok: true as const, items: rows.map((row) => ({ id: row.id, title: row.title })) };
+      }),
+    )
+    .handle("create", ({ payload }) =>
+      Effect.gen(function* () {
+        const c = yield* WorkerRequest;
+        const { user } = yield* CurrentUser;
+        const item = { id: createId("${snake.slice(0, 8)}"), title: payload.title };
+        yield* run(() => createDb(c.env.DB).insert(${camel}Items).values({ ...item, authorUserId: user.id }));
+        // Webhooks go out from the queue; a failure to queue never fails the request.
+        deferWebhookTask((eventId) => queueWebhookEvent(c.env, {
+          eventId,
+          eventType: "${snake}.item_created",
+          occurredAt: Date.now(),
+          source: { kind: "data", data: { item, author: { id: user.id, name: user.name } } },
+        }));
+        return { ok: true as const, item };
+      }),
+    ),
+);
 
-/** Routes under /api: the browser's, and the MCP tools' backend. */
-export const ${camel}AccountApi = new Hono<AppEnv>().route("/${name}", items);
-
-/** The routes as the browser's typed client sees them. */
-export const ${camel}BrowserApi = new Hono<AppEnv>().route("/api", ${camel}AccountApi);
-export type ${pascal}AppType = typeof ${camel}BrowserApi;
+/** For \`WorkspaceModule.httpApi\`: core serves it under /api, and to the MCP tools. */
+export const ${camel}HttpApi: MountedApi = {
+  api: ${pascal}Api as never,
+  handlers: ItemsHandlers,
+};
 `,
     [`${dir}/worker/mcp.ts`]: `import { type McpToolRegistrar, runTool } from "@open-workspace/core/module";
 import { ${constant}_READ_SCOPE } from "../shared/module";
 
-/** MCP tools; each registered through \`tool(scope)\` and backed by the module's own routes. */
+/** MCP tools; each registered through \`tool(scope)\` and backed by the module's own API, called in-process. */
 export const register${pascal}Tools: McpToolRegistrar = (tool, { api }) => {
   tool(${constant}_READ_SCOPE)(
     "list_${snake}_items",
@@ -184,13 +225,13 @@ export const register${pascal}Tools: McpToolRegistrar = (tool, { api }) => {
 `,
     [`${dir}/worker/module.ts`]: `import type { WorkspaceModule } from "@open-workspace/core/module";
 import { ${constant}_MODULE, ${camel}OauthScopes, ${camel}WebhookEvents } from "../shared/module";
-import { ${camel}AccountApi } from "./routes";
+import { ${camel}HttpApi } from "./api";
 
 /** The module's Worker half; the generated Worker entry calls this factory (../index.ts). */
 export function ${camel}() {
   return {
     name: ${constant}_MODULE,
-    accountApi: ${camel}AccountApi,
+    httpApi: ${camel}HttpApi,
     oauthScopes: ${camel}OauthScopes,
     webhookEvents: ${camel}WebhookEvents,
     mcpTools: () => import("./mcp").then((tools) => tools.register${pascal}Tools),
@@ -210,84 +251,169 @@ export function ${pascal}() {
     name: ${constant}_MODULE,
     server: { entry: join(import.meta.dirname, "index.ts") },
     migrations: join(import.meta.dirname, "migrations"),
-    client: { entry: join(import.meta.dirname, "src", "client.tsx") },
+    client: { entry: join(import.meta.dirname, "app", "client.ts") },
   } satisfies WorkspaceModuleInfra;
 }
 `,
-    [`${dir}/src/client.tsx`]: `import { Boxes } from "lucide-react";
-import { lazy } from "react";
-import type { ClientModule } from "@open-workspace/core/ui";
+    [`${dir}/app/client.ts`]: `import type { ClientModule } from "@open-workspace/core/ui";
+import { lazyFallback } from "@open-workspace/core/ui";
+import { Component } from "effect/ui";
+import { Boxes } from "lucide";
 import { ${constant}_MODULE, ${constant}_PATH, ${camel}WebhookEvents } from "../shared/module";
 
-/** The module's part of the browser app; keep it light and lazy-load screens. */
+/** The screen is its own chunk, loaded when it is first shown. */
+const ItemsPage = Component.lazy("${pascal}ItemsPage", () =>
+  import("./ItemsPage.ts").then((module) => module.ItemsPage),
+);
+
+/** The module's part of the browser app: its place in the rail and its screen. */
 const ${camel}Client: ClientModule = {
   name: ${constant}_MODULE,
-  app: { label: "${label}", Icon: Boxes, path: ${constant}_PATH },
+  app: { label: "${label}", icon: Boxes, path: ${constant}_PATH },
   routes: [{
-    path: ${constant}_PATH,
-    Component: lazy(() => import("./home").then((module) => ({ default: module.${pascal}Home }))),
+    prefix: ${constant}_PATH,
+    view: (h) =>
+      ItemsPage(h, {
+        key: "${name}",
+        fallback: lazyFallback(h, 3),
+      }),
   }],
   webhookEvents: ${camel}WebhookEvents,
 };
 
 export default ${camel}Client;
 `,
-    [`${dir}/src/home.tsx`]: `import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { hc } from "hono/client";
-import { useState, type FormEvent } from "react";
-import {
-  AppSwitcher,
-  Button,
-  Input,
-  apiFetch,
-  responseJson,
-  useWorkspaceBrand,
-  WorkspaceLogo,
-} from "@open-workspace/core/ui";
-import { ${constant}_MODULE } from "../shared/module";
-import type { ${pascal}AppType } from "../worker/routes";
+    [`${dir}/app/api.ts`]: `import { Context, Layer } from "effect";
+import { HttpApiClient } from "effect/http-api";
+import { Query, UiHttpApi } from "effect/ui";
+import { ${pascal}Api } from "../shared/api";
 
-const api = hc<${pascal}AppType>(window.location.origin, { fetch: apiFetch });
-const itemsKey = ["${name}", "items"] as const;
-
-/** The app's screen: its header with the app switcher, a form, and the list. */
-export function ${pascal}Home() {
-  const brand = useWorkspaceBrand();
-  const client = useQueryClient();
-  const [title, setTitle] = useState("");
-  const items = useQuery({ queryKey: itemsKey, queryFn: async () => responseJson(await api.api["${name}"].$get()) });
-  const add = useMutation({
-    mutationFn: async () => responseJson(await api.api["${name}"].$post({ json: { title } })),
-    onSuccess: async () => {
-      setTitle("");
-      await client.invalidateQueries({ queryKey: itemsKey });
-    },
-  });
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (title.trim()) add.mutate();
-  }
-
-  return (
-    <div className="min-h-dvh bg-background">
-      <header className="flex h-12 items-center gap-2.5 px-3 lg:px-4">
-        <WorkspaceLogo src={brand.logoUrl} flat />
-        <AppSwitcher current={${constant}_MODULE} />
-      </header>
-      <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 pt-8">
-        <form onSubmit={submit} className="flex gap-2">
-          <Input aria-label="Title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Add an item" />
-          <Button type="submit" disabled={!title.trim() || add.isPending}>Add</Button>
-        </form>
-        <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-surface">
-          {items.data?.items.map((item) => <li key={item.id} className="px-4 py-3 text-sm">{item.title}</li>)}
-          {items.data?.items.length === 0 ? <li className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing yet</li> : null}
-        </ul>
-      </main>
-    </div>
-  );
+/** The API's typed client; the app provides the HttpClient. */
+export class ${pascal}Client extends Context.Service<${pascal}Client, HttpApiClient.ForApi<typeof ${pascal}Api>>()(
+  "${name}/Client",
+) {
+  static readonly layer = Layer.effect(${pascal}Client, HttpApiClient.make(${pascal}Api));
 }
+
+/** Reads of items carry it; writes invalidate it. */
+export const ItemsTag = Query.Tag("${name}/items");
+
+export class GetItems extends UiHttpApi.QueryService<GetItems>()("${name}/GetItems", {
+  api: ${pascal}Api,
+  client: ${pascal}Client,
+  group: "items",
+  endpoint: "list",
+  staleTime: "30 seconds",
+  tags: [ItemsTag],
+}) {}
+
+export class CreateItem extends UiHttpApi.CommandService<CreateItem>()("${name}/CreateItem", {
+  api: ${pascal}Api,
+  client: ${pascal}Client,
+  group: "items",
+  endpoint: "create",
+  invalidates: () => [ItemsTag],
+}) {}
+`,
+    [`${dir}/app/ItemsPage.ts`]: `import { ApiFailure } from "@open-workspace/core/shared/api";
+import { addToast, EmptyState, LoadFailed, LoadingRows, PageHeader, TextField } from "@open-workspace/core/ui";
+import { Layer, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, UiSchema, Validation } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
+import { Boxes } from "lucide";
+import { CreateItem, GetItems, ${pascal}Client } from "./api";
+
+const ItemForm = Validation.make({
+  title: {
+    required: "Give the item a title",
+    // The API trims the title: spaces alone are no title.
+    isEmpty: (value) => value.trim() === "",
+    rules: [Validation.Rule.maxLength(200)],
+  },
+});
+
+export const ItemsPageMessage = UiSchema.TaggedEnum({
+  UpdatedTitle: { value: Schema.String },
+  SubmittedItemForm: {},
+  SucceededCreateItem: {},
+  FailedCreateItem: { message: Schema.String },
+});
+
+/** The endpoints' refusals, as the API declares them: their message is for people. */
+const isRefusal = Schema.is(Schema.Union(ApiFailure));
+
+const failureMessage = (error: ApiFailure | { readonly _tag: string }) =>
+  isRefusal(error) ? error.error.message : "Couldn't reach the workspace. Try again.";
+
+/** The app's screen: a form, and the person's items. Server data stays in the query, not the Model. */
+export const ItemsPageNoDeps = Html.component({
+  name: "${pascal}ItemsPage",
+  model: Schema.Struct({ form: ItemForm.State, submitting: Schema.Boolean }),
+  message: ItemsPageMessage,
+  queries: { items: { query: GetItems, args: () => ({}) } },
+  restore: (model) => ({ ...model, submitting: false }),
+}).make({
+  init: () => ({ form: ItemForm.init({ title: "" }), submitting: false }),
+  update: {
+    UpdatedTitle: ($, { value }) => $.evolve({ form: ItemForm.change("title", value) }),
+    SubmittedItemForm: ($) => {
+      if ($.model.submitting) return $.model;
+      const form = ItemForm.submit($.model.form);
+      return Option.match(ItemForm.validate(form).value, {
+        onNone: () => $.evolve({ form }),
+        onSome: ({ title }) =>
+          $.evolve({ form, submitting: true }).run(
+            CreateItem.make({ payload: { title } }).pipe(
+              Command.match({
+                onSuccess: () => ItemsPageMessage.SucceededCreateItem(),
+                onFailure: (error) => ItemsPageMessage.FailedCreateItem({ message: failureMessage(error) }),
+              }),
+            ),
+          ),
+      });
+    },
+    SucceededCreateItem: ($) => $.evolve({ form: ItemForm.init({ title: "" }), submitting: false }),
+    FailedCreateItem: ($, { message }) =>
+      $.evolve({ submitting: false }).send(ToastProvider, addToast("${name}", message, "error")),
+  },
+  view: (h, model) =>
+    h.div.class("page").children(
+      PageHeader(h, "${label}"),
+      h.form
+        .attrs({ "aria-label": "New item", novalidate: "" })
+        .on("submit", ItemsPageMessage.SubmittedItemForm())
+        .children(
+          TextField(h, {
+            key: "title",
+            label: "Title",
+            placeholder: "Add an item",
+            value: model.form.values.title,
+            field: ItemForm.validate(model.form).fields.title,
+            onUpdate: (value) => ItemsPageMessage.UpdatedTitle({ value }),
+          }),
+          h.button.class("btn btn-primary").attr("type", "submit").disabled(model.submitting).children("Add"),
+        ),
+      AsyncResult.match(h.queries.items, {
+        onInitial: () => LoadingRows(h, 3),
+        onFailure: () => LoadFailed(h, "your items"),
+        onSuccess: ({ value }) =>
+          value.items.length === 0
+            ? EmptyState(h, { icon: Boxes, title: "Nothing yet", detail: "Items you add are listed here." })
+            : h.ul.class("group").children(
+                value.items.map((item) => h.li.key(item.id).class("row").children(item.title)),
+              ),
+      }),
+    ),
+});
+
+export const ItemsPage = ItemsPageNoDeps.pipe(
+  Component.provide(Layer.mergeAll(GetItems.layer, CreateItem.layer).pipe(Layer.provide(${pascal}Client.layer))),
+);
+`,
+    [`${dir}/app/env.d.ts`]: `// Vite bundles the module's client with core's app: a stylesheet import adds its CSS.
+declare module "*.css";
 `,
     [`${dir}/drizzle.config.ts`]: `import { defineConfig } from "drizzle-kit";
 
@@ -299,6 +425,8 @@ export default defineConfig({
   dialect: "sqlite",
 });
 `,
+    // The server half (worker, shared, alchemy) type-checks with core's
+    // server code, which it imports as source.
     [`${dir}/tsconfig.json`]: `${JSON.stringify(
       {
         compilerOptions: {
@@ -306,16 +434,45 @@ export default defineConfig({
           lib: ["ES2023", "ESNext.TypedArrays", "DOM", "DOM.Iterable"],
           module: "ESNext",
           moduleResolution: "Bundler",
-          jsx: "react-jsx",
           strict: true,
           skipLibCheck: true,
           noEmit: true,
           isolatedModules: true,
+          verbatimModuleSyntax: true,
           resolveJsonModule: true,
           allowImportingTsExtensions: true,
           types: ["node"],
         },
         include: ["."],
+        exclude: ["app"],
+      },
+      null,
+      2
+    )}\n`,
+    // The browser app: Effect UI needs `strict` and
+    // `exactOptionalPropertyTypes`, or some component types are inferred too
+    // widely and mounting them fails to type-check.
+    [`${dir}/app/tsconfig.json`]: `${JSON.stringify(
+      {
+        compilerOptions: {
+          target: "ES2023",
+          lib: ["ES2023", "DOM", "DOM.Iterable"],
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+          exactOptionalPropertyTypes: true,
+          skipLibCheck: true,
+          noEmit: true,
+          isolatedModules: true,
+          verbatimModuleSyntax: true,
+          allowImportingTsExtensions: true,
+          types: [],
+        },
+        // Core's browser API reads the build's module list, a Vite virtual module.
+        include: [
+          ".",
+          "../../../node_modules/@open-workspace/core/app/modules/virtual.d.ts",
+        ],
       },
       null,
       2
@@ -384,7 +541,15 @@ export function withModuleDependencies(
 ) {
   const manifest = packageManifestSchema.parse(JSON.parse(packageJson));
 
-  manifest.dependencies = { ...moduleDependencies, ...manifest.dependencies };
+  // A project lists effect (and Alchemy's) in devDependencies: keep it there.
+  const missing = Object.entries(moduleDependencies).filter(
+    ([name]) => !manifest.devDependencies?.[name]
+  );
+
+  manifest.dependencies = {
+    ...Object.fromEntries(missing),
+    ...manifest.dependencies,
+  };
   manifest.devDependencies = {
     ...moduleDevDependencies,
     ...manifest.devDependencies,

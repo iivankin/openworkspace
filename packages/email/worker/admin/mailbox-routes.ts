@@ -2,7 +2,6 @@ import {
   apiError,
   can,
   effectivePermissions,
-  changesAccess,
   createDb,
   createId,
   deferWebhookTask,
@@ -10,37 +9,36 @@ import {
   domainAllowed,
   domainRefusal,
   addressParts,
-  oauthScope,
-  oauthScopeAnyOf,
   queueUserWebhookEvent,
-  requireAuth,
   uniqueConflict,
   userTargetRefusal,
   workspaceDomains,
-  zValidator,
 } from "@open-workspace/core/module";
 import type { AppEnv, Database } from "@open-workspace/core/module";
 import { teams, users } from "@open-workspace/core/schema";
-import { PEOPLE_READ_SCOPE } from "@open-workspace/core/shared";
+import { apiFailure } from "@open-workspace/core/shared/api";
 import { and, desc, eq, exists, isNull, ne, sql } from "drizzle-orm";
-import { Hono } from "hono";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
 
 import { isAliasTarget } from "../../shared/addresses";
 import type { MailboxDelivery } from "../../shared/addresses";
+import type {
+  AddressChange,
+  AddressInput,
+} from "../../shared/api/groups/mail-admin";
 import { forgetBackupHashes } from "../backups/mail-backup";
 import {
   mailboxAddressSql,
   mailboxKind,
   mailboxKindOrderSql,
 } from "../db/mailboxes";
-import { mailboxAccess, mailboxes } from "../db/schema";
+import { mailboxes } from "../db/schema";
 import { addForwardDestinations } from "../mail/forward-destinations";
 import { deleteMailboxStorage } from "../mail/mailbox-deletion";
 import { unlistedMailboxDomains } from "../mail/unlisted-domains";
-import { createMailboxSchema, updateMailboxSchema } from "./address-schemas";
+import { createMailboxSchema } from "./address-schemas";
 import {
   mailboxWebhookData,
   queueMailboxWebhookEvent,
@@ -57,15 +55,14 @@ async function mailboxRefusal(
   mailbox: { ownerUserId: string | null }
 ) {
   if (!mailbox.ownerUserId) {
-    return can(c, "manage_teams") ? null : forbidden(c);
+    return can(c, "manage_teams") ? null : forbidden();
   }
 
-  if (!can(c, "manage_people")) return forbidden(c);
+  if (!can(c, "manage_people")) return forbidden();
+
   const refusal = await userTargetRefusal(c, db, [mailbox.ownerUserId]);
 
-  return refusal
-    ? apiError(c, refusal.status, refusal.code, refusal.message)
-    : null;
+  return refusal ? apiFailure(refusal.code, refusal.message) : null;
 }
 
 /**
@@ -91,10 +88,8 @@ async function mailboxOwnership(db: Database, mailboxId: string) {
   return mailbox ?? null;
 }
 
-function forbidden(c: Context<AppEnv>) {
-  return apiError(
-    c,
-    403,
+function forbidden() {
+  return apiFailure(
     "FORBIDDEN",
     "You do not have permission to manage this mailbox"
   );
@@ -130,9 +125,9 @@ type Delivery = {
 
 /** What a create or update asks for; omitted fields keep `current`. */
 type DeliveryInput = {
-  delivery?: MailboxDelivery;
-  aliasOf?: string | null;
-  forwardTo?: string[] | null;
+  readonly delivery?: MailboxDelivery;
+  readonly aliasOf?: string | null;
+  readonly forwardTo?: readonly string[] | null;
   catchAll?: boolean;
 };
 
@@ -241,7 +236,14 @@ async function resolveDelivery(
     }
   }
 
-  return { delivery: { delivery, aliasOf, forwardTo, catchAll } };
+  return {
+    delivery: {
+      delivery,
+      aliasOf,
+      forwardTo: forwardTo ? [...forwardTo] : null,
+      catchAll,
+    },
+  };
 }
 
 /**
@@ -283,16 +285,6 @@ export async function announceAddressChanges(
   }
 
   await Promise.all(announced.map(({ id }) => mailboxSaved(env, id)));
-}
-
-/** Every mailbox a person can open: their own and their teams'. */
-export async function accessibleMailboxIds(db: Database, userId: string) {
-  const rows = await db
-    .select({ id: mailboxAccess.mailboxId })
-    .from(mailboxAccess)
-    .where(eq(mailboxAccess.userId, userId));
-
-  return rows.map((row) => row.id);
 }
 
 /**
@@ -589,8 +581,9 @@ export async function createMailboxAddress(
  * Personal addresses are managed with people, team addresses with teams.
  * Reading them needs only the person to manage either: an app's token sees
  * them with people.read, as it sees the people (core's /admin/state).
+ * The HttpApi runs it ahead of each address endpoint (api/mail-guard.ts).
  */
-const managesAddresses = createMiddleware<AppEnv>(async (c, next) => {
+export const managesAddresses = createMiddleware<AppEnv>(async (c, next) => {
   const manages =
     c.req.method === "GET"
       ? effectivePermissions(c.get("user")).some(
@@ -611,356 +604,330 @@ const managesAddresses = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
-export const mailboxAdminRoutes = new Hono<AppEnv>()
-  .use("/mailboxes", requireAuth, managesAddresses)
-  .use("/mailboxes/*", requireAuth, managesAddresses)
-  // Reading them is part of seeing the workspace; changing one is a
-  // person's (admin.people) or a team's (admin.teams), as the routes check.
-  .on("GET", "/mailboxes", oauthScope(PEOPLE_READ_SCOPE))
-  .on(
-    ["POST", "PATCH", "DELETE"],
-    ["/mailboxes", "/mailboxes/*"],
-    oauthScopeAnyOf("admin.people", "admin.teams")
-  )
-  .get("/mailboxes", async (c) => {
-    const db = createDb(c.env.DB);
+/** Administration's address list: every address, the workspace's domains, and domains no longer listed. */
+export async function listAddresses(env: Env) {
+  const db = createDb(env.DB);
 
-    const [rows, unlistedDomains] = await Promise.all([
-      db
-        .select({
-          id: mailboxes.id,
-          address: mailboxAddressSql,
-          displayName: mailboxes.displayName,
-          ownerUserId: mailboxes.ownerUserId,
-          teamId: mailboxes.teamId,
-          delivery: mailboxes.delivery,
-          listPosting: mailboxes.listPosting,
-          isPrimary: mailboxes.isPrimary,
-          aliasOf: mailboxes.aliasOf,
-          forwardTo: mailboxes.forwardTo,
-          catchAll: mailboxes.catchAll,
-          domain: mailboxes.domain,
-          createdByUserId: mailboxes.createdByUserId,
-          createdAt: mailboxes.createdAt,
-          updatedAt: mailboxes.updatedAt,
-        })
-        .from(mailboxes)
-        .orderBy(
-          mailboxKindOrderSql,
-          desc(mailboxes.isPrimary),
-          mailboxes.displayName
-        ),
-      unlistedMailboxDomains(c.env.DB),
-    ]);
+  const [rows, unlistedDomains] = await Promise.all([
+    db
+      .select({
+        id: mailboxes.id,
+        address: mailboxAddressSql,
+        displayName: mailboxes.displayName,
+        ownerUserId: mailboxes.ownerUserId,
+        teamId: mailboxes.teamId,
+        delivery: mailboxes.delivery,
+        listPosting: mailboxes.listPosting,
+        isPrimary: mailboxes.isPrimary,
+        aliasOf: mailboxes.aliasOf,
+        forwardTo: mailboxes.forwardTo,
+        catchAll: mailboxes.catchAll,
+        domain: mailboxes.domain,
+        createdByUserId: mailboxes.createdByUserId,
+        createdAt: mailboxes.createdAt,
+        updatedAt: mailboxes.updatedAt,
+      })
+      .from(mailboxes)
+      .orderBy(
+        mailboxKindOrderSql,
+        desc(mailboxes.isPrimary),
+        mailboxes.displayName
+      ),
+    unlistedMailboxDomains(env.DB),
+  ]);
 
-    return c.json({
-      ok: true as const,
-      mailboxes: rows.map((mailbox) => ({
-        ...mailbox,
-        kind: mailboxKind(mailbox.ownerUserId),
-      })),
-      /** The workspace's domains, primary first: where new addresses may go. */
-      domains: workspaceDomains(),
-      /**
-       * Domains of existing addresses that `domains` no longer lists. Those
-       * addresses keep working; no new address can be created on them.
-       */
-      unlistedDomains,
-    });
-  })
-  .post(
-    "/mailboxes",
-    changesAccess,
-    zValidator("json", createMailboxSchema),
-    async (c) => {
-      const input = c.req.valid("json");
-      const db = createDb(c.env.DB);
+  return {
+    ok: true as const,
+    mailboxes: rows.map((mailbox) => ({
+      ...mailbox,
+      kind: mailboxKind(mailbox.ownerUserId),
+    })),
+    /** The workspace's domains, primary first: where new addresses may go. */
+    domains: workspaceDomains(),
+    /**
+     * Domains of existing addresses that `domains` no longer lists. Those
+     * addresses keep working; no new address can be created on them.
+     */
+    unlistedDomains,
+  };
+}
 
-      const refused = await mailboxRefusal(c, db, {
-        ownerUserId: input.ownerUserId,
-      });
+/** Creates an address for the signed-in person, if they may manage its owner or team. */
+export async function createAddressFor(
+  c: Context<AppEnv>,
+  input: AddressInput
+) {
+  const db = createDb(c.env.DB);
 
-      if (refused) return refused;
+  const refused = await mailboxRefusal(c, db, {
+    ownerUserId: input.ownerUserId,
+  });
 
-      const created = await createMailboxAddress(
-        c.env,
-        db,
-        input,
-        c.get("user").id
+  if (refused) return refused;
+
+  const created = await createMailboxAddress(
+    c.env,
+    db,
+    // SAFETY: the endpoint's schema checked it by the same rules, and it is
+    // parsed again there (for module callers).
+    input as z.input<typeof createMailboxSchema>,
+    c.get("user").id
+  );
+
+  if ("refusal" in created) {
+    return apiFailure(
+      created.status === 409 ? "CONFLICT" : "BAD_REQUEST",
+      created.refusal
+    );
+  }
+
+  return { ok: true as const, mailboxId: created.mailboxId };
+}
+
+/** Changes an address: what the input leaves out stays as it is. */
+export async function updateAddress(
+  c: Context<AppEnv>,
+  mailboxId: string,
+  input: AddressChange
+) {
+  const db = createDb(c.env.DB);
+
+  const [mailbox] = await db
+    .select({
+      id: mailboxes.id,
+      domain: mailboxes.domain,
+      ownerUserId: mailboxes.ownerUserId,
+      teamId: mailboxes.teamId,
+      isPrimary: mailboxes.isPrimary,
+      delivery: mailboxes.delivery,
+      aliasOf: mailboxes.aliasOf,
+      forwardTo: mailboxes.forwardTo,
+      catchAll: mailboxes.catchAll,
+    })
+    .from(mailboxes)
+    .where(eq(mailboxes.id, mailboxId))
+    .limit(1);
+
+  if (!mailbox) return apiFailure("NOT_FOUND", "Mailbox not found");
+
+  const refused = await mailboxRefusal(c, db, mailbox);
+
+  if (refused) return refused;
+
+  if (mailbox.ownerUserId && input.teamId) {
+    return apiFailure(
+      "BAD_REQUEST",
+      "Personal mailbox access follows its owner"
+    );
+  }
+
+  if (input.teamId && !(await teamExists(db, input.teamId))) {
+    return apiFailure("BAD_REQUEST", "Unknown team");
+  }
+
+  const resolved = await resolveDelivery(db, input, {
+    id: mailbox.id,
+    domain: mailbox.domain,
+    ownerUserId: mailbox.ownerUserId,
+    teamId: input.teamId ?? mailbox.teamId,
+    current: mailbox,
+  });
+
+  if ("refusal" in resolved) {
+    return apiFailure("BAD_REQUEST", resolved.refusal);
+  }
+
+  const { delivery } = resolved;
+
+  if (mailbox.isPrimary && delivery.delivery !== "inbox") {
+    return apiFailure("BAD_REQUEST", "A primary address keeps its own mailbox");
+  }
+
+  if (delivery.delivery === "alias" || delivery.delivery === "forward") {
+    const [alias] = await db
+      .select({ id: mailboxes.id })
+      .from(mailboxes)
+      .where(eq(mailboxes.aliasOf, mailboxId))
+      .limit(1);
+
+    if (alias) {
+      return apiFailure(
+        "CONFLICT",
+        "Aliases deliver into this address; delete them first"
       );
-
-      if ("refusal" in created) {
-        return apiError(
-          c,
-          created.status,
-          created.status === 409 ? "CONFLICT" : "BAD_REQUEST",
-          created.refusal
-        );
-      }
-
-      return c.json({ ok: true as const, mailboxId: created.mailboxId }, 201);
     }
-  )
-  .patch(
-    "/mailboxes/:id",
-    changesAccess,
-    zValidator("json", updateMailboxSchema),
-    async (c) => {
-      const db = createDb(c.env.DB);
-      const mailboxId = c.req.param("id");
-      const input = c.req.valid("json");
+  }
 
-      const [mailbox] = await db
-        .select({
-          id: mailboxes.id,
-          domain: mailboxes.domain,
-          ownerUserId: mailboxes.ownerUserId,
-          teamId: mailboxes.teamId,
-          isPrimary: mailboxes.isPrimary,
-          delivery: mailboxes.delivery,
-          aliasOf: mailboxes.aliasOf,
-          forwardTo: mailboxes.forwardTo,
-          catchAll: mailboxes.catchAll,
-        })
-        .from(mailboxes)
-        .where(eq(mailboxes.id, mailboxId))
-        .limit(1);
+  const now = new Date();
 
-      if (!mailbox) return apiError(c, 404, "NOT_FOUND", "Mailbox not found");
-      const refused = await mailboxRefusal(c, db, mailbox);
-
-      if (refused) return refused;
-
-      if (mailbox.ownerUserId && input.teamId) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "Personal mailbox access follows its owner"
-        );
-      }
-
-      if (input.teamId && !(await teamExists(db, input.teamId))) {
-        return apiError(c, 400, "BAD_REQUEST", "Unknown team");
-      }
-
-      const resolved = await resolveDelivery(db, input, {
-        id: mailbox.id,
-        domain: mailbox.domain,
-        ownerUserId: mailbox.ownerUserId,
-        teamId: input.teamId ?? mailbox.teamId,
-        current: mailbox,
-      });
-
-      if ("refusal" in resolved) {
-        return apiError(c, 400, "BAD_REQUEST", resolved.refusal);
-      }
-
-      const { delivery } = resolved;
-
-      if (mailbox.isPrimary && delivery.delivery !== "inbox") {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "A primary address keeps its own mailbox"
-        );
-      }
-
-      if (delivery.delivery === "alias" || delivery.delivery === "forward") {
-        const [alias] = await db
+  // An address moving to another team takes its aliases along: an alias
+  // delivers only into an address of its own team.
+  const movedAliases =
+    input.teamId && input.teamId !== mailbox.teamId
+      ? await db
           .select({ id: mailboxes.id })
           .from(mailboxes)
           .where(eq(mailboxes.aliasOf, mailboxId))
-          .limit(1);
+      : [];
 
-        if (alias) {
-          return apiError(
-            c,
-            409,
-            "CONFLICT",
-            "Aliases deliver into this address; delete them first"
-          );
-        }
-      }
-
-      const now = new Date();
-
-      // An address moving to another team takes its aliases along: an alias
-      // delivers only into an address of its own team.
-      const movedAliases =
-        input.teamId && input.teamId !== mailbox.teamId
-          ? await db
-              .select({ id: mailboxes.id })
-              .from(mailboxes)
-              .where(eq(mailboxes.aliasOf, mailboxId))
-          : [];
-
-      // Another address may have become the domain's catch-all meanwhile.
-      const taken = await uniqueConflict(
-        () =>
-          db.batch([
-            db
-              .update(mailboxes)
-              .set({
-                // Drizzle leaves the columns of omitted (undefined) fields unchanged.
-                displayName: input.displayName,
-                teamId: input.teamId,
-                ...delivery,
-                listPosting: input.listPosting,
-                updatedAt: now,
-              })
-              .where(eq(mailboxes.id, mailboxId)),
-            ...movedAliases.map((alias) =>
-              db
-                .update(mailboxes)
-                .set({ teamId: input.teamId, updatedAt: now })
-                .where(eq(mailboxes.id, alias.id))
-            ),
-          ]),
-        {
-          [takenCatchAll]: `Another address is the catch-all for ${mailbox.domain}`,
-        }
-      );
-
-      if (taken) return apiError(c, 409, "CONFLICT", taken);
-
-      await announceAddressChanges(c.env, {
-        updated: [mailboxId, ...movedAliases.map((alias) => alias.id)],
-      });
-
-      return c.json({ ok: true as const });
+  // Another address may have become the domain's catch-all meanwhile.
+  const taken = await uniqueConflict(
+    () =>
+      db.batch([
+        db
+          .update(mailboxes)
+          .set({
+            // Drizzle leaves the columns of omitted (undefined) fields unchanged.
+            displayName: input.displayName,
+            teamId: input.teamId,
+            ...delivery,
+            listPosting: input.listPosting,
+            updatedAt: now,
+          })
+          .where(eq(mailboxes.id, mailboxId)),
+        ...movedAliases.map((alias) =>
+          db
+            .update(mailboxes)
+            .set({ teamId: input.teamId, updatedAt: now })
+            .where(eq(mailboxes.id, alias.id))
+        ),
+      ]),
+    {
+      [takenCatchAll]: `Another address is the catch-all for ${mailbox.domain}`,
     }
-  )
-  .post("/mailboxes/:id/primary", changesAccess, async (c) => {
-    const db = createDb(c.env.DB);
-    const mailboxId = c.req.param("id");
+  );
 
-    const [mailbox] = await db
-      .select({
-        ownerUserId: mailboxes.ownerUserId,
-        isPrimary: mailboxes.isPrimary,
-        delivery: mailboxes.delivery,
-      })
+  if (taken) return apiFailure("CONFLICT", taken);
+
+  await announceAddressChanges(c.env, {
+    updated: [mailboxId, ...movedAliases.map((alias) => alias.id)],
+  });
+
+  return { ok: true as const };
+}
+
+/** Makes a person's address their primary one, the address they sign in with. */
+export async function makePrimaryAddress(
+  c: Context<AppEnv>,
+  mailboxId: string
+) {
+  const db = createDb(c.env.DB);
+
+  const [mailbox] = await db
+    .select({
+      ownerUserId: mailboxes.ownerUserId,
+      isPrimary: mailboxes.isPrimary,
+      delivery: mailboxes.delivery,
+    })
+    .from(mailboxes)
+    .where(eq(mailboxes.id, mailboxId))
+    .limit(1);
+
+  if (!mailbox) return apiFailure("NOT_FOUND", "Mailbox not found");
+
+  const refused = await mailboxRefusal(c, db, mailbox);
+
+  if (refused) return refused;
+
+  const { ownerUserId } = mailbox;
+
+  if (!ownerUserId) {
+    return apiFailure("BAD_REQUEST", "Shared mailbox cannot be primary");
+  }
+
+  if (mailbox.isPrimary) return { ok: true as const };
+
+  if (mailbox.delivery !== "inbox") {
+    return apiFailure(
+      "BAD_REQUEST",
+      "Only an address with its own mailbox can be primary"
+    );
+  }
+
+  const now = new Date();
+
+  const targetExists = exists(
+    db
+      .select({ id: mailboxes.id })
       .from(mailboxes)
-      .where(eq(mailboxes.id, mailboxId))
-      .limit(1);
+      .where(
+        and(eq(mailboxes.id, mailboxId), eq(mailboxes.ownerUserId, ownerUserId))
+      )
+  );
 
-    if (!mailbox) return apiError(c, 404, "NOT_FOUND", "Mailbox not found");
-    const refused = await mailboxRefusal(c, db, mailbox);
+  let promoted: { id: string }[] = [];
+
+  const taken = await uniqueConflict(
+    async () => {
+      [, promoted] = await db.batch([
+        db
+          .update(mailboxes)
+          .set({ isPrimary: false, updatedAt: now })
+          .where(
+            and(
+              eq(mailboxes.ownerUserId, ownerUserId),
+              eq(mailboxes.isPrimary, true),
+              targetExists
+            )
+          ),
+        db
+          .update(mailboxes)
+          .set({ isPrimary: true, updatedAt: now })
+          .where(
+            and(
+              eq(mailboxes.id, mailboxId),
+              eq(mailboxes.ownerUserId, ownerUserId)
+            )
+          )
+          .returning({ id: mailboxes.id }),
+        // Their primary address is the one they sign in with.
+        db
+          .update(users)
+          .set({
+            email: sql`(select ${mailboxAddressSql} from ${mailboxes} where ${mailboxes.id} = ${mailboxId})`,
+            updatedAt: now,
+          })
+          .where(and(eq(users.id, ownerUserId), targetExists)),
+      ]);
+    },
+    { "users.email": "Someone else signs in with this address" }
+  );
+
+  if (taken) return apiFailure("CONFLICT", taken);
+
+  if (promoted.length === 0) {
+    return apiFailure("NOT_FOUND", "Mailbox not found");
+  }
+
+  // Mail's user.updated handler announces their addresses, both included.
+  deferWebhookTask((eventId) =>
+    queueUserWebhookEvent(c.env, "user.updated", ownerUserId, eventId)
+  );
+
+  return { ok: true as const };
+}
+
+/** Deletes an address, if the signed-in person may manage it; a primary one stays. */
+export async function deleteAddressFor(c: Context<AppEnv>, mailboxId: string) {
+  const db = createDb(c.env.DB);
+  const ownership = await mailboxOwnership(db, mailboxId);
+
+  if (ownership) {
+    const refused = await mailboxRefusal(c, db, ownership);
 
     if (refused) return refused;
+  }
 
-    const { ownerUserId } = mailbox;
+  const result = await deleteMailboxAddress(c.env, db, mailboxId);
 
-    if (!ownerUserId) {
-      return apiError(
-        c,
-        400,
-        "BAD_REQUEST",
-        "Shared mailbox cannot be primary"
-      );
-    }
-
-    if (mailbox.isPrimary) return c.json({ ok: true as const });
-
-    if (mailbox.delivery !== "inbox") {
-      return apiError(
-        c,
-        400,
-        "BAD_REQUEST",
-        "Only an address with its own mailbox can be primary"
-      );
-    }
-
-    const now = new Date();
-
-    const targetExists = exists(
-      db
-        .select({ id: mailboxes.id })
-        .from(mailboxes)
-        .where(
-          and(
-            eq(mailboxes.id, mailboxId),
-            eq(mailboxes.ownerUserId, ownerUserId)
-          )
-        )
+  if (result !== "deleted") {
+    return apiFailure(
+      "CONFLICT",
+      result === "primary"
+        ? "Primary mailbox cannot be deleted"
+        : "Mailbox changed; try deleting it again"
     );
+  }
 
-    let promoted: { id: string }[] = [];
-
-    const taken = await uniqueConflict(
-      async () => {
-        [, promoted] = await db.batch([
-          db
-            .update(mailboxes)
-            .set({ isPrimary: false, updatedAt: now })
-            .where(
-              and(
-                eq(mailboxes.ownerUserId, ownerUserId),
-                eq(mailboxes.isPrimary, true),
-                targetExists
-              )
-            ),
-          db
-            .update(mailboxes)
-            .set({ isPrimary: true, updatedAt: now })
-            .where(
-              and(
-                eq(mailboxes.id, mailboxId),
-                eq(mailboxes.ownerUserId, ownerUserId)
-              )
-            )
-            .returning({ id: mailboxes.id }),
-          // Their primary address is the one they sign in with.
-          db
-            .update(users)
-            .set({
-              email: sql`(select ${mailboxAddressSql} from ${mailboxes} where ${mailboxes.id} = ${mailboxId})`,
-              updatedAt: now,
-            })
-            .where(and(eq(users.id, ownerUserId), targetExists)),
-        ]);
-      },
-      { "users.email": "Someone else signs in with this address" }
-    );
-
-    if (taken) return apiError(c, 409, "CONFLICT", taken);
-
-    if (promoted.length === 0) {
-      return apiError(c, 404, "NOT_FOUND", "Mailbox not found");
-    }
-
-    // Mail's user.updated handler announces their addresses, both included.
-    deferWebhookTask((eventId) =>
-      queueUserWebhookEvent(c.env, "user.updated", ownerUserId, eventId)
-    );
-
-    return c.json({ ok: true as const });
-  })
-  .delete("/mailboxes/:id", changesAccess, async (c) => {
-    const db = createDb(c.env.DB);
-    const mailboxId = c.req.param("id");
-    const ownership = await mailboxOwnership(db, mailboxId);
-
-    if (ownership) {
-      const refused = await mailboxRefusal(c, db, ownership);
-
-      if (refused) return refused;
-    }
-
-    const result = await deleteMailboxAddress(c.env, db, mailboxId);
-
-    if (result !== "deleted") {
-      return apiError(
-        c,
-        409,
-        "CONFLICT",
-        result === "primary"
-          ? "Primary mailbox cannot be deleted"
-          : "Mailbox changed; try deleting it again"
-      );
-    }
-
-    return c.json({ ok: true as const, mailboxId });
-  });
+  return { ok: true as const, mailboxId };
+}

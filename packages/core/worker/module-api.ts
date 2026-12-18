@@ -54,7 +54,7 @@ export {
 
 // A route that may change who may use which SSO app (an address someone
 // signs in with): once it succeeded, the apps follow.
-export { changesAccess } from "./admin/access-changes";
+export { changesAccess, followAccessChange } from "./admin/access-changes";
 
 export {
   can,
@@ -196,3 +196,23 @@ export {
   type AiObjectRequest,
   type AiObjectRunner,
 } from "./ai/generate";
+
+/** For a module's HttpApi (`WorkspaceModule.httpApi`): the request's context, error helpers and its type. */
+export type { MountedApi } from "./api/endpoints";
+
+export {
+  fail,
+  plainJson,
+  requireSession,
+  run,
+  translateErrors,
+  WorkerRequest,
+} from "./api/request";
+
+/** Decode failures as BAD_REQUEST sentences: `.middleware(ReadableInput)` on a group, `ReadableInputLive` in its handlers. */
+export { ReadableInputLive } from "./api/readable-input";
+
+/** A Hono guard middleware run inside an HttpApi middleware, and payloads that don't decode answered as zod did. */
+export { honoGuard } from "./api/admin-access";
+
+export { readableDecodeErrors } from "./api/validation";

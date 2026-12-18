@@ -189,11 +189,6 @@ export function coveredScopes(user: ScopeUser, scopes: readonly string[]) {
   );
 }
 
-/** The scope that hands an app `permission`, if any. */
-export function permissionScope(permission: string) {
-  return workspacePermissions().find((item) => item.id === permission)?.scope;
-}
-
 /** Scopes as the consent screen and settings show them, in catalog order. */
 export function scopeInfo(ids: readonly string[]) {
   return scopeDefinitions()

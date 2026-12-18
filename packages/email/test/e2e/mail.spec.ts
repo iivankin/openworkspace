@@ -3,11 +3,23 @@ import { expect, test } from "playwright/test";
 import type { Locator, Page, Route } from "playwright/test";
 import { z } from "zod";
 
+import {
+  attachFiles,
+  insertImages,
+  openDemoMail,
+  restoreDemoInbox,
+  searchMail,
+} from "./demo.ts";
+
 /** Where the browser PUTs attachments locally: the mail bucket's presigned URLs on Alchemy's local S3 endpoint. */
 const LOCAL_S3_PATH = "/cdn-cgi/local/r2/s3/";
 
+// One stack serves the run: what a test moved goes back, even when it fails.
+test.afterEach(({ page }) => restoreDemoInbox(page));
+
+/** The mailboxes and the open mailbox's folders, above the list. */
 function mailNavigation(page: Page) {
-  return page.getByRole("navigation", { name: "Mailboxes and folders" });
+  return page.getByRole("navigation", { name: /^(Mailboxes|Folders)$/u });
 }
 
 /** Selects these conversations in the list, one click after another. */
@@ -27,7 +39,7 @@ const conversationBodySchema = z.looseObject({
 const readChangeSchema = z.object({ isRead: z.boolean() });
 
 function folderButton(page: Page, name: string) {
-  return mailNavigation(page).getByRole("button", {
+  return mailNavigation(page).getByRole("link", {
     name: new RegExp(`^${name}`, "u"),
   });
 }
@@ -41,8 +53,7 @@ async function expandMessage(message: Locator) {
 }
 
 test("opens the seeded inbox and reads a message", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(
     page.getByText("The craft behind fast software", { exact: true })
@@ -53,7 +64,7 @@ test("opens the seeded inbox and reads a message", async ({ page }) => {
     .click();
   await expect(
     page
-      .getByRole("article")
+      .getByRole("region", { name: "Conversation" })
       .getByRole("heading", { name: "The craft behind fast software" })
   ).toBeVisible();
   await expect(
@@ -76,11 +87,179 @@ test("opens the seeded inbox and reads a message", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("replying to another message asks before it replaces the reply", async ({
+  page,
+}) => {
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: "Open The craft behind fast software" })
+    .click();
+
+  const older = page.locator('[data-message-id="msg_demo_01"]');
+  const newer = page.locator('[data-message-id="msg_demo_07"]');
+  const body = page.getByRole("textbox", { name: "Reply" });
+
+  const replyTo = async (message: Locator) => {
+    await expandMessage(message);
+    await message.getByRole("button", { name: /to this message$/u }).click();
+  };
+
+  const saved = (text: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().includes("/api/mail/drafts/") &&
+        (response.request().postData() ?? "").includes(text)
+    );
+
+  // An empty reply makes way without asking.
+  await replyTo(newer);
+  await expect(body).toBeVisible();
+  await replyTo(older);
+  await expect(page.getByText("Replying to Kai Lindqvist")).toBeVisible();
+
+  await replyTo(newer);
+  await expect(page.getByText("Replying to Kai Lindqvist")).toBeHidden();
+  const first = saved("first reply text");
+  await body.fill("first reply text");
+  expect((await first).status()).toBe(200);
+
+  const ask = page.getByRole("alertdialog", {
+    name: "Discard your draft reply?",
+  });
+
+  await replyTo(older);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toBeHidden();
+  await expect(body).toHaveText("first reply text");
+
+  await replyTo(older);
+  await ask.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByText("Replying to Kai Lindqvist")).toBeVisible();
+  await expect(body).toHaveText("");
+
+  // The conversation's one reply draft is this one now: it saves.
+  const second = saved("second reply text");
+  await body.fill("second reply text");
+  const kept = await second;
+  expect(kept.status()).toBe(200);
+  await expect(page.getByText(/changed in another window/u)).toHaveCount(0);
+  // Other tests reply in this conversation too.
+  await page.request.delete(kept.url());
+});
+
+test("another reply action from the menu switches the open reply, keeping its text", async ({
+  page,
+}) => {
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: "Open Your Workers architecture review" })
+    .click();
+
+  const message = page.locator('[data-message-id="msg_demo_02"]');
+  const body = page.getByRole("textbox", { name: "Reply" });
+
+  const saved = (text: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().includes("/api/mail/drafts/") &&
+        (response.request().postData() ?? "").includes(text)
+    );
+
+  await message.getByRole("button", { name: "Reply to this message" }).click();
+  const first = saved("menu reply text");
+  await body.fill("menu reply text");
+  expect((await first).status()).toBe(200);
+
+  // The same draft takes the action: no second reply draft is made.
+  await message.getByRole("button", { name: "More actions" }).click();
+  await page
+    .getByRole("menuitem", { name: "Reply all to this message" })
+    .click();
+  await expect(body).toHaveText("menu reply text");
+
+  const next = saved("menu reply text, again");
+  await body.fill("menu reply text, again");
+  const kept = await next;
+  expect(kept.status()).toBe(200);
+  await expect(page.getByText(/changed in another window/u)).toHaveCount(0);
+  await page.request.delete(kept.url());
+});
+
+test("a reply action asked again switches back after the reply's own picker", async ({
+  page,
+}) => {
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: "Open Your Workers architecture review" })
+    .click();
+
+  const message = page.locator('[data-message-id="msg_demo_02"]');
+  const form = page.getByRole("region", { name: "Reply", exact: true });
+  const mode = form.getByRole("button", { name: "Reply mode" });
+
+  await message.getByRole("button", { name: "Reply to this message" }).click();
+  await expect(mode).toHaveText(/^Reply$/u);
+  await mode.click();
+  await page.getByRole("menuitem", { name: /^Reply all/u }).click();
+  await expect(mode).toHaveText(/Reply all/u);
+
+  // The message's Reply asks again: the reply takes it, though it asked so before.
+  await message.getByRole("button", { name: "Reply to this message" }).click();
+  await expect(mode).toHaveText(/^Reply$/u);
+
+  await form.getByRole("button", { name: "Discard reply" }).click();
+});
+
+test("a reply emptied after its first save is still blank to discard", async ({
+  page,
+}) => {
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: "Open Your Workers architecture review" })
+    .click();
+
+  const message = page.locator('[data-message-id="msg_demo_02"]');
+  const form = page.getByRole("region", { name: "Reply", exact: true });
+  const body = form.getByRole("textbox", { name: "Reply" });
+
+  // Reply, not the message's default (Reply all).
+  await message.getByRole("button", { name: "Reply to this message" }).click();
+
+  let savedOnce = false;
+
+  const saved = page.waitForResponse((r) => {
+    const done =
+      r.request().method() === "PUT" &&
+      new URL(r.url()).pathname.startsWith("/api/mail/drafts/");
+
+    savedOnce ||= done;
+
+    return done;
+  });
+
+  // The conversation's page, read again after the save, holds the draft.
+  const reread = page.waitForResponse(
+    (r) =>
+      savedOnce &&
+      new URL(r.url()).pathname ===
+        "/api/mail/conversations/conv_demo_edgeworks"
+  );
+
+  await body.fill("For a moment");
+  expect((await saved).status()).toBe(200);
+  await reread;
+  await body.fill("");
+  await form.getByRole("button", { name: "Discard reply" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(form).toHaveCount(0);
+});
+
 test("a conversation opens with its header where it stays", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
 
   const row = page.getByRole("button", {
     name: "Open Friday launch checklist",
@@ -109,8 +288,13 @@ test("a conversation opens with its header where it stays", async ({
       draftLists.push(request.url());
     }
   });
+
   const loading = page.getByRole("region", { name: "Loading conversation" });
-  const conversation = page.getByRole("article");
+
+  const conversation = page.getByRole("region", {
+    name: "Conversation",
+    exact: true,
+  });
 
   const heading = (scope: Locator) =>
     scope.getByRole("heading", { name: "Friday launch checklist" });
@@ -123,6 +307,16 @@ test("a conversation opens with its header where it stays", async ({
   // The list's text preview is not shown in place of the body.
   await expect(loading.getByText("I grouped the remaining work")).toHaveCount(
     0
+  );
+
+  // On a phone the reader slides in: measured once it's in place.
+  await loading.evaluate((element) =>
+    Promise.all(
+      element
+        .getAnimations({ subtree: false })
+        .concat(element.parentElement?.getAnimations() ?? [])
+        .map((animation) => animation.finished)
+    )
   );
 
   const loadingBoxes = [
@@ -140,105 +334,6 @@ test("a conversation opens with its header where it stays", async ({
     await sender(conversation).boundingBox(),
   ]).toEqual(loadingBoxes);
   expect(draftLists).toEqual([]);
-});
-
-test("opens mailboxes, folders and conversations from their paths", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-
-  // A folder id with a space, and a conversation in it.
-  await page.goto("/mail/mbx_demo_personal/Pitch%20Decks/conv_demo_vertex");
-  await expect(
-    page
-      .getByRole("article")
-      .getByRole("heading", { name: "interaction details" })
-  ).toBeVisible();
-  await expect(page).toHaveURL(
-    /\/mail\/mbx_demo_personal\/Pitch%20Decks\/conv_demo_vertex$/u
-  );
-
-  // The Inbox has no folder segment; an unknown folder falls back to it.
-  await page.goto("/mail/mbx_demo_personal/inbox");
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  await page.goto("/mail/mbx_demo_personal/no-such-folder/conv_demo_vertex");
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  await expect(
-    page.getByRole("heading", { name: "Inbox" }).first()
-  ).toBeVisible();
-
-  await page.goto("/mail/mbx_demo_support/sent");
-  await expect(
-    page.getByRole("heading", { name: "Sent" }).first()
-  ).toBeVisible();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_support\/sent$/u);
-});
-
-test("switches apps from the header, with Git still to come", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "The header switcher is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Switch app, now Mail" }).click();
-  await expect(page.getByRole("menuitem", { name: "Mail" })).toBeVisible();
-  const git = page.getByRole("menuitem", { name: "Git" });
-  await expect(git).toHaveAttribute("aria-disabled", "true");
-  await page.getByRole("menuitem", { name: "Mail" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-});
-
-test("phones switch apps from the app's name in the header", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile", "Mobile header assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-
-  const switcher = page.getByRole("button", { name: "Switch app, now Mail" });
-  await expect(switcher).toHaveText("Mail");
-  await switcher.click();
-  await expect(page.getByRole("menuitem", { name: "Mail" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Git" })).toHaveAttribute(
-    "aria-disabled",
-    "true"
-  );
-});
-
-test("the account menu is the profile, a theme row, settings and sign-out", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-  await page.getByRole("button", { name: /^Account:/u }).click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeVisible();
-  await expect(
-    menu.getByRole("menuitem", { name: "Administration" })
-  ).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
-  // Apps have their own switcher now.
-  await expect(menu.getByRole("menuitem", { name: "Mail" })).toHaveCount(0);
-
-  const theme = menu.getByRole("group", { name: "Theme" });
-  await expect(theme.getByRole("menuitemradio")).toHaveCount(3);
-  await theme.getByRole("menuitemradio", { name: "Dark" }).click();
-  // Choosing a theme keeps the menu open.
-  await expect(
-    theme.getByRole("menuitemradio", { name: "Dark" })
-  ).toHaveAttribute("aria-checked", "true");
-  await expect(page.locator("html")).toHaveClass(/dark/u);
-  await theme.getByRole("menuitemradio", { name: "Light" }).click();
-  await expect(page.locator("html")).not.toHaveClass(/dark/u);
 });
 
 test("renders only meaningful sanitized HTML without loading remote images", async ({
@@ -288,8 +383,7 @@ test("renders only meaningful sanitized HTML without loading remote images", asy
 
     await route.fulfill({ response, json: body });
   });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.evaluate(() => {
     document.body.dataset.plainFallbackSeen = "no";
 
@@ -374,8 +468,7 @@ test("opens outbound delivery details without crashing", async ({
     testInfo.project.name !== "desktop",
     "Delivery menu behavior is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open The craft behind fast software" })
     .click();
@@ -394,8 +487,7 @@ test("opens outbound delivery details without crashing", async ({
 });
 
 test("searches message bodies across the selected folder", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.waitForURL(/\/mail\//u);
 
   // An older, already read message would normally open collapsed.
@@ -410,16 +502,7 @@ test("searches message bodies across the selected folder", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /^Open Friday launch checklist/u })
   ).toBeVisible();
-  const search = page.locator('input[placeholder="Search in Inbox"]:visible');
-  await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/mail/conversations") &&
-        response.url().includes("search=three") &&
-        response.ok()
-    ),
-    search.fill("three decisions"),
-  ]);
+  await searchMail(page, "three decisions");
 
   await expect(
     page.getByText("The craft behind fast software", { exact: true })
@@ -438,10 +521,90 @@ test("searches message bodies across the selected folder", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("Back and Forward restore each folder's search", async ({ page }) => {
+  const results = (words: string) =>
+    page.getByText(`Results for “${words}”`, { exact: true });
+
+  await openDemoMail(page);
+  await expect(
+    page.getByRole("button", { name: /^Open Friday launch checklist/u })
+  ).toBeVisible();
+  await searchMail(page, "three decisions");
+  await expect(page).toHaveURL(/\/mbx_demo_personal\?q=three\+decisions$/u);
+
+  // The search goes along to Sent, which is searched for something else.
+  await page
+    .getByRole("navigation", { name: "Folders" })
+    .getByRole("link", { name: /^Sent\b/u })
+    .click();
+  await expect(page).toHaveURL(/\/sent\?q=three\+decisions$/u);
+  await searchMail(page, "invoice");
+  await expect(page).toHaveURL(/\/sent\?q=invoice$/u);
+
+  // Back first reopens the finder with what was typed, over the last search.
+  const finder = page.getByRole("combobox", { name: "Search" });
+  await page.goBack();
+  await expect(finder).toHaveValue("invoice");
+  await page.goBack();
+  await expect(finder).toBeHidden();
+  await expect(page).toHaveURL(/\/sent\?q=three\+decisions$/u);
+  await expect(results("three decisions")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/mbx_demo_personal\?q=three\+decisions$/u);
+  await expect(results("three decisions")).toBeVisible();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "three decisions" })
+  ).toBeVisible();
+
+  await page.goForward();
+  await page.goForward();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/sent\?q=invoice$/u);
+  await expect(results("invoice")).toBeVisible();
+  await page.reload();
+  await expect(results("invoice")).toBeVisible();
+});
+
+test("the list's width follows its handle and is remembered", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Phones have no handle");
+  await openDemoMail(page);
+
+  const handle = page.getByRole("separator", {
+    name: "Resize conversation list",
+  });
+
+  const list = page.locator(".mx-list-pane");
+  const width = async () => (await list.boundingBox())?.width ?? 0;
+  const start = await width();
+
+  await handle.focus();
+  await handle.press("ArrowRight");
+  await expect.poll(width).toBe(start + 32);
+  await expect(handle).toHaveAttribute("aria-valuenow", String(start + 32));
+
+  const box = await handle.boundingBox();
+
+  if (!box) throw new Error("The handle has no box");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await expect.poll(width).toBe(start + 132);
+
+  await page.reload();
+  await expect.poll(width).toBe(start + 132);
+
+  await handle.dblclick();
+  await expect.poll(width).toBe(start);
+});
+
 test("opens a responsive composer", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "Mobile layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -451,48 +614,36 @@ test("opens a responsive composer", async ({ page }, testInfo) => {
   ).toBeVisible();
   await page.getByRole("button", { name: "Cc", exact: true }).click();
   await page.getByRole("button", { name: "Bcc", exact: true }).click();
+  // Each field is labelled where it starts.
   await expect(
-    composer.locator("span").filter({ hasText: /^Cc$/u })
+    composer.locator("label").filter({ hasText: /^Cc$/u })
   ).toBeVisible();
   await expect(
-    composer.locator("span").filter({ hasText: /^Bcc$/u })
+    composer.locator("label").filter({ hasText: /^Bcc$/u })
   ).toBeVisible();
 });
 
-test("phones switch mailboxes from the start of the dock", async ({
+test("phones switch mailboxes from the strip and its sheet", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "Mobile layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  // The list is titled with the folder, under a quiet line naming its mailbox.
+  await openDemoMail(page);
+  // The list is titled with the folder; the strip above it marks the mailbox.
   const list = page.getByRole("region", { name: "Conversation list" });
   const title = list.getByRole("heading", { level: 1 });
   await expect(title).toHaveText("Inbox");
-  const caption = title.locator("xpath=preceding-sibling::p");
-  await expect(caption).toHaveText("sam@demo.example");
-  await expect(
-    list.getByRole("button", { name: /^(Switch mailbox|Mailbox:)/u })
-  ).toHaveCount(0);
+  const strip = list.getByRole("navigation", { name: "Mailboxes" });
+
+  const current = (name: RegExp) =>
+    strip
+      .getByRole("link", { name })
+      .and(page.locator('[aria-current="page"]'));
+
+  await expect(current(/^Sam Brooks/u)).toBeVisible();
   await expect(page.getByText("From · Subject")).toBeHidden();
 
-  // The dock reads mailbox, then folders; the mailbox stays put while folders scroll.
-  const dock = page.getByRole("navigation", { name: "Mailbox and folders" });
-
-  const switcher = dock.getByRole("button", {
-    name: /^Mailbox: Sam Brooks/u,
-  });
-
-  await expect(dock.getByRole("button").first()).toHaveAccessibleName(
-    /^Mailbox: Sam Brooks/u
-  );
-  await expect(switcher).toHaveAccessibleName(
-    "Mailbox: Sam Brooks, unread mail in other mailboxes"
-  );
-  await dock.locator("[data-dock-scroller]").evaluate((scroller) => {
-    scroller.scrollLeft = scroller.scrollWidth;
-  });
+  // The switcher sits at the end of the strip, in reach.
+  const switcher = strip.getByRole("button", { name: "Switch mailbox" });
   await expect(switcher).toBeInViewport({ ratio: 1 });
 
   // Back closes the sheet without leaving the folder.
@@ -508,26 +659,20 @@ test("phones switch mailboxes from the start of the dock", async ({
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
 
   // A folder the other mailbox lacks lands on its Inbox.
-  await dock.getByRole("button", { name: /^Pitch Decks/u }).click();
+  const folders = list.getByRole("navigation", { name: "Folders" });
+  await folders.getByRole("link", { name: /^Pitch Decks/u }).click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/Pitch%20Decks$/u);
   await switcher.click();
   await sheet.getByRole("button", { name: /^Customer care/u }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_support$/u);
   await expect(title).toHaveText("Inbox");
-  // A shared mailbox is captioned with its name.
-  await expect(caption).toHaveText("Customer care");
-  // The switcher the sheet opened from goes while the mailbox loads: the
-  // list takes focus.
-  await expect(list).toBeFocused();
-  await expect(
-    dock.getByRole("button", { name: /^Mailbox: Customer care/u })
-  ).toBeVisible();
+  await expect(current(/^Customer care/u)).toBeVisible();
 
   // A folder both have stays open.
-  await dock.getByRole("button", { name: "Sent", exact: true }).click();
+  await folders.getByRole("link", { name: "Sent", exact: true }).click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_support\/sent$/u);
-  await dock.getByRole("button", { name: /^Mailbox:/u }).click();
+  await switcher.click();
   await sheet.getByRole("button", { name: /^Sam Brooks/u }).click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/sent$/u);
   await expect(title).toHaveText("Sent");
@@ -538,10 +683,10 @@ test("phones switch mailboxes from the start of the dock", async ({
   await expect(sheet).toBeHidden();
 
   // The close button and Escape close it too.
-  await dock.getByRole("button", { name: /^Mailbox:/u }).click();
+  await switcher.click();
   await sheet.getByRole("button", { name: "Close mailboxes" }).click();
   await expect(sheet).toBeHidden();
-  await dock.getByRole("button", { name: /^Mailbox:/u }).click();
+  await switcher.click();
   await expect(sheet).toBeVisible();
   await expect(page).toHaveURL(
     /\/mail\/mbx_demo_support\/sent\?sheet=mailboxes$/u
@@ -558,15 +703,13 @@ test("phones switch mailboxes from the start of the dock", async ({
   await expect(sheet).toBeVisible();
 });
 
-test("phones reach every folder from the dock", async ({ page }, testInfo) => {
+test("phones reach every folder from the pills", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "Mobile layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  const dock = page.getByRole("navigation", { name: "Mailbox and folders" });
-  // The mailbox, then system folders in the sidebar's order, then custom folders, then settings.
-  await expect(dock.getByRole("button")).toHaveText([
-    "SB",
+  await openDemoMail(page);
+  const list = page.getByRole("region", { name: "Conversation list" });
+  const pills = list.getByRole("navigation", { name: "Folders" });
+  // System folders in the sidebar's order, then custom folders.
+  await expect(pills.getByRole("link")).toHaveText([
     /^Inbox/u,
     "Sent",
     /^Drafts/u,
@@ -575,31 +718,26 @@ test("phones reach every folder from the dock", async ({ page }, testInfo) => {
     "Trash",
     /^Product/u,
     /^Pitch Decks/u,
-    "",
   ]);
-  await expect(dock.getByRole("button", { name: /^Inbox/u })).toHaveAttribute(
+  await expect(pills.getByRole("link", { name: /^Inbox/u })).toHaveAttribute(
     "aria-current",
     "page"
   );
 
   // A folder past the edge scrolls into reach and stays in view once open.
-  const pitchDecks = dock.getByRole("button", { name: /^Pitch Decks/u });
+  const pitchDecks = pills.getByRole("link", { name: /^Pitch Decks/u });
   await expect(pitchDecks).not.toBeInViewport();
   await pitchDecks.click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/Pitch%20Decks$/u);
   await expect(pitchDecks).toHaveAttribute("aria-current", "page");
   await expect(pitchDecks).toBeInViewport();
-  await expect(
-    page
-      .getByRole("region", { name: "Conversation list" })
-      .getByRole("heading", { level: 1 })
-  ).toHaveText("Pitch Decks");
+  await expect(list.getByRole("heading", { level: 1 })).toHaveText(
+    "Pitch Decks"
+  );
 
-  // The gear opens folder settings on top of everything.
-  await dock
-    .getByRole("button", { name: "Manage folders and AI sorting" })
-    .click();
-  const settings = page.getByRole("dialog", { name: "Folders & AI sorting" });
+  // Manage folders opens the folders on top of everything.
+  await list.getByRole("button", { name: "Manage folders" }).click();
+  const settings = page.getByRole("dialog", { name: "Folders" });
   await expect(settings).toBeVisible();
   await expect
     .poll(() =>
@@ -617,102 +755,11 @@ test("phones reach every folder from the dock", async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/Pitch%20Decks$/u);
 });
 
-test("a custom folder moves among the system folders", async ({
-  page,
-}, testInfo) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  const desktop = testInfo.project.name === "desktop";
-
-  // The sidebar (desktop) or the dock (phones) lists every folder in one order.
-  const folders = desktop
-    ? mailNavigation(page).locator("li li > button")
-    : page
-        .getByRole("navigation", { name: "Mailbox and folders" })
-        .locator(
-          "[data-dock-scroller] button[aria-label]:not([aria-haspopup])"
-        );
-
-  const ordered = (names: string[]) =>
-    names.map((name) => new RegExp(`^${name}`, "u"));
-
-  await expect(folders).toHaveText(
-    ordered([
-      "Inbox",
-      "Sent",
-      "Drafts",
-      "Archive",
-      "Spam",
-      "Trash",
-      "Product",
-      "Pitch Decks",
-    ])
-  );
-
-  await page
-    .getByRole("button", { name: "Manage folders and AI sorting" })
-    .filter({ visible: true })
-    .first()
-    .click();
-  const settings = page.getByRole("dialog", { name: "Folders & AI sorting" });
-  await expect(settings).toBeVisible();
-  // Inbox stays first and out of the list; system folders move but can't be renamed or deleted.
-  await expect(
-    settings.getByRole("button", { name: "Move Inbox up" })
-  ).toHaveCount(0);
-  await expect(
-    settings.getByRole("button", { name: "Rename Trash" })
-  ).toHaveCount(0);
-  await expect(
-    settings.getByRole("button", { name: "Delete Trash" })
-  ).toHaveCount(0);
-  await expect(
-    settings.getByRole("button", { name: "Move Sent up" })
-  ).toBeDisabled();
-
-  // Product goes above Trash, from the keyboard; focus stays on the arrow.
-  const up = settings.getByRole("button", { name: "Move Product up" });
-  await up.focus();
-  await page.keyboard.press("Enter");
-  await expect(up).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
-
-  await expect(folders).toHaveText(
-    ordered([
-      "Inbox",
-      "Sent",
-      "Drafts",
-      "Archive",
-      "Spam",
-      "Product",
-      "Trash",
-      "Pitch Decks",
-    ])
-  );
-  // The order is the mailbox's, so it holds after a reload.
-  await page.reload();
-  await expect(folders).toHaveText(
-    ordered([
-      "Inbox",
-      "Sent",
-      "Drafts",
-      "Archive",
-      "Spam",
-      "Product",
-      "Trash",
-      "Pitch Decks",
-    ])
-  );
-});
-
 test("a minimized composer keeps what was typed", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop composer assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const body = composer.getByRole("textbox", { name: "Message body" });
@@ -744,10 +791,9 @@ test("the desktop composer is a corner window the page stays usable beside", asy
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
 
-  const opener = mailNavigation(page).getByRole("button", {
+  const opener = page.getByRole("button", {
     name: "New message",
   });
 
@@ -757,7 +803,7 @@ test("the desktop composer is a corner window the page stays usable beside", asy
   await expect(to).toBeFocused();
 
   // Focus isn't trapped: Shift+Tab from its first control leaves it.
-  await composer.getByRole("button", { name: "Discard draft" }).focus();
+  await composer.getByRole("button").first().focus();
   await page.keyboard.press("Shift+Tab");
   await expect(composer).toBeVisible();
   expect(
@@ -787,8 +833,7 @@ test("the phone composer is a full-screen modal that Escape closes", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "Mobile layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   const opener = page.getByRole("button", { name: "New message" });
   await opener.click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -814,35 +859,11 @@ test("the phone composer is a full-screen modal that Escape closes", async ({
   await expect(opener).toBeFocused();
 });
 
-test("phones go back to the list, and Back opens the conversation again", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile", "Mobile layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-  await page
-    .getByRole("button", { name: "Open The craft behind fast software" })
-    .click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/inbox\/.+/u);
-
-  await page.getByRole("button", { name: "Back to list" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-
-  // Closing was a page of its own: the system Back gesture returns to the
-  // conversation, and once more to the list it opened from.
-  await page.goBack();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/inbox\/.+/u);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-});
-
 test("Back closes the original message, not the conversation", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Covered once");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open Your Workers architecture review" })
     .click();
@@ -868,6 +889,13 @@ test("Back closes the original message, not the conversation", async ({
   await expect(page).toHaveURL(
     /\/inbox\/conv_demo_edgeworks\?original=msg_demo_02$/u
   );
+  // The sheet takes focus as it opens. Until then focus is still on the
+  // closing menu's item, another layer, whose Escape the sheet leaves alone.
+  await expect
+    .poll(() =>
+      sheet.evaluate((dialog) => dialog.contains(document.activeElement))
+    )
+    .toBe(true);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/inbox\/conv_demo_edgeworks$/u);
@@ -893,9 +921,8 @@ test("desktop mail uses navbar navigation and a corner composer", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop layout assertion");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(mailNavigation(page)).toBeVisible();
+  await openDemoMail(page);
+  await expect(mailNavigation(page).first()).toBeVisible();
   await expect(folderButton(page, "Product")).toBeVisible();
   await expect(folderButton(page, "Pitch Decks")).toBeVisible();
   await expect(
@@ -904,6 +931,10 @@ test("desktop mail uses navbar navigation and a corner composer", async ({
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   await expect(composer).toBeVisible({ timeout: 10_000 });
+  // Measured once it has risen into place.
+  await composer.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished))
+  );
   const box = await composer.boundingBox();
   const { x, y, width, height } = required(box, "the composer's bounds");
   expect(width).toBeLessThanOrEqual(620);
@@ -919,8 +950,7 @@ test("empty composer stops before the send request and sends with just a file", 
     testInfo.project.name !== "desktop",
     "Client validation is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   await composer
@@ -944,7 +974,7 @@ test("empty composer stops before the send request and sends with just a file", 
     page.getByText("Add text or a file to the message before sending")
   ).toBeVisible();
   expect(sendRequests).toBe(0);
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "notes.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Notes"),
@@ -967,14 +997,17 @@ test("empty composer stops before the send request and sends with just a file", 
 test("saves a multibyte draft on pagehide when it exceeds the keepalive byte limit", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  // The clock stands still, so the autosave delay never runs out: only the
+  // page being hidden can save the draft.
+  await page.clock.install();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
 
   const body = page
     .getByRole("dialog", { name: "New message" })
     .getByRole("textbox", { name: "Message body" });
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 200));
   await body.fill("я".repeat(16_000));
 
   const saved = page.waitForResponse(
@@ -998,8 +1031,7 @@ test("saves a draft only once something is written, as it is when closed", async
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
 
   const signature = await page.request.put("/api/mail/signature", {
@@ -1050,11 +1082,37 @@ test("saves a draft only once something is written, as it is when closed", async
   }
 });
 
+test("keeps what was typed when the page is left at once", async ({
+  page,
+}, testInfo) => {
+  const subject = `Typed just before leaving ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+  // The clock stands still, so the autosave delay never runs out: only the
+  // page closing can save the draft.
+  await page.clock.install();
+  await openDemoMail(page);
+  await page.getByRole("button", { name: "New message" }).click();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 200));
+  await page
+    .getByRole("dialog", { name: "New message" })
+    .getByRole("textbox", { name: "Subject" })
+    .fill(subject);
+
+  await page.goto("/");
+  await page.clock.resume();
+  await page
+    .getByRole("navigation", { name: "Apps" })
+    .getByRole("link", { name: "Mail", exact: true })
+    .click();
+  await folderButton(page, "Drafts").click();
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^Open ${subject}`, "u") })
+  ).toBeVisible();
+});
+
 test("sending before autosave reuses the request after a lost response", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const recipient = composer.getByRole("combobox", { name: "To recipients" });
@@ -1084,7 +1142,10 @@ test("sending before autosave reuses the request after a lost response", async (
       // The server accepted the send, but both the response and the automatic retry were lost.
       await route.fulfill({
         status: 503,
-        json: { ok: false, error: { message: "Response lost" } },
+        json: {
+          ok: false,
+          error: { code: "UNAVAILABLE", message: "Response lost" },
+        },
       });
     } else {
       await route.fulfill({ response });
@@ -1112,8 +1173,7 @@ test("sending before autosave reuses the request after a lost response", async (
 test("autosave keeps later edits after losing a committed save response", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const body = composer.getByRole("textbox", { name: "Message body" });
@@ -1127,8 +1187,11 @@ test("autosave keeps later edits after losing a committed save response", async 
     { times: 1 }
   );
   await body.fill("Early draft");
+  // A toast says so (the composer's status line too).
   await expect(
-    page.getByText("Could not save the draft", { exact: true })
+    page
+      .getByRole("region", { name: "Notifications" })
+      .getByText("Could not save the draft", { exact: true })
   ).toBeVisible();
 
   const saved = page.waitForResponse(
@@ -1155,12 +1218,11 @@ test("a rejected send after switching mailboxes saves the original draft", async
     info.project.name !== "desktop",
     "Switches mailbox through the desktop sidebar"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "keep.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Keep this attachment"),
@@ -1233,8 +1295,7 @@ test("two reply boxes keep the first saved reply", async ({
   page,
   context,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Intro: design systems meetup/u })
     .click();
@@ -1288,14 +1349,57 @@ test("two reply boxes keep the first saved reply", async ({
   await expect(other.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
 });
 
+test("a reply discarded in another window leaves this one", async ({
+  page,
+  context,
+}) => {
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: /^Open Intro: design systems meetup/u })
+    .click();
+  await expect(page).toHaveURL(/\/inbox\/conv_demo_meetup$/u);
+  await page
+    .getByRole("button", { name: /^Reply/u })
+    .last()
+    .click();
+
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      new URL(r.url()).pathname.startsWith("/api/mail/drafts/")
+  );
+
+  await page
+    .getByRole("textbox", { name: "Reply" })
+    .fill("Written, then thrown away elsewhere");
+  expect((await saved).status()).toBe(200);
+
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(other.getByRole("textbox", { name: "Reply" })).toHaveText(
+    "Written, then thrown away elsewhere"
+  );
+  await other
+    .getByRole("button", { name: "Discard reply", exact: true })
+    .click();
+  await other
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Discard reply" })
+    .click();
+  await expect(other.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
+
+  await page.bringToFront();
+  await expect(page.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Reply to/u })).toBeVisible();
+});
+
 test("reopens a cached conversation while its saved reply refreshes", async ({
   page,
   context,
   isMobile,
 }) => {
   test.skip(isMobile, "Desktop reader and list are shown together");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   const draftUrl = `/api/mail/drafts/drf_${crypto.randomUUID()}?mailboxId=mbx_demo_personal`;
 
@@ -1356,7 +1460,7 @@ test("reopens a cached conversation while its saved reply refreshes", async ({
   await page
     .getByRole("button", { name: "Open Friday launch checklist" })
     .click();
-  const article = page.getByRole("article");
+  const article = page.getByRole("region", { name: "Conversation" });
 
   const heading = article.getByRole("heading", {
     name: "Friday launch checklist",
@@ -1376,8 +1480,7 @@ test("reopens a cached conversation while its saved reply refreshes", async ({
 });
 
 test("sending waits for the first draft save in flight", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   let releaseSave = () => {};
@@ -1441,8 +1544,7 @@ test("sending waits for the first draft save in flight", async ({ page }) => {
 test("bulk discard keeps the newer revision and discards the unchanged draft", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/mbx_demo_personal$/u);
 
   const path = () =>
@@ -1468,7 +1570,6 @@ test("bulk discard keeps the newer revision and discards the unchanged draft", a
     true
   );
   await page.goto("/mail/mbx_demo_personal/drafts");
-  await page.getByRole("button", { name: "Select", exact: true }).click();
   await selectConversations(page, ["Changed note", "Disposable note"]);
   expect((await save(first, "Updated note", "Newer revision", 1)).ok()).toBe(
     true
@@ -1478,7 +1579,7 @@ test("bulk discard keeps the newer revision and discards the unchanged draft", a
   const third = path();
   expect((await save(third, "Another draft", "New note", 0)).ok()).toBe(true);
   await expect(
-    page.getByRole("button", { name: "Deselect Updated note" })
+    page.getByRole("button", { name: "Select Updated note", pressed: true })
   ).toBeVisible();
 
   const discard = page.waitForRequest(
@@ -1499,8 +1600,7 @@ test("bulk discard keeps the newer revision and discards the unchanged draft", a
 test("opens a saved reply whose parent is on an earlier page", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/mbx_demo_personal$/u);
 
   const path = `/api/mail/drafts/drf_${crypto.randomUUID()}?mailboxId=mbx_demo_personal`;
@@ -1539,6 +1639,40 @@ test("opens a saved reply whose parent is on an earlier page", async ({
   await page.request.delete(path);
 });
 
+test("earlier messages that failed to load can be asked for again", async ({
+  page,
+}) => {
+  await openDemoMail(page);
+  // One message a page, and the first ask for the earlier page fails.
+  let failed = false;
+
+  await page.route("**/api/mail/conversations/conv_demo_launch?*", (route) => {
+    const url = new URL(route.request().url());
+
+    if (url.searchParams.has("cursor") && !failed) {
+      failed = true;
+
+      return route.fulfill({ status: 503 });
+    }
+
+    url.searchParams.set("limit", "1");
+
+    return route.continue({ url: url.href });
+  });
+  await page
+    .getByRole("button", { name: "Open The craft behind fast software" })
+    .click();
+  await page.getByRole("button", { name: "Load earlier messages" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Couldn't load earlier messages."
+  );
+  await page.getByRole("button", { name: "Retry earlier messages" }).click();
+  await expect(page.locator('[data-message-id="msg_demo_01"]')).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Retry earlier messages" })
+  ).toHaveCount(0);
+});
+
 test("reopens a draft from Drafts with what was last saved", async ({
   page,
 }, testInfo) => {
@@ -1546,8 +1680,7 @@ test("reopens a draft from Drafts with what was last saved", async ({
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
 
   const subject = `Reopened ${Date.now()}`;
@@ -1615,8 +1748,7 @@ test("acts on an open conversation where it is now, after a teammate moved it", 
     testInfo.project.name !== "desktop",
     "The reader bar is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Your Workers architecture review/u })
     .click();
@@ -1640,7 +1772,10 @@ test("acts on an open conversation where it is now, after a teammate moved it", 
   expect(moved.ok()).toBe(true);
 
   // The bar follows it to Trash, and Restore acts there.
-  const restore = page.getByRole("button", { name: "Restore conversation" });
+  const restore = page.getByRole("button", {
+    name: "Move conversation to Inbox",
+  });
+
   await expect(restore).toBeVisible();
   await restore.click();
   await expect
@@ -1658,99 +1793,19 @@ test("acts on an open conversation where it is now, after a teammate moved it", 
   ).toHaveCount(0);
 });
 
-test("a slow mailbox switch respects a later folder click", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "The desktop sidebar shows both mailboxes");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  const nav = mailNavigation(page);
-  const path = "**/api/mail/mailboxes/mbx_demo_support/folders";
-  let release = () => {};
-
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  await page.route(path, async (route) => {
-    await held;
-    await route.continue();
-  });
-  const received = page.waitForResponse(path);
-  await nav.getByRole("button", { name: /^Customer care/u }).click();
-  await expect(page).toHaveURL(/\/mbx_demo_support$/u);
-  await nav
-    .getByRole("button", { name: /^Sent\b/u })
-    .first()
-    .click();
-  const personalSent = /\/mbx_demo_personal\/sent$/u;
-  await expect(page).toHaveURL(personalSent);
-  release();
-  await received;
-  await expect(
-    page.getByRole("heading", { name: "Sent" }).first()
-  ).toBeVisible();
-  await expect(page).toHaveURL(personalSent);
-});
-
-test("keeps several mailboxes open in the sidebar", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "The sidebar tree is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  const nav = mailNavigation(page);
-
-  const expandSupport = nav.getByRole("button", {
-    name: "Expand Customer care",
-  });
-
-  await expect(expandSupport).toHaveAttribute("aria-expanded", "false");
-  await expandSupport.click();
-
-  // Both mailboxes list their folders; the personal one stays the active one.
-  await expect(
-    nav.getByRole("button", { name: "Collapse Customer care" })
-  ).toHaveAttribute("aria-expanded", "true");
-  await expect(
-    nav.getByRole("button", { name: /^Sam Brooks/u })
-  ).toHaveAttribute("aria-current", "true");
-  await expect(nav.getByText("support@demo.example")).toBeVisible();
-  await expect(nav.getByRole("button", { name: /^Inbox/u })).toHaveCount(2);
-
-  // A folder of the other open mailbox switches to it without closing the first.
-  await nav
-    .getByRole("button", { name: /^Inbox/u })
-    .nth(1)
-    .click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_support$/u);
-  await expect(nav.getByRole("button", { name: /^Inbox/u })).toHaveCount(2);
-
-  // Open mailboxes are remembered on this device.
-  await page.reload();
-  await expect(nav.getByRole("button", { name: /^Inbox/u })).toHaveCount(2);
-});
-
 test("shared mailbox reads only visible messages and shows every viewer", async ({
   page,
   browser,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop visibility behavior");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
 
-  const supportMailbox = mailNavigation(page).getByRole("button", {
+  const supportMailbox = mailNavigation(page).getByRole("link", {
     name: /^Customer care/u,
   });
 
   await expect(supportMailbox).toBeVisible();
-  await expect(
-    supportMailbox.getByLabel("3 unread in Customer care")
-  ).toBeVisible();
+  await expect(supportMailbox).toHaveAccessibleName("Customer care, 3 unread");
   await supportMailbox.click();
 
   await page.route(
@@ -1785,7 +1840,7 @@ test("shared mailbox reads only visible messages and shows every viewer", async 
         contentType: "application/json",
         body: JSON.stringify({
           ok: false,
-          error: { message: "Temporary read failure" },
+          error: { code: "UNAVAILABLE", message: "Temporary read failure" },
         }),
       });
 
@@ -1895,9 +1950,7 @@ test("closes the mailbox composer when switching mailboxes", async ({
     testInfo.project.name !== "desktop",
     "Composer routing is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   await composer
@@ -1905,7 +1958,7 @@ test("closes the mailbox composer when switching mailboxes", async ({
     .fill("Pinned draft");
 
   await mailNavigation(page)
-    .getByRole("button", { name: /^Customer care/u })
+    .getByRole("link", { name: /^Customer care/u })
     .click();
 
   await expect(page).toHaveURL(/\/mail\/mbx_demo_support$/u);
@@ -1927,8 +1980,7 @@ test("composer formats, autocompletes recipients, and uploads files immediately"
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -1959,7 +2011,7 @@ test("composer formats, autocompletes recipients, and uploads files immediately"
       response.status() === 201
   );
 
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "notes.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("composer upload"),
@@ -1974,7 +2026,7 @@ test("composer formats, autocompletes recipients, and uploads files immediately"
       response.status() === 201
   );
 
-  await composer.locator('input[type="file"][accept]').setInputFiles({
+  await insertImages(composer, {
     name: "pixel.png",
     mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB", "base64"),
@@ -2037,20 +2089,24 @@ test("composer formats, autocompletes recipients, and uploads files immediately"
           wrapper = wrapper.parentNode;
         }
 
-        if (
-          !parent ||
-          !selection?.isCollapsed ||
-          selection.anchorNode !== parent
-        ) {
-          return false;
-        }
+        if (!parent || !selection?.isCollapsed) return false;
 
         const imageIndex = Array.prototype.indexOf.call(
           parent.childNodes,
           wrapper
         );
 
-        return selection.anchorOffset === imageIndex + 1;
+        // Right after the image: between the paragraph's children, or at the
+        // start of the text that follows it.
+        if (selection.anchorNode === parent) {
+          return selection.anchorOffset === imageIndex + 1;
+        }
+
+        let next = wrapper?.nextSibling ?? null;
+
+        while (next && next.nodeType !== Node.TEXT_NODE) next = next.firstChild;
+
+        return selection.anchorNode === next && selection.anchorOffset === 0;
       })
     )
     .toBe(true);
@@ -2088,8 +2144,7 @@ test("retries upload finalization without uploading the file again", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop composer lifecycle");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2121,7 +2176,7 @@ test("retries upload finalization without uploading the file again", async ({
     await route.continue();
   });
 
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "finalize-retry.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("upload once"),
@@ -2140,8 +2195,7 @@ test("places a large linked attachment in the message and lets it move with the 
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2162,7 +2216,7 @@ test("places a large linked attachment in the message and lets it move with the 
   });
 
   const filename = "quarterly-video.mp4";
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: filename,
     mimeType: "video/mp4",
     buffer: Buffer.alloc(4_000_000, 1),
@@ -2260,8 +2314,7 @@ test("keeps an attachment position when preflight changes it into a link", async
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2293,7 +2346,7 @@ test("keeps an attachment position when preflight changes it into a link", async
   });
 
   const filename = "positioned.txt";
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: filename,
     mimeType: "text/plain",
     buffer: Buffer.from("positioned attachment"),
@@ -2326,8 +2379,7 @@ test("previews a large inline image as the link that will be sent", async ({
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2345,7 +2397,7 @@ test("previews a large inline image as the link that will be sent", async ({
     .fill("See image.");
 
   const filename = "large-inline.png";
-  await composer.locator('input[type="file"][accept]').setInputFiles({
+  await insertImages(composer, {
     name: filename,
     mimeType: "image/png",
     buffer: Buffer.alloc(4_000_000, 1),
@@ -2390,15 +2442,13 @@ test("counts only the files the message holds against its limits", async ({
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
-  const fileInput = composer.locator('input[type="file"]:not([accept])');
   const filename = "undo-reserved-video.mp4";
 
-  await fileInput.setInputFiles({
+  await attachFiles(composer, {
     name: filename,
     mimeType: "video/mp4",
     buffer: Buffer.alloc(4_000_000, 1),
@@ -2410,7 +2460,8 @@ test("counts only the files the message holds against its limits", async ({
     .click();
   await expect(linkedAttachment).toHaveCount(0);
 
-  await fileInput.setInputFiles(
+  await attachFiles(
+    composer,
     Array.from({ length: 10 }, (_, index) => ({
       name: `replacement-${index + 1}.txt`,
       mimeType: "text/plain",
@@ -2436,8 +2487,7 @@ test("does not discard submitted uploads while send is in flight", async ({
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2450,7 +2500,7 @@ test("does not discard submitted uploads while send is in flight", async ({
   await composer
     .getByRole("textbox", { name: "Message body" })
     .fill("Submission ownership");
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "claimed.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("claimed upload"),
@@ -2488,10 +2538,8 @@ test("does not discard submitted uploads while send is in flight", async ({
     composer.getByRole("button", { name: "Add attachments" })
   ).toBeDisabled();
 
+  // Files dropped on it are taken (and ignored while it sends), not opened by the browser.
   const preventedFileDrop = await composer.evaluate((dialog) => {
-    const form = dialog.querySelector("form");
-
-    if (!form) throw new Error("The composer has no form");
     const transfer = new DataTransfer();
     transfer.items.add(
       new File(["ignored"], "ignored.txt", {
@@ -2511,8 +2559,8 @@ test("does not discard submitted uploads while send is in flight", async ({
       dataTransfer: transfer,
     });
 
-    form.dispatchEvent(dragOver);
-    form.dispatchEvent(drop);
+    dialog.dispatchEvent(dragOver);
+    dialog.dispatchEvent(drop);
 
     return dragOver.defaultPrevented && drop.defaultPrevented;
   });
@@ -2532,8 +2580,7 @@ test("retries a transient send with the same request id", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop composer lifecycle");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2585,8 +2632,7 @@ test("retries a transient send with the same request id", async ({
 test("sends an attachment using its completed delivery check", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
@@ -2605,7 +2651,7 @@ test("sends an attachment using its completed delivery check", async ({
       response.url().endsWith("/attachment-preflight") && response.ok()
   );
 
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "notes.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("notes"),
@@ -2628,8 +2674,7 @@ test("cancels final attachment preflight when composer unmounts", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop composer lifecycle");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2648,7 +2693,7 @@ test("cancels final attachment preflight when composer unmounts", async ({
       response.url().endsWith("/attachment-preflight") && response.ok()
   );
 
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "cancelled-preflight.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("cancelled preflight"),
@@ -2698,7 +2743,7 @@ test("cancels final attachment preflight when composer unmounts", async ({
   );
 
   await mailNavigation(page)
-    .getByRole("button", { name: /^Customer care/u })
+    .getByRole("link", { name: /^Customer care/u })
     .click();
   await expect(composer).toHaveCount(0);
   releasePreflight();
@@ -2722,8 +2767,7 @@ test("cancels final attachment preflight when composer unmounts", async ({
 test("keeps the composer open until its attachment can be saved in Drafts", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const subject = `Keep the receipt ${Date.now()}`;
@@ -2744,7 +2788,7 @@ test("keeps the composer open until its attachment can be saved in Drafts", asyn
     "base64"
   );
 
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "receipt.png",
     mimeType: "image/png",
     buffer: bytes,
@@ -2820,14 +2864,15 @@ test("prints the displayed rich text of a sent message with translation off", as
       await route.fulfill({ response, json: body });
     }
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open The craft behind fast software" })
     .click();
   const message = page.locator('[data-message-id="msg_demo_07"]');
   await expect(
-    message.getByRole("link", { name: "Download report" })
+    message
+      .frameLocator("iframe[title^='HTML body']")
+      .getByRole("link", { name: "Download report" })
   ).toBeVisible();
   await message.getByRole("button", { name: "More actions" }).click();
   await expect(
@@ -2868,8 +2913,7 @@ test("prints a plain-text forward whose only content is the quoted message", asy
       await route.fulfill({ response, json: body });
     }
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open The craft behind fast software" })
     .click();
@@ -2884,8 +2928,7 @@ test("does not restart a retry after discarding the message", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop composer lifecycle");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal/u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2915,12 +2958,15 @@ test("does not restart a retry after discarding the message", async ({
   });
 
   const filename = "retry-close.txt";
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: filename,
     mimeType: "text/plain",
     buffer: Buffer.from("retry close"),
   });
-  await expect(composer.getByText("Failed", { exact: true })).toBeVisible();
+  // A failed file offers Retry beside it.
+  await expect(
+    composer.getByRole("button", { name: `Retry ${filename}` })
+  ).toBeVisible();
   expect(uploadIntents).toBe(1);
 
   let releaseDelete = () => {};
@@ -2969,8 +3015,7 @@ test("shows upload intent failures inside the attachment card", async ({
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
@@ -2981,8 +3026,9 @@ test("shows upload intent failures inside the attachment card", async ({
       return;
     }
 
+    // The status follows the code, as every API failure's does.
     await route.fulfill({
-      status: 500,
+      status: 400,
       contentType: "application/json",
       body: JSON.stringify({
         ok: false,
@@ -2992,7 +3038,7 @@ test("shows upload intent failures inside the attachment card", async ({
   });
 
   const filename = "intent-failure.txt";
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: filename,
     mimeType: "text/plain",
     buffer: Buffer.from("intent failure"),
@@ -3000,7 +3046,12 @@ test("shows upload intent failures inside the attachment card", async ({
   const card = composer.locator("[data-linked-attachment-node]");
   await expect(card).toContainText(filename);
   await expect(card).toContainText("Upload failed");
-  await expect(composer.getByText("Failed", { exact: true })).toBeVisible();
+  // The file's row says why, in the server's words.
+  await expect(
+    composer
+      .getByRole("list", { name: "Attachments" })
+      .getByText("Simulated intent failure")
+  ).toBeVisible();
 
   await composer.getByRole("button", { name: "Close composer" }).click();
 });
@@ -3013,8 +3064,7 @@ for (const field of ["Cc", "Bcc"] as const) {
     // message (workers-sdk#16789), so the send fails here; Cloudflare's
     // takes it. The stack tests give it a To (test/stack/mailbox.ts).
     test.fail(true, "Local Email Sending needs a To (workers-sdk#16789)");
-    await page.goto("/");
-    await page.getByRole("button", { name: "Open seeded local demo" }).click();
+    await openDemoMail(page);
     await expect(page).toHaveURL(/mbx_demo_personal$/u);
 
     const mailboxId = "mbx_demo_personal";
@@ -3087,8 +3137,7 @@ for (const field of ["Cc", "Bcc"] as const) {
 }
 
 test("offers Reply and Reply all on a group message", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open Your Workers architecture review" })
     .click();
@@ -3098,18 +3147,18 @@ test("offers Reply and Reply all on a group message", async ({ page }) => {
   await expect(
     message.getByRole("button", { name: "Reply to this message" })
   ).toBeVisible();
-  await expect(page.locator("form")).toHaveCount(0);
+  const replyForm = page.getByRole("region", { name: "Reply", exact: true });
+  await expect(replyForm).toHaveCount(0);
   // Secondary reply modes live in the message's More menu.
   await message.getByRole("button", { name: "More actions" }).click();
   await page
     .getByRole("menuitem", { name: "Reply all to this message" })
     .click();
   await expect(
-    page.locator("form").getByRole("button", { name: /Reply all/u })
-  ).toBeVisible();
+    replyForm.getByRole("button", { name: "Reply mode" })
+  ).toHaveText(/Reply all/u);
   await expect(page.getByText("2 people", { exact: true })).toBeVisible();
   await message.getByRole("button", { name: "Reply to this message" }).click();
-  const replyForm = page.locator("form");
   await replyForm.getByRole("button", { name: "Cc", exact: true }).click();
   const replyCc = replyForm.getByRole("combobox", { name: "Cc recipients" });
   await replyCc.fill("maya");
@@ -3127,7 +3176,7 @@ test("offers Reply and Reply all on a group message", async ({ page }) => {
       response.status() === 201
   );
 
-  const replyDropPrevented = await replyForm.evaluate((form) => {
+  const replyDropPrevented = await replyForm.evaluate((reply) => {
     const transfer = new DataTransfer();
     transfer.items.add(
       new File([new Uint8Array(4_000_000)], "reply-note.txt", {
@@ -3147,8 +3196,8 @@ test("offers Reply and Reply all on a group message", async ({ page }) => {
       dataTransfer: transfer,
     });
 
-    form.dispatchEvent(dragOver);
-    form.dispatchEvent(drop);
+    reply.dispatchEvent(dragOver);
+    reply.dispatchEvent(drop);
 
     return dragOver.defaultPrevented && drop.defaultPrevented;
   });
@@ -3164,137 +3213,19 @@ test("offers Reply and Reply all on a group message", async ({ page }) => {
     .pressSequentially("Following up privately.");
   await replyForm.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/mail\/[^/]+\/sent\/conv_[^/]+$/u);
+
+  // The sent message's HTML shows in its frame.
+  const sentBody = page
+    .getByLabel("Reading pane", { exact: true })
+    .frameLocator('iframe[title^="HTML body"]');
+
   await expect(
-    page
-      .getByLabel("Reading pane", { exact: true })
-      .getByText("Following up privately.", { exact: false })
+    sentBody.getByText("Following up privately.", { exact: false })
   ).toBeVisible();
   // As in a new message, the linked file is a download link in the text.
   await expect(
-    page.getByRole("link", { name: "reply-note.txt Download file" })
+    sentBody.getByRole("link", { name: /^reply-note\.txt\s*Download file/u })
   ).toBeVisible();
-});
-
-test("restores an archived conversation to the inbox", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "State transition is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await page
-    .getByRole("button", { name: "Open Friday launch checklist" })
-    .click();
-  await page.getByRole("button", { name: "Archive conversation" }).click();
-
-  await folderButton(page, "Archive").click();
-  await page.getByRole("button", { name: /Friday launch checklist/u }).click();
-  await page.getByRole("button", { name: "Restore conversation" }).click();
-
-  await folderButton(page, "Inbox").click();
-  await expect(
-    page.getByText("Friday launch checklist", { exact: true })
-  ).toBeVisible();
-});
-
-test("filters unread mail and applies bulk actions to loaded conversations", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "Bulk list actions are covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\//u);
-
-  const unreadButton = page.getByRole("button", {
-    name: "Unread",
-    exact: true,
-  });
-
-  const unreadRequest = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-
-    return (
-      response.request().method() === "GET" &&
-      url.pathname === "/api/mail/conversations" &&
-      url.searchParams.get("unreadOnly") === "true"
-    );
-  });
-
-  await unreadButton.click();
-  await unreadRequest;
-  await expect(unreadButton).toHaveAttribute("aria-pressed", "true");
-
-  // The filter is a segmented All/Unread control.
-  await page.getByRole("button", { name: "All", exact: true }).click();
-  await expect(unreadButton).toHaveAttribute("aria-pressed", "false");
-  await expect(
-    page.getByRole("button", { name: "Open The craft behind fast software" })
-  ).toBeVisible();
-
-  const loadedCount = await page
-    .getByRole("button", { name: /^Open /u })
-    .count();
-
-  expect(loadedCount).toBeGreaterThan(1);
-  await page.getByRole("button", { name: "Select", exact: true }).click();
-  await page
-    .getByRole("checkbox", { name: "Select loaded conversations" })
-    .click();
-  await expect(
-    page.getByText(`${loadedCount} selected`, { exact: true })
-  ).toBeVisible();
-  await page
-    .getByRole("checkbox", { name: "Deselect loaded conversations" })
-    .click();
-  await expect(page.getByText("0 selected", { exact: true })).toBeVisible();
-
-  const subjects = [
-    "The craft behind fast software",
-    "Your Workers architecture review",
-  ];
-
-  await selectConversations(page, subjects);
-
-  await expect(
-    page.getByRole("button", { name: "Move selected", exact: true })
-  ).toBeEnabled();
-  await page.getByRole("button", { name: "Archive selected" }).click();
-  await expect(
-    page.getByText("2 conversations archived", { exact: true })
-  ).toBeVisible();
-
-  await Promise.all(
-    subjects.map((subject) =>
-      expect(page.getByRole("button", { name: `Open ${subject}` })).toHaveCount(
-        0
-      )
-    )
-  );
-
-  await folderButton(page, "Archive").click();
-  await page.getByRole("button", { name: "Select", exact: true }).click();
-
-  await selectConversations(page, subjects);
-
-  await page.getByRole("button", { name: "Restore selected" }).click();
-  await expect(
-    page.getByText("2 conversations restored", { exact: true })
-  ).toBeVisible();
-
-  await folderButton(page, "Inbox").click();
-
-  await Promise.all(
-    subjects.map((subject) =>
-      expect(
-        page.getByRole("button", { name: `Open ${subject}` })
-      ).toBeVisible()
-    )
-  );
 });
 
 test("permanently deletes a selected conversation from Trash", async ({
@@ -3310,7 +3241,9 @@ test("permanently deletes a selected conversation from Trash", async ({
       (response) =>
         response.url().endsWith("/api/auth/mock/login") && response.ok()
     ),
-    page.getByRole("button", { name: "Open seeded local demo" }).click(),
+    page
+      .getByRole("button", { name: "Open the demo as an administrator" })
+      .click(),
   ]);
 
   const subject = `Permanent delete ${Date.now()}`;
@@ -3342,7 +3275,6 @@ test("permanently deletes a selected conversation from Trash", async ({
   await expect(
     page.getByRole("button", { name: `Open ${subject}` })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("button", { name: `Select ${subject}` }).click();
   await expect(
     page.getByRole("button", { name: "Move selected", exact: true })
@@ -3359,7 +3291,6 @@ test("permanently deletes a selected conversation from Trash", async ({
   await expect(
     page.getByRole("button", { name: `Open ${subject}` })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("button", { name: `Select ${subject}` }).click();
   const reader = await page.context().newPage();
   await reader.goto(`/mail/mbx_demo_personal/trash/${created.conversationId}`);
@@ -3406,8 +3337,7 @@ test("opens a forwarded message in the corner composer", async ({
     testInfo.project.name !== "desktop",
     "Composer path is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: "Open The craft behind fast software" })
     .click();
@@ -3415,7 +3345,7 @@ test("opens a forwarded message in the corner composer", async ({
   const message = page.locator('[data-message-id="msg_demo_01"]');
   await expandMessage(message);
   await message.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Forward this message" }).click();
+  await page.getByRole("menuitem", { name: "Forward", exact: true }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   await expect(composer).toBeVisible();
   await expect(
@@ -3446,23 +3376,6 @@ test("opens a forwarded message in the corner composer", async ({
   ).toContainText("Please review this.");
 });
 
-test("signs out without leaving stale mailbox state", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\//u);
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
-  const accountButton = page.getByRole("button", { name: /^Account:/u });
-  await accountButton.click();
-  const signOut = page.getByRole("menuitem", { name: "Sign out" });
-  await expect(signOut).toBeVisible();
-  await signOut.click();
-
-  await expect(
-    page.getByRole("heading", { name: "Sign in to your workspace" })
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Inbox" })).toHaveCount(0);
-});
-
 // The tests below change demo mail other tests read, so they run last.
 
 test("closing the composer goes back to where it opened", async ({
@@ -3472,9 +3385,7 @@ test("closing the composer goes back to where it opened", async ({
     testInfo.project.name !== "desktop",
     "Composer history is covered once"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
   await folderButton(page, "Archive").click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/archive$/u);
 
@@ -3547,9 +3458,7 @@ test("discarding the open draft from Drafts closes it without saving", async ({
     testInfo.project.name !== "desktop",
     "The corner composer beside the list"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
   await folderButton(page, "Drafts").click();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/drafts$/u);
   const composer = await compose(page);
@@ -3571,7 +3480,6 @@ test("discarding the open draft from Drafts closes it without saving", async ({
     }
   });
 
-  await page.getByRole("button", { name: "Select", exact: true }).click();
   await selectConversations(page, ["Discarded from the list"]);
   await page.getByRole("button", { name: "Discard selected drafts" }).click();
   await expect(page.getByText("1 draft discarded")).toBeVisible();
@@ -3581,35 +3489,6 @@ test("discarding the open draft from Drafts closes it without saving", async ({
   await page.waitForTimeout(500);
   expect(saves).toBe(0);
   await expect(page.getByText(/Could not save|another window/u)).toHaveCount(0);
-});
-
-test("Next takes the open conversation's place, and Back after closing reopens it", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "The reader bar is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await page
-    .getByRole("button", { name: /^Open Your Workers architecture review/u })
-    .click();
-  await expect(page).toHaveURL(/\/inbox\/conv_demo_edgeworks$/u);
-
-  await page.getByRole("button", { name: "Next conversation" }).click();
-  await expect(page).toHaveURL(/\/inbox\/conv_/u);
-  await expect(page).not.toHaveURL(/conv_demo_edgeworks/u);
-  const next = page.url();
-  await page.getByRole("button", { name: "Close reading pane" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-
-  // Back reopens the conversation Next went to, then the list: not the
-  // first conversation.
-  await page.goBack();
-  await expect(page).toHaveURL(next);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
 });
 
 /** The reading pane's scrolling box around the open conversation. */
@@ -3642,7 +3521,8 @@ test("Next opens the next conversation at its top", async ({
     const body = conversationBodySchema.parse(await response.json());
 
     for (const message of body.messages) {
-      message.bodyHtml = undefined;
+      // A plain-text message, as the server sends one.
+      message.bodyHtml = null;
       message.bodyText = Array.from(
         { length: 200 },
         (_, index) => `Long conversation line ${index + 1}`
@@ -3652,8 +3532,7 @@ test("Next opens the next conversation at its top", async ({
     await route.fulfill({ response, json: body });
   });
 
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Your Workers architecture review/u })
     .click();
@@ -3670,7 +3549,7 @@ test("Next opens the next conversation at its top", async ({
   await expect(page).not.toHaveURL(/conv_demo_edgeworks/u);
   await expect(
     page
-      .getByRole("article")
+      .getByRole("region", { name: "Conversation" })
       .getByRole("heading", { name: "Your Workers architecture review" })
   ).toHaveCount(0);
   await expect(
@@ -3683,10 +3562,9 @@ test("a message taller than the pane is read once scrolled through", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Read state is covered once");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await mailNavigation(page)
-    .getByRole("button", { name: /^Customer care/u })
+    .getByRole("link", { name: /^Customer care/u })
     .click();
 
   // The first message fills the pane; the unread one below it, received
@@ -3785,8 +3663,7 @@ test("the original message stays open as the composer's draft is first saved", a
     testInfo.project.name !== "desktop",
     "Desktop composer interactions"
   );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Your Workers architecture review/u })
     .click();
@@ -3811,8 +3688,9 @@ test("the original message stays open as the composer's draft is first saved", a
   await message.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Show original" }).click();
   await expect(sheet).toBeVisible();
-  await page.unroute("**/api/mail/drafts/**");
+  // Let them go before dropping the handler: unrouting settles held requests.
   await Promise.all(heldSaves.map((route) => route.continue()));
+  await page.unroute("**/api/mail/drafts/**");
 
   await expect(page).toHaveURL(/\?compose=new-drf_/u);
   await expect(sheet).toBeVisible();
@@ -3823,115 +3701,11 @@ test("the original message stays open as the composer's draft is first saved", a
   await expect(page).toHaveURL(/\/inbox\/conv_demo_edgeworks\?compose=/u);
 });
 
-test("Back after emptying Trash doesn't open the deleted conversation", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "Destructive action is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-
-  const subject = `Emptied ${Date.now()}`;
-
-  const sent = await page.request.post("/api/mail/messages", {
-    data: {
-      requestId: crypto.randomUUID(),
-      mailboxId: "mbx_demo_personal",
-      to: ["empty-test@example.com"],
-      cc: [],
-      bcc: [],
-      subject,
-      bodyText: "Temporary conversation used by the Empty Trash test.",
-      attachments: [],
-    },
-  });
-
-  expect(sent.ok()).toBe(true);
-
-  const { conversationId } = z
-    .object({ conversationId: z.string() })
-    .parse(await sent.json());
-
-  const trashed = await page.request.patch(
-    "/api/mail/conversations/bulk?mailboxId=mbx_demo_personal",
-    {
-      data: {
-        type: "update",
-        conversationIds: [conversationId],
-        sourceFolderId: "sent",
-        update: { mailboxState: "trash" },
-      },
-    }
-  );
-
-  expect(trashed.ok()).toBe(true);
-
-  await folderButton(page, "Trash").click();
-  await page.getByRole("button", { name: `Open ${subject}` }).click();
-  await expect(page).toHaveURL(new RegExp(`/trash/${conversationId}$`, "u"));
-
-  await page.getByRole("button", { name: "Empty Trash" }).click();
-  await page
-    .getByRole("alertdialog", { name: "Empty Trash?" })
-    .getByRole("button", { name: "Empty Trash" })
-    .click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/trash$/u);
-
-  // The list took the deleted conversation's entry.
-  await page.goBack();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal\/trash$/u);
-  await expect(page.getByText("Could not load this conversation")).toHaveCount(
-    0
-  );
-  await page.goBack();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-});
-
-test("moving split-off spam to the Inbox opens the thread it rejoined", async ({
-  page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "desktop",
-    "The reader bar is covered once"
-  );
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
-
-  // The customer's message leaves its thread (with the reply to it) for Spam.
-  const reported = await page.request.post(
-    "/api/mail/messages/msg_demo_10/report?mailboxId=mbx_demo_support"
-  );
-
-  expect(reported.ok()).toBe(true);
-
-  const [place] = z
-    .object({ places: z.array(z.object({ conversationId: z.string() })) })
-    .parse(await reported.json()).places;
-
-  const splitOff = required(place, "the reported message's place");
-  expect(splitOff.conversationId).not.toBe("conv_demo_customer3");
-
-  await page.goto(`/mail/mbx_demo_support/spam/${splitOff.conversationId}`);
-  await page.getByRole("button", { name: "Move to folder" }).click();
-  await page.getByRole("menuitem", { name: "Inbox" }).click();
-
-  await expect(page).toHaveURL(
-    /\/mail\/mbx_demo_support\/inbox\/conv_demo_customer3$/u
-  );
-  await expect(page.locator('[data-message-id="msg_demo_10"]')).toBeVisible();
-});
-
 test("a message marked unread stays unread while it is on screen", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Read state is covered once");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
 
   // Opened once, the message is read.
   const conversationUrl = "/mail/mbx_demo_personal/inbox/conv_demo_edgeworks";
@@ -4004,9 +3778,7 @@ const EDGEWORKS = /^Open Your Workers architecture review/u;
 test("Back closes the composer, and Forward opens its draft again", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
   const composer = await compose(page, "Closed by Back");
 
   await page.goBack();
@@ -4024,8 +3796,7 @@ test("the composer stays open through Next and a reload", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Composer history");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: EDGEWORKS }).click();
   await expect(page).toHaveURL(/\/conv_demo_edgeworks$/u);
   const composer = await compose(page, "Kept through Next");
@@ -4049,8 +3820,7 @@ test("a link with ?compose= opens its draft over the conversation", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Composer history");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   const composer = await compose(page, "Opened from a link");
 
   const draftId = required(
@@ -4085,8 +3855,7 @@ test("a notification clicked while composing keeps the composer", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Composer history");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   const composer = await compose(page, "Interrupted by a notification");
   const body = composer.getByRole("textbox", { name: "Message body" });
 
@@ -4164,12 +3933,10 @@ test("Next on a phone goes past the loaded page of the list", async ({
     }
   );
 
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
   await page
-    .getByRole("navigation", { name: "Mailbox and folders" })
-    .getByRole("button", { name: /^Mailbox:/u })
+    .getByRole("navigation", { name: "Mailboxes" })
+    .getByRole("button", { name: "Switch mailbox" })
     .click();
   await page
     .getByRole("dialog", { name: "Mailboxes" })
@@ -4200,8 +3967,7 @@ test("a reply sent on a phone keeps the conversation where it was", async ({
   isMobile,
 }) => {
   test.skip(!isMobile, "Phones scroll the conversation on its own");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Intro: design systems meetup/u })
     .click();
@@ -4217,9 +3983,21 @@ test("a reply sent on a phone keeps the conversation where it was", async ({
 
   // Scrolled down to the reply, then sampled on every frame until the sent
   // reply is in the thread.
-  const reader = page.locator(
-    'section[aria-label="Reading pane"] .overflow-y-auto:has(> article)'
-  );
+  // Whatever scrolls the conversation on a phone: its nearest scrolling box.
+  await page
+    .getByRole("article")
+    .first()
+    .evaluate((article) => {
+      let box = article.parentElement;
+
+      while (box && !/auto|scroll/u.test(getComputedStyle(box).overflowY)) {
+        box = box.parentElement;
+      }
+
+      if (box) box.dataset["e2eScroller"] = "";
+    });
+
+  const reader = page.locator("[data-e2e-scroller]");
 
   const scrolled = await reader.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
@@ -4239,8 +4017,13 @@ test("a reply sent on a phone keeps the conversation where it was", async ({
 
   expect(scrolled).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  // The sent reply's HTML shows in its frame.
   await expect(
-    page.getByRole("article").getByText("Thanks for letting me know.")
+    page
+      .getByRole("article")
+      .last()
+      .frameLocator('iframe[title^="HTML body"]')
+      .getByText("Thanks for letting me know.")
   ).toBeVisible();
   await expect(reply).toHaveCount(0);
   // The reply joined this conversation, which stayed open.

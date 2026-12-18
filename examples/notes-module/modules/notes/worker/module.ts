@@ -6,13 +6,13 @@ import {
   notesPermissions,
   notesWebhookEvents,
 } from "../shared/module";
-import { notesAccountApi } from "./routes";
+import { notesHttpApi } from "./api";
 
 /** Notes' Worker half: `Notes()` points the generated Worker entry at the factory (../index.ts). */
 export function notes() {
   return {
     name: NOTES_MODULE,
-    accountApi: notesAccountApi,
+    httpApi: notesHttpApi,
     permissions: notesPermissions,
     oauthScopes: notesOauthScopes,
     webhookEvents: notesWebhookEvents,

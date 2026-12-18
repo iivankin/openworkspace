@@ -1,13 +1,11 @@
 import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { z } from "zod";
 
 import {
   workspaceIconSizes,
   workspaceLogo,
   workspaceLogoPath,
-  workspaceName,
 } from "../shared/workspace";
 import type { WorkspaceIconSize } from "../shared/workspace";
 import { createDb } from "./db/client";
@@ -24,7 +22,6 @@ import {
   sniffImageType,
   storeImage,
 } from "./lib/stored-image";
-import { zValidator } from "./lib/validator";
 
 /** A logo's key in the media bucket, by the key each upload gets (`newImageKey`). */
 export const logoObjectKey = (logoId: string) => `workspace/logo/${logoId}`;
@@ -93,14 +90,25 @@ async function rateLimitLogo(c: Context<AppEnv>) {
   return rateLimitedResponse(c, "Too many logo changes; try again in a minute");
 }
 
-const nameSchema = z.object({
-  /** Empty clears the name. */
-  name: z
-    .string()
-    .trim()
-    .max(workspaceName.maxLength)
-    .regex(/^[^\p{Cc}]*$/u, "must be plain text"),
-});
+/** PUT /api/admin/branding/name: the workspace's name; empty clears it. */
+export async function renameWorkspace(c: Context<AppEnv>, name: string) {
+  const db = createDb(c.env.DB);
+
+  if (name) {
+    const now = new Date();
+    await db
+      .insert(settings)
+      .values({ key: NAME_KEY, value: name, updatedAt: now })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: name, updatedAt: now },
+      });
+  } else {
+    await db.delete(settings).where(eq(settings.key, NAME_KEY));
+  }
+
+  return { ok: true as const, name: name || null };
+}
 
 /**
  * Administration of the workspace's branding, at /api/admin/branding
@@ -108,25 +116,6 @@ const nameSchema = z.object({
  * permission for to them): the logo, and the workspace's name.
  */
 export const brandingAdminRoutes = new Hono<AppEnv>()
-  .put("/name", zValidator("json", nameSchema), async (c) => {
-    const { name } = c.req.valid("json");
-    const db = createDb(c.env.DB);
-
-    if (name) {
-      const now = new Date();
-      await db
-        .insert(settings)
-        .values({ key: NAME_KEY, value: name, updatedAt: now })
-        .onConflictDoUpdate({
-          target: settings.key,
-          set: { value: name, updatedAt: now },
-        });
-    } else {
-      await db.delete(settings).where(eq(settings.key, NAME_KEY));
-    }
-
-    return c.json({ ok: true as const, name: name || null });
-  })
   .post("/logo", async (c) => {
     const limited = await rateLimitLogo(c);
 
@@ -208,7 +197,7 @@ export const brandingAdminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true as const, logoUrl: null });
   });
 
-/** The OpenWorkspace icons (src/public/icons) shown without a logo, by size. */
+/** The OpenWorkspace icons (app/public/icons) shown without a logo, by size. */
 function defaultIconPath(size: WorkspaceIconSize) {
   if (size <= 64) return "/icons/app-icon.svg";
 

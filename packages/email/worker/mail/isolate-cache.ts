@@ -3,30 +3,36 @@
  * (and writes made elsewhere) are seen only once the entry expires, so use it
  * only for inputs where that much staleness is acceptable. A failed load is
  * not kept.
+ *
+ * Only a loaded value is shared, never a load in progress: a promise belongs
+ * to the request that started it, and one that request leaves unsettled (it
+ * ended first) can never settle in another. Requests that miss at the same
+ * time each load it.
  */
 export function isolateCache<T>(
   ttlMs: number,
   load: (binding: D1Database) => Promise<T>
 ) {
-  let entry: { value: Promise<T>; expiresAt: number } | null = null;
+  let entry: { value: T; expiresAt: number } | null = null;
+  // Bumped by `clear`: a load that started before it isn't kept.
+  let generation = 0;
 
   return {
-    get(binding: D1Database) {
-      const now = Date.now();
+    async get(binding: D1Database) {
+      if (entry && entry.expiresAt > Date.now()) return entry.value;
+      const started = generation;
+      const value = await load(binding);
 
-      if (entry && entry.expiresAt > now) return entry.value;
-      const value = load(binding);
-      const current = { value, expiresAt: now + ttlMs };
-      entry = current;
-      value.catch(() => {
-        if (entry === current) entry = null;
-      });
+      if (started === generation) {
+        entry = { value, expiresAt: Date.now() + ttlMs };
+      }
 
       return value;
     },
     /** Drops the entry, e.g. after this isolate changed the underlying rows. */
     clear() {
       entry = null;
+      generation += 1;
     },
   };
 }

@@ -14,7 +14,9 @@ async function signIn(page: Page) {
       (response) =>
         response.url().endsWith("/api/auth/mock/login") && response.ok()
     ),
-    page.getByRole("button", { name: "Open seeded local demo" }).click(),
+    page
+      .getByRole("button", { name: "Open the demo as an administrator" })
+      .click(),
   ]);
 }
 
@@ -71,7 +73,7 @@ async function mcpToken(api: APIRequestContext, origin: string, scope: string) {
 
   const approved = await api.post(`/api/oidc/consent/${consent}`, {
     headers: { origin },
-    data: { approved: true },
+    data: { approved: true, scopes: scope.split(" ") },
   });
 
   expect(approved.status()).toBe(200);
@@ -166,14 +168,15 @@ const toolsSchema = z.object({
 
 const noteSchema = z.object({ title: z.string() });
 
-test("Notes is an app in the switcher, and writes notes", async ({ page }) => {
+test("Notes is an app in the rail, and writes notes", async ({ page }) => {
   await signIn(page);
   await page.goto("/notes");
   await expect(page.getByRole("form", { name: "New note" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Switch app, now Notes" }).click();
-  await expect(page.getByRole("menuitem", { name: "Notes" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // Its place in the rail (the tab bar on a phone), marked as the open app.
+  await expect(
+    page.locator('[aria-label="Notes"][aria-current="page"]').first()
+  ).toBeAttached();
 
   const title = `Groceries ${test.info().project.name}`;
   await page.getByLabel("Title", { exact: true }).fill(title);
@@ -223,11 +226,17 @@ test("Settings → Notes orders the list, and Administration → Notes lists eve
   await page.getByRole("radio", { name: /By title/u }).click();
   await expect(page.getByText("Notes are listed by title")).toBeVisible();
   await page.goto("/notes");
-  const titles = page.getByRole("listitem").locator("p.font-semibold");
-  await expect(titles.first()).toHaveText("Apple pie");
+
+  const titles = page
+    .getByRole("list", { name: "Your notes" })
+    .getByRole("listitem");
+
+  await expect(titles.first()).toContainText("Apple pie");
 
   await page.goto("/admin/notes");
-  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Notes", level: 1 })
+  ).toBeVisible();
   const row = page.getByRole("listitem").filter({ hasText: "Banana bread" });
   await expect(row).toContainText("Sam Brooks");
   await row.getByRole("button", { name: "Delete Banana bread" }).click();
@@ -247,7 +256,7 @@ test("the webhook editor offers the module's event", async ({
   );
   await signIn(page);
   await page.goto("/admin/webhooks");
-  await page.getByRole("button", { name: "Add endpoint" }).click();
+  await page.getByRole("link", { name: "Add a webhook" }).first().click();
   await expect(
     page.getByRole("group", { name: "Events" }).getByText("Note created")
   ).toBeVisible();
@@ -390,8 +399,9 @@ test("mail attaches a note, and makes notes from a message and its attachment", 
     ).status()
   ).toBe(201);
 
-  // The composer's attach menu offers Notes next to this device.
-  await page.goto("/");
+  // The composer's attach menu offers Notes next to this device. Home is
+  // core's; mail lives at /mail.
+  await page.goto("/mail");
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
@@ -484,7 +494,7 @@ test("mail suggests addresses notes mention, shows notes about the sender, and l
   ).toBe(201);
 
   // A panel about the sender of the open conversation.
-  await page.goto("/");
+  await page.goto("/mail");
   await page
     .getByRole("button", {
       name: "Open The craft behind fast software from Kai Lindqvist",
@@ -546,7 +556,7 @@ test("mail suggests addresses notes mention, shows notes about the sender, and l
 
   // Addresses notes mention join mail's suggestions, each once whatever its
   // case, and links go into a new message too.
-  await page.goto("/");
+  await page.goto("/mail");
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });

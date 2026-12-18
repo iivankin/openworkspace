@@ -1,7 +1,7 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  X-Frame-Options: DENY
+  X-Frame-Options: SAMEORIGIN
 
 /icons/*
   Cache-Control: public, max-age=604800
@@ -14,3 +14,7 @@
 
 /install.sh
   Content-Type: text/x-shellscript; charset=utf-8
+
+# The app mock the landing page shows in its laptop frame and detail sheets.
+/app-preview*
+  X-Robots-Tag: noindex

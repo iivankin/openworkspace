@@ -5,7 +5,6 @@
   },
   "include": [
     "alchemy",
-    "src",
     "shared",
     "worker",
     "drizzle",

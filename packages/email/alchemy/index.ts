@@ -361,7 +361,7 @@ export function Email(props: EmailInfraProps = {}) {
     }),
     migrations: join(packageDir, "migrations"),
     client: {
-      entry: join(packageDir, "src", "client.tsx"),
+      entry: join(packageDir, "app", "client.ts"),
       assets: pdfjsAssets(),
     },
     secrets: [...emailSecrets],

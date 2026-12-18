@@ -108,14 +108,9 @@ describe("core's public API", () => {
   test("core's own code uses relative imports, which resolve wherever it is installed", () => {
     // A path alias such as "@/…" resolves only with core's tsconfig and Vite
     // config, not when a deployment's TypeScript follows an entry into core.
-    const files = [
-      "src",
-      "worker",
-      "shared",
-      "alchemy",
-      "dev",
-      "testing",
-    ].flatMap((dir) => sourceFiles(path.join(coreDir, dir)));
+    const files = ["worker", "shared", "alchemy", "dev", "testing"].flatMap(
+      (dir) => sourceFiles(path.join(coreDir, dir))
+    );
 
     const aliased = offenders(
       files,

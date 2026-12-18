@@ -4,6 +4,8 @@ import { required } from "@open-workspace/core/shared";
 import { expect, test } from "playwright/test";
 import { z } from "zod";
 
+import { openDemoMail } from "./demo.ts";
+
 const uploadSchema = z.object({
   upload: z.object({
     id: z.string(),
@@ -26,8 +28,7 @@ test("converts Word, Excel, and PowerPoint attachments and keeps originals", asy
   );
   // oxlint-disable-next-line landmines/no-flake-masking -- converting in the real Office container, cold start included, is what this test covers; it runs once, on desktop
   test.setTimeout(180_000);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page).toHaveURL(/\/mail\//u);
 
   const mailboxId = required(

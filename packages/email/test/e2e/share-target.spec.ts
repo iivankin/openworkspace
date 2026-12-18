@@ -2,11 +2,12 @@ import { shareToApp } from "@open-workspace/core/testing/e2e";
 import { expect, test } from "playwright/test";
 import { z } from "zod";
 
+import { openDemoMail } from "./demo.ts";
+
 test("sharing to the app opens a new message with the text and files", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await expect(page.getByRole("button", { name: "New message" })).toBeVisible();
 
   // Mail's "New message" is the only target here, so /share goes straight on.

@@ -1,9 +1,8 @@
 ---
-import geist from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
-// The page shell every page shares: the head, the theme, the font preload
-// and the icons. Each page imports its own stylesheet (site.css for the
-// landing page, docs.css for the docs) and adds its own meta tags in the
-// "head" slot.
+// The page shell every page shares: the head and the icons. The site is
+// light only and uses the system font. Each page imports its own stylesheet
+// (site.css for the landing page, docs.css for the docs) and adds its own
+// meta tags in the "head" slot.
 import { ClientRouter } from "astro:transitions";
 
 type Props = {
@@ -33,37 +32,8 @@ const { title, description, canonical, noindex = false } = Astro.props;
       />
     )}
     {noindex && <meta name="robots" content="noindex" />}
-    <meta name="color-scheme" content="light dark" />
-    <meta
-      name="theme-color"
-      content="#ffffff"
-      media="(prefers-color-scheme: light)"
-    />
-    <meta
-      name="theme-color"
-      content="#131313"
-      media="(prefers-color-scheme: dark)"
-    />
-    <!--
-      Dark is the .dark class on <html>, as in the app: the theme picked with
-      the toggle (localStorage), or the system's. Set before the first paint.
-    -->
-    <script is:inline>
-      (() => {
-        let stored = null;
-
-        try {
-          stored = localStorage.getItem("openworkspace-theme");
-        } catch {
-          // Storage refused (a private window): follow the system.
-        }
-
-        const system = matchMedia("(prefers-color-scheme: dark)").matches;
-        const dark = stored === "dark" || (stored !== "light" && system);
-        document.documentElement.classList.toggle("dark", dark);
-        document.documentElement.style.colorScheme = dark ? "dark" : "light";
-      })();
-    </script>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#eef1f6" />
     {canonical && (
       <>
         <meta
@@ -98,15 +68,8 @@ const { title, description, canonical, noindex = false } = Astro.props;
       sizes="192x192"
     />
     <link rel="apple-touch-icon" href="/icons/app-icon-192.png" />
-
-    <link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <slot />
-    <script>
-      import { initTheme } from "../scripts/theme.ts";
-
-      initTheme();
-    </script>
   </body>
 </html>

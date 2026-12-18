@@ -1,8 +1,6 @@
 import { cpSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
-import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
 import { build } from "vite";
 import type { InlineConfig, Plugin } from "vite";
 
@@ -13,7 +11,7 @@ const packageDir = resolve(import.meta.dirname, "..");
 export type WorkspaceModuleClient = {
   /**
    * Absolute path of the module's client entry, which default-exports its
-   * `ClientModule` (see `src/modules.ts`). Tailwind scans the entry's folder.
+   * `ClientModule` (see `app/modules/contract.ts`).
    */
   entry: string;
   /** Folders served as they are: `from` is copied to `/<to>` in the app. */
@@ -24,14 +22,11 @@ const modulesId = "virtual:open-workspace/modules";
 
 /**
  * Serves `virtual:open-workspace/modules`, the list of the modules' client
- * entries, and adds each entry's folder to Tailwind's sources.
+ * entries.
  */
-function workspaceModules(modules: WorkspaceModuleClient[]) {
-  const styles = join(packageDir, "src", "styles.css");
-
+export function workspaceModulesPlugin(modules: WorkspaceModuleClient[]) {
   return {
     name: "open-workspace:modules",
-    // Before Tailwind, which compiles styles.css.
     enforce: "pre",
     resolveId(source) {
       return source === modulesId ? `\0${modulesId}` : undefined;
@@ -47,86 +42,30 @@ function workspaceModules(modules: WorkspaceModuleClient[]) {
         `export default [${modules.map((_, index) => `module${index}`).join(", ")}];`,
       ].join("\n");
     },
-    transform(code, id) {
-      if (id.split("?")[0] !== styles) return undefined;
-
-      return [
-        code,
-        ...modules.map(
-          (module) => `@source ${JSON.stringify(dirname(module.entry))};`
-        ),
-      ].join("\n");
-    },
-  } satisfies Plugin;
-}
-
-/**
- * Preloads the Latin Geist face that every first paint uses. Its file name
- * is content-hashed, so the link is added from the bundle at build time.
- */
-function preloadMainFont() {
-  return {
-    name: "open-workspace:preload-font",
-    apply: "build",
-    transformIndexHtml: {
-      order: "post",
-      handler(_html, context) {
-        const font = Object.keys(context.bundle ?? {}).find((file) =>
-          /(^|\/)geist-latin-wght-normal-[^/]*\.woff2$/u.test(file)
-        );
-
-        if (!font) return undefined;
-
-        return [
-          {
-            tag: "link",
-            attrs: {
-              rel: "preload",
-              as: "font",
-              type: "font/woff2",
-              href: `/${font}`,
-              crossorigin: "",
-            },
-            injectTo: "head",
-          },
-        ];
-      },
-    },
   } satisfies Plugin;
 }
 
 /**
  * Vite's config for the browser app with these modules. The app's root is
- * src/: index.html, the entry, and public/ (service worker, manifest,
- * icons, `_headers`).
+ * app/: index.html, the entry, and public/ (service worker, icons,
+ * `_headers`).
  */
 function clientConfig(props: {
   modules: WorkspaceModuleClient[];
   outDir: string;
 }) {
-  const appDir = join(packageDir, "src");
+  const appDir = join(packageDir, "app");
 
   return {
     configFile: false,
     root: appDir,
+    // The service worker, icons and `_headers`, served as they are.
+    publicDir: join(appDir, "public"),
     logLevel: "warn",
-    // React Compiler (oxc) memoizes components and hooks. Code it cannot
-    // compile stays as written; `logDiagnostics: true` lists those places.
-    plugins: [
-      workspaceModules(props.modules),
-      react({ compiler: true }),
-      tailwindcss(),
-      preloadMainFont(),
-    ],
+    plugins: [workspaceModulesPlugin(props.modules)],
     resolve: {
-      // Modules import these too; the app needs one copy of each.
-      dedupe: [
-        "react",
-        "react-dom",
-        "react-router",
-        "@tanstack/react-query",
-        "sonner",
-      ],
+      // Modules import Effect too; the app needs one copy, one set of type ids.
+      dedupe: ["effect"],
     },
     build: { outDir: props.outDir, emptyOutDir: true },
   } satisfies InlineConfig;

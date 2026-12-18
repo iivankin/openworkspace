@@ -1,0 +1,249 @@
+import type { Mailbox, MailFolder } from "../../shared/api/mail-schemas.ts";
+import { DRAFTS_FOLDER_ID, sortFolders } from "../../shared/folder-order.ts";
+
+const systemFolderLabels = new Map([
+  ["inbox", "Inbox"],
+  ["sent", "Sent"],
+  ["drafts", "Drafts"],
+  ["archive", "Archive"],
+  ["spam", "Spam"],
+  ["trash", "Trash"],
+]);
+
+export function folderName(
+  folder: string,
+  folders: readonly MailFolder[] | undefined
+) {
+  return (
+    folders?.find((item) => item.id === folder)?.name ??
+    systemFolderLabels.get(folder) ??
+    folder
+  );
+}
+
+/** The count a folder shows: unread in Inbox and custom folders, every draft in Drafts. */
+export function folderCount(folder: MailFolder) {
+  if (folder.systemType === DRAFTS_FOLDER_ID) return folder.totalCount;
+
+  return folder.kind === "custom" || folder.systemType === "inbox"
+    ? folder.unreadCount
+    : 0;
+}
+
+export function folderCountLabel(folder: MailFolder, count: number) {
+  if (folder.systemType === DRAFTS_FOLDER_ID) {
+    return `${count} ${count === 1 ? "draft" : "drafts"}`;
+  }
+
+  return `${count} unread`;
+}
+
+export const orderedFolders = (folders: readonly MailFolder[]) =>
+  sortFolders(folders);
+
+/** What an empty folder is for, so it reads as a place rather than a dead end. */
+export function emptyFolderHint(systemType: string | null | undefined) {
+  switch (systemType) {
+    case "sent": {
+      return "Messages you send from this mailbox appear here.";
+    }
+
+    case "archive": {
+      return "Archive conversations to clear them from the Inbox without deleting them.";
+    }
+
+    case "spam": {
+      return "Mail that looks like spam lands here instead of the Inbox.";
+    }
+
+    case "trash": {
+      return "Deleted conversations wait here until you delete them permanently.";
+    }
+
+    case "drafts": {
+      return "Messages you start writing are saved here until you send them.";
+    }
+
+    default: {
+      return "New conversations will appear here as soon as they arrive.";
+    }
+  }
+}
+
+export function initials(name: string) {
+  const words = name
+    .replaceAll(/[<>"]/gu, " ")
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean);
+
+  const first = words[0];
+  const last = words.at(-1);
+
+  const letters =
+    words.length > 1 && first && last
+      ? [first[0], last[0]]
+      : [first?.[0] ?? "?"];
+
+  return letters.join("").toUpperCase();
+}
+
+/** Soft tints for faces, chosen by a stable hash so a person keeps their colour. */
+const tints = [
+  ["#e3ecfb", "#2b4bb8"],
+  ["#fbe6da", "#9a4a1f"],
+  ["#e2f3e8", "#2c6e45"],
+  ["#f6e3f3", "#8a3a7d"],
+  ["#fdf0cf", "#7a5a12"],
+  ["#e5eef0", "#2d5f6b"],
+  ["#ece6fb", "#5a3ab0"],
+] as const;
+
+export function tintOf(key: string) {
+  let hash = 0;
+
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  // The index is in range: a remainder of the list's length.
+  const [background, color] = tints[Math.abs(hash) % tints.length] ?? tints[0];
+
+  return { background, color };
+}
+
+/** A shared mailbox's accent: its own colour, so the screen recolours when it is picked. */
+const accents = [
+  "#355cd4",
+  "#c2562b",
+  "#2c8a5a",
+  "#9b3c8c",
+  "#b48712",
+  "#2d7a8c",
+  "#6a48c8",
+];
+
+export function accentOf(mailbox: Mailbox | undefined) {
+  if (!mailbox || mailbox.kind === "personal") return "#355cd4";
+  let hash = 0;
+
+  for (const char of mailbox.id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+
+  // The index is in range: a remainder of the list's length.
+  return accents[Math.abs(hash) % accents.length] ?? "#355cd4";
+}
+
+export function mailboxLabel(mailbox: Mailbox) {
+  return mailbox.kind === "personal" ? "Me" : mailbox.displayName;
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+});
+
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+
+const shortFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+const yearFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+const fullFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "full",
+  timeStyle: "short",
+});
+
+function startOfDay(date: Date) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  ).getTime();
+}
+
+/** The diary day a row belongs under: Today, Yesterday, Earlier this week, then months. */
+export function dayGroup(iso: string, now: Date) {
+  const date = new Date(iso);
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+
+  if (days <= 0) {
+    return { key: "today", label: "Today", detail: dayFormat.format(date) };
+  }
+
+  if (days === 1) {
+    return {
+      key: "yesterday",
+      label: "Yesterday",
+      detail: weekdayFormat.format(date),
+    };
+  }
+
+  if (days < 7) return { key: "week", label: "Earlier this week", detail: "" };
+
+  const monthFormat: Intl.DateTimeFormatOptions = { month: "long" };
+
+  if (date.getFullYear() !== now.getFullYear()) monthFormat.year = "numeric";
+
+  const month = new Intl.DateTimeFormat(undefined, monthFormat).format(date);
+
+  return {
+    key: `m-${date.getFullYear()}-${date.getMonth()}`,
+    label: month,
+    detail: "",
+  };
+}
+
+/** A row's time: the hour today, the date before. */
+export function listTime(iso: string, now: Date) {
+  const date = new Date(iso);
+
+  if (startOfDay(date) === startOfDay(now)) return timeFormat.format(date);
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+
+  if (days < 7) {
+    return days === 1
+      ? timeFormat.format(date)
+      : weekdayFormat.format(date).slice(0, 3);
+  }
+
+  return date.getFullYear() === now.getFullYear()
+    ? shortFormat.format(date)
+    : yearFormat.format(date);
+}
+
+export function messageTime(iso: string, now: Date) {
+  const date = new Date(iso);
+
+  if (startOfDay(date) === startOfDay(now)) {
+    return `Today, ${timeFormat.format(date)}`;
+  }
+
+  return `${date.getFullYear() === now.getFullYear() ? shortFormat.format(date) : yearFormat.format(date)}, ${timeFormat.format(date)}`;
+}
+
+export const fullDate = (iso: string) => fullFormat.format(new Date(iso));
+
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function listFormat(items: readonly string[]) {
+  return new Intl.ListFormat(undefined, {
+    style: "long",
+    type: "conjunction",
+  }).format(items);
+}

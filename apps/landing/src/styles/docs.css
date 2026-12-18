@@ -1,9 +1,10 @@
-/* The docs: Tailwind with its preflight, on the app's design tokens
-   (@open-workspace/core/theme.css). The layout and the chrome are Tailwind
+/* The docs: Tailwind with its preflight, on the design tokens of
+   theme.css. The layout and the chrome are Tailwind
    classes in the components; this file holds the base layer and the styles
    of the rendered Markdown, which has no classes of its own. */
 @import "tailwindcss";
-@import "@open-workspace/core/theme.css";
+@import "./theme.css";
+@import "./tokens.css";
 
 @source "../components/docs";
 @source "../layouts/docs-layout.astro";
@@ -14,19 +15,42 @@
   --spacing-header: 3.5rem;
 }
 
-/* The same column as the landing page (landing.css). The landing page's
-   root font grows on large monitors and its column with it; the docs keep
-   their text size and only take the same width. */
+/* The app's token names, set to the site's Calm Island values (tokens.css),
+   so the docs' Tailwind classes draw in the same light, calm palette as the
+   landing page, in the system font. */
+@theme inline {
+  --font-sans: var(--ui);
+  --font-mono: var(--mono);
+}
+:root {
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --surface-raised: #ffffff;
+  --surface-sunken: var(--tint);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--cobalt);
+  --primary-foreground: #ffffff;
+  --secondary: var(--tint);
+  --secondary-foreground: var(--ink);
+  --muted: var(--hover);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--cobalt-soft);
+  --accent-foreground: var(--cobalt-ink);
+  --success: var(--ok);
+  --border: var(--line);
+  --input: var(--field-line);
+  --ring: var(--cobalt);
+  --radius: 0.75rem;
+}
+
+/* The docs' column: wider than the landing page's, for the sidebar and
+   "On this page". The header and the footer follow it. */
 :root {
   --wrap: 80rem;
   --gutter: clamp(1rem, 4vw, 3rem);
-}
-@media (min-width: 1800px) {
-  :root {
-    --landing-rem: clamp(16px, 0.9vw, 22px);
-    --wrap: calc(80 * var(--landing-rem));
-    --gutter: min(4vw, 3 * var(--landing-rem));
-  }
 }
 
 @layer base {
@@ -228,12 +252,6 @@
   color: var(--shiki-light);
   font-style: var(--shiki-light-font-style, normal);
   font-weight: var(--shiki-light-font-weight, inherit);
-}
-.dark .astro-code,
-.dark .astro-code span {
-  color: var(--shiki-dark);
-  font-style: var(--shiki-dark-font-style, normal);
-  font-weight: var(--shiki-dark-font-weight, inherit);
 }
 
 :root {

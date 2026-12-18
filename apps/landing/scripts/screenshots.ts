@@ -6,6 +6,7 @@
  * `bun run --cwd apps/landing screenshots` (SCREENSHOTS_URL if the demo isn't
  * on http://localhost:5173). It signs in to the seeded demo, adds the SSO apps
  * the pictures show if they are missing, and sets which conversations are read.
+ * `-- --readme` retakes only the README's picture.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -18,6 +19,7 @@ const base = process.env.SCREENSHOTS_URL ?? "http://localhost:5173";
 const root = new URL("../../../", import.meta.url).pathname;
 const images = `${root}apps/landing/public/images`;
 const schemes = ["light", "dark"] as const;
+const readmeOnly = process.argv.includes("--readme");
 
 type Scheme = (typeof schemes)[number];
 
@@ -63,7 +65,9 @@ async function signedIn(options: BrowserContextOptions) {
   });
   const page = await context.newPage();
   await page.goto(`${base}/`);
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await page
+    .getByRole("button", { name: "Open the demo as an administrator" })
+    .click();
   await page.waitForURL(/\/mail\//u);
 
   // Sam's own folders right after Inbox (the demo sign-in resets the order).
@@ -85,8 +89,7 @@ async function signedIn(options: BrowserContextOptions) {
   );
 
   if (!order.ok()) throw new Error(await order.text());
-  await page.reload();
-  await settle(page);
+  await visit(page, "/mail/mbx_demo_personal");
 
   return page;
 }
@@ -383,13 +386,13 @@ p { position: absolute; left: 72px; top: 400px; width: 720px; font-size: 25px; l
 let ogShot: Buffer | undefined;
 
 const setup = await signedIn(desktop);
-const dashboardsId = await ensureSsoApps(setup);
+const dashboardsId = readmeOnly ? "" : await ensureSsoApps(setup);
 
 await setReadState(setup);
 
 await setup.context().close();
 
-for (const scheme of schemes) {
+for (const scheme of readmeOnly ? [] : schemes) {
   const page = await signedIn({ ...phone, colorScheme: scheme });
   await webp(
     await page.screenshot(),
@@ -420,7 +423,7 @@ for (const scheme of schemes) {
   await page.context().close();
 }
 
-for (const scheme of schemes) {
+for (const scheme of readmeOnly ? [] : schemes) {
   const page = await signedIn({ ...desktop, colorScheme: scheme });
 
   await visit(page, "/mail/mbx_demo_support");
@@ -479,8 +482,9 @@ for (const scheme of schemes) {
   await page.context().close();
 }
 
-// The README's picture, last: opening Kai's conversation reads it.
-for (const scheme of schemes) {
+// The README's picture, last: opening Kai's conversation reads it. The app
+// is light only.
+for (const scheme of ["light"] as const) {
   const page = await signedIn({
     viewport: { width: 1440, height: 860 },
     colorScheme: scheme,

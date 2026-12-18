@@ -13,3 +13,7 @@ test-results
 .astro
 exa-results
 .claude/worktrees/
+
+# Working notes and prototypes from the Effect UI rewrite (kept locally).
+/.effect-ui-notes/*
+!/.effect-ui-notes/editor-spec.md

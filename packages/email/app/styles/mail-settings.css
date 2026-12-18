@@ -1,0 +1,379 @@
+/*
+ * Mail's settings, administration sections and address panels. They render
+ * in both Settings and Administration, and their dialogs portal outside
+ * both, so what they need from either area's stylesheet is repeated here
+ * under mail's own classes.
+ */
+
+.mail-cards {
+  display: grid;
+  gap: 14px;
+}
+.mail-settings > .group + .mail-apps-warning,
+.mail-settings > .mail-apps-warning {
+  margin-top: 18px;
+}
+.mail-settings .note {
+  margin-top: 18px;
+}
+
+/* Cards */
+.mail-card .card-body,
+.address-panel .card-body {
+  padding: 14px 18px;
+}
+.mail-card .card-line {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+.mail-card > header .row-trail,
+.address-panel > header .row-trail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.mail-card .card-empty,
+.address-panel .card-empty,
+.report-domains + .card-empty,
+.mail-cards .card-empty {
+  margin: 0;
+  padding: 14px 18px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.mail-card .facts,
+.mail-cards .card3 > .facts {
+  padding: 14px 18px;
+}
+
+/* A read-only editor: the text as it will be sent, without a frame. */
+.rich-preview .ow-rich-text {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  min-height: 0;
+}
+.rich-preview .ow-editor-surface {
+  padding: 0;
+  min-height: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+
+/* Fields of mail's dialogs */
+.rich-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.rich-fields .ow-rich-text {
+  min-height: 180px;
+}
+.rich-fields .check-row,
+.forward-status .check-row,
+.mail-notifications .check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rich-fields .check-row .grow,
+.mail-notifications .check-row .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.rich-fields .check-row small,
+.mail-notifications .check-row small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.rich-fields .checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+/* Start and End, one under the other: a date and a time each need the width. */
+.f-dates {
+  display: grid;
+  gap: 14px;
+}
+.reply-message {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  min-width: 0;
+}
+.reply-message-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.rich-fields .picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rich-fields .pk {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  box-shadow: inset 0 0 0 1px #dfe2e8;
+  color: var(--ink-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+.rich-fields .pk.on {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  box-shadow: inset 0 0 0 1.5px var(--cobalt);
+  font-weight: 600;
+}
+.rich-fields .pk:focus-visible,
+.choice-cards .choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Delivery: choice cards with an accent ring when picked. */
+.choice-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .choice-cards {
+    grid-template-columns: 1fr;
+  }
+}
+.choice-cards .choice {
+  display: flex;
+  text-align: left;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px #dfe2e8;
+  cursor: pointer;
+  min-width: 0;
+}
+.choice-cards .choice .icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+.choice-cards .choice span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.choice-cards .choice b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.choice-cards .choice small {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.choice-cards .choice.on {
+  background: var(--cobalt-soft);
+  box-shadow: inset 0 0 0 1.5px var(--cobalt);
+}
+.choice-cards .choice.on .icon {
+  color: var(--cobalt);
+}
+
+/* Settings → Mail apps */
+.scope-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 640px) {
+  .scope-cards {
+    grid-template-columns: 1fr;
+  }
+}
+.scope-cards li {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.scope-cards small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+/* Settings → Notifications */
+.mail-notifications {
+  margin-top: 26px;
+}
+.mail-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.mail-switch + .mail-switch {
+  border-top: 1px solid var(--line);
+}
+.mail-switch .check-row {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Address panels */
+.address-panel .panel-banner {
+  padding: 14px 18px 0;
+}
+.address-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.address-item + .address-item {
+  border-top: 1px solid var(--line);
+}
+.address-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 18px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.address-row:hover {
+  background: var(--hover);
+}
+.address-row .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.address-row .grow b,
+.address-row .grow small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.address-row .grow small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.address-row .chev {
+  display: grid;
+  color: var(--ink-3);
+  transition: transform 0.15s;
+}
+.address-item.open .address-row .chev {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .address-row .chev {
+    transition: none;
+  }
+}
+.address-detail {
+  display: grid;
+  gap: 14px;
+  padding: 4px 18px 18px;
+  background: var(--tint);
+}
+.address-detail .facts {
+  padding: 14px 0 0;
+}
+.address-detail .card3 {
+  margin: 0;
+}
+.address-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.forward-status {
+  display: grid;
+  gap: 8px;
+}
+.detail-head {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.report-domains {
+  display: grid;
+  gap: 16px;
+  padding: 14px 18px 18px;
+}
+.report-domains h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+/* The banner above the mail list while an auto-reply is on: flush with the
+   pane's edges like a banner in a card, so the sheet's own corner and the
+   pane's divider frame it. */
+.auto-reply-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px 10px 18px;
+  background: var(--cobalt-soft);
+  color: var(--ink);
+  font-size: 14px;
+}
+.auto-reply-banner > .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--cobalt);
+}
+.auto-reply-banner .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* On a phone, cards inside an opened address give their width to the text. */
+@media (max-width: 560px) {
+  .address-detail {
+    padding: 4px 12px 14px;
+  }
+  .address-detail .card3 > header .ic2 {
+    display: none;
+  }
+  .address-detail .card3 > header {
+    padding: 14px;
+  }
+}

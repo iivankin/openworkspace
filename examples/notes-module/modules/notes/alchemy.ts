@@ -16,6 +16,6 @@ export function Notes() {
     name: NOTES_MODULE,
     server: { entry: join(import.meta.dirname, "index.ts") },
     migrations: join(import.meta.dirname, "migrations"),
-    client: { entry: join(import.meta.dirname, "src", "client.tsx") },
+    client: { entry: join(import.meta.dirname, "app", "client.ts") },
   } satisfies WorkspaceModuleInfra;
 }

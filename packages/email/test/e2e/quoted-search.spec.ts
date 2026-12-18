@@ -1,11 +1,12 @@
 import { expect, test } from "playwright/test";
 
+import { openDemoMail, searchMail } from "./demo.ts";
+
 for (const format of ["plain", "Gmail HTML", "Apple Mail HTML"] as const) {
   test(`opens authored search hits before quoted copies and reveals ${format} quote-only hits`, async ({
     page,
   }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Open seeded local demo" }).click();
+    await openDemoMail(page);
     const inbox = "/mail/mbx_demo_personal";
     await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
     const subject = "Delivery confirmation";
@@ -58,10 +59,7 @@ for (const format of ["plain", "Gmail HTML", "Apple Mail HTML"] as const) {
     }
 
     async function openHit(term: string) {
-      await page
-        .getByPlaceholder("Search in Inbox", { exact: true })
-        .filter({ visible: true })
-        .fill(term);
+      await searchMail(page, term);
       await page
         .getByRole("listitem")
         .filter({ hasText: term })

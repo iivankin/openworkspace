@@ -3,38 +3,15 @@ import { describe, expect, it } from "bun:test";
 import { required } from "@open-workspace/core/shared";
 
 import {
-  dkimSignatures,
-  dkimSigningDomains,
   ipKind,
   mimeStructure,
-  originalHeaderValues,
   originalSenderDetails,
   receivedHops,
   transitTime,
-} from "../../src/mail/original-message.ts";
+} from "../../app/mail/original-message.ts";
 import githubHeaders from "../fixtures/headers/github.txt" with { type: "text" };
 import namecheap from "../fixtures/headers/namecheap.txt" with { type: "text" };
 import playstation from "../fixtures/headers/playstation.txt" with { type: "text" };
-
-describe("original message headers", () => {
-  it("unfolds headers and extracts unique DKIM signing domains", () => {
-    const raw = [
-      "From: sender@example.com",
-      "DKIM-Signature: v=1; a=rsa-sha256;",
-      " d=mail.example.com; s=one; b=abc",
-      "DKIM-Signature: v=1; d=EXAMPLE.NET; s=two; b=def",
-      "DKIM-Signature: v=1; d=mail.example.com; s=three; b=ghi",
-      "",
-      "DKIM-Signature: d=body.invalid",
-    ].join("\r\n");
-
-    expect(originalHeaderValues(raw, "dkim-signature")).toHaveLength(3);
-    expect(dkimSigningDomains(raw)).toEqual([
-      "mail.example.com",
-      "example.net",
-    ]);
-  });
-});
 
 describe("original message details", () => {
   const raw = [
@@ -96,7 +73,7 @@ describe("original message details", () => {
     expect(ipKind("8.8.8.8")).toBe("public");
     expect(ipKind("::1")).toBe("loopback");
     // Without Cloudflare's trusted hop, no sender-reported hop names the sending IP.
-    expect(originalSenderDetails(raw)).toEqual({
+    expect(originalSenderDetails(raw, null)).toEqual({
       returnPath: "bounce@mail.example.com",
       senderIp: null,
       mailer: "Campaigner 4.2",
@@ -105,15 +82,7 @@ describe("original message details", () => {
     });
   });
 
-  it("reads DKIM tags and the MIME tree", () => {
-    expect(dkimSignatures(raw)).toEqual([
-      {
-        domain: "example.com",
-        selector: "mail",
-        algorithm: "rsa-sha256",
-        signedHeaders: ["from", "to", "subject"],
-      },
-    ]);
+  it("reads the MIME tree", () => {
     expect(
       mimeStructure(raw).map((part) => [
         part.depth,
@@ -280,7 +249,7 @@ describe("Received parser", () => {
       returnPath: "bounces@mailserviceemailout1.namecheap.com",
       senderIp: "167.89.64.97",
     });
-    expect(originalSenderDetails(githubHeaders).senderIp).toBe(
+    expect(originalSenderDetails(githubHeaders, null).senderIp).toBe(
       "192.30.252.194"
     );
     expect(transitTime(githubHeaders, receivedHops(githubHeaders))).toEqual({

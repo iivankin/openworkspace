@@ -1,0 +1,87 @@
+/**
+ * `@open-workspace/core/ui`: what a module's browser code builds on — the
+ * ClientModule contract, shared view blocks and primitives, the core API
+ * client, icons and avatars.
+ */
+export type {
+  ClientExtensions,
+  ClientModule,
+  FinderContext,
+  FinderResult,
+  FinderScope,
+  FinderSource,
+  HostedProvider,
+  HostedProviders,
+  HostedShared,
+  HostServices,
+  HostShared,
+  ScreenContext,
+  ScreenView,
+  SharedContent,
+  ShareTarget,
+} from "./modules/contract.ts";
+
+export { moduleExtensions } from "./modules/registry.ts";
+
+export { takeSharedContent } from "./share/shared-content.ts";
+
+export { Icon } from "./components/icon.ts";
+
+export { Avatar, initials } from "./components/avatar.ts";
+
+export { Brand } from "./components/brand.ts";
+
+export { TextField } from "./ui/text-field.ts";
+
+export { SelectField } from "./ui/select-field.ts";
+
+export { DateTimeField } from "./ui/date-time-field.ts";
+
+export { ConfirmDialog } from "./ui/confirm-dialog.ts";
+
+export { SectionShell } from "./ui/section-shell.ts";
+
+export type { SectionGroup, SectionLink } from "./ui/section-shell.ts";
+
+export {
+  Banner,
+  Chip,
+  DashedPrompt,
+  EmptyState,
+  Facts,
+  Group,
+  LoadFailed,
+  LoadingRows,
+  PageHeader,
+  Row,
+} from "./ui/blocks.ts";
+
+export { CodeLoadFailed, lazyFallback } from "./ui/code-load-failed.ts";
+
+export { RefetchQuery } from "./ui/refetch-query.ts";
+
+export { addToast } from "./ui/toast.ts";
+
+export type { ToastType } from "./ui/toast.ts";
+
+export { CoreClient } from "./services/core-client.ts";
+
+export { D1Bookmark } from "./services/d1-bookmark.ts";
+
+export { FormDialog } from "./ui/form-dialog.ts";
+
+export { dialogOf, StepDialog } from "./ui/dialog-route.ts";
+
+export { CopyButton } from "./ui/copy-button.ts";
+
+export {
+  changeAddress,
+  DomainAddress,
+  DomainAddressField,
+  emptyAddress,
+  pickDomain,
+  resolveAddress,
+  settleAddress,
+} from "./ui/domain-address-field.ts";
+
+export { AppRoute } from "./routes.ts";

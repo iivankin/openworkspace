@@ -22,10 +22,7 @@
   <a href="https://openworkspace.dev/docs/development">Development</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mail-dark.webp">
-  <img src=".github/assets/mail-light.webp" alt="The OpenWorkspace mail app: a mailbox list, an inbox, and an open conversation with two messages.">
-</picture>
+<img src=".github/assets/mail-light.webp" alt="The OpenWorkspace mail app: a mailbox list, an inbox, and an open conversation with two messages.">
 
 ## Features
 

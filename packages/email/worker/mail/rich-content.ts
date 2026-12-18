@@ -1,10 +1,7 @@
-import type { z } from "zod";
-
 import { isComposerInlineImageContentType } from "../../shared/mail";
 import { escapeHtml } from "../../shared/mail-html";
 import { MAX_RICH_IMAGE_BYTES } from "../../shared/rich-content";
 import type { RichImage, StoredImageRef } from "../../shared/rich-content";
-import type { richContentFields } from "./schemas";
 import {
   copyStoredAttachmentToMessage,
   loadComposerUpload,
@@ -20,7 +17,16 @@ import {
 /** An image to send inline, with the R2 object it is copied from. */
 export type InlineImage = RichImage & { r2Key: string };
 
-export type RichContentInput = z.infer<z.ZodObject<typeof richContentFields>>;
+/** Rich content to save, as the API takes it (`SignatureInput`, `AutoReplyInput`). */
+export type RichContentInput = {
+  readonly html: string;
+  readonly text: string;
+  readonly images: readonly {
+    readonly contentId: string;
+    readonly uploadId?: string | undefined;
+  }[];
+  readonly uploadMailboxId?: string | undefined;
+};
 
 function referencedImages<T extends { contentId: string }>(
   html: string,

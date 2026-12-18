@@ -1,0 +1,1066 @@
+{
+  "generatedBy": "tiptap-probe.mjs (Tiptap 3.35.2)",
+  "session": {
+    "assets": {
+      "a1": {
+        "id": "a1",
+        "uploadId": "up-a1",
+        "filename": "photo.png",
+        "intent": "inline",
+        "contentId": "a1@x"
+      },
+      "a2": {
+        "id": "a2",
+        "uploadId": "up-a2",
+        "filename": "report.pdf",
+        "intent": "attachment",
+        "contentId": null
+      },
+      "a3": {
+        "id": "a3",
+        "uploadId": "up-a3",
+        "filename": "notes.txt",
+        "intent": "attachment",
+        "contentId": null
+      },
+      "x": {
+        "id": "x",
+        "uploadId": "up-x",
+        "filename": "x.png",
+        "intent": "inline",
+        "contentId": "x@x"
+      },
+      "y": {
+        "id": "y",
+        "uploadId": null,
+        "filename": "y.png",
+        "intent": "inline",
+        "contentId": null
+      },
+      "big": {
+        "id": "big",
+        "uploadId": "up-big",
+        "filename": "big.png",
+        "intent": "inline",
+        "contentId": "big@x"
+      },
+      "pending": {
+        "id": "pending",
+        "uploadId": null,
+        "filename": "draft.zip",
+        "intent": "attachment",
+        "contentId": null
+      }
+    },
+    "linked": ["a2", "big", "pending"]
+  },
+  "cases": [
+    {
+      "name": "empty",
+      "kind": "load",
+      "input": "",
+      "html": "<p></p>",
+      "plain": "",
+      "bodyHtml": "<p></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z</p>",
+        "plain": "Z"
+      }
+    },
+    {
+      "name": "text",
+      "kind": "load",
+      "input": "hello",
+      "html": "<p>hello</p>",
+      "plain": "hello",
+      "bodyHtml": "<p>hello</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zhello</p>",
+        "plain": "Zhello"
+      }
+    },
+    {
+      "name": "signature opening",
+      "kind": "load",
+      "input": "<p></p><p>Best,<br>Ann</p>",
+      "html": "<p></p><p>Best,<br>Ann</p>",
+      "plain": "\n\nBest,\nAnn",
+      "bodyHtml": "<p></p><p>Best,<br>Ann</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z</p><p>Best,<br>Ann</p>",
+        "plain": "Z\n\nBest,\nAnn"
+      }
+    },
+    {
+      "name": "marks",
+      "kind": "load",
+      "input": "<p><b>b</b> <strong>s</strong> <i>i</i> <em>e</em> <u>u</u> <s>strike</s> <code>c</code> <span style=\"font-weight:bold\">sb</span> <span style=\"text-decoration:underline\">su</span> <b style=\"font-weight:normal\">gdocs</b></p>",
+      "html": "<p><strong>b</strong> <strong>s</strong> <em>i</em> <em>e</em> <u>u</u> strike c <strong>sb</strong> <u>su</u> gdocs</p>",
+      "plain": "b s i e u strike c sb su gdocs",
+      "bodyHtml": "<p><strong>b</strong> <strong>s</strong> <em>i</em> <em>e</em> <u>u</u> strike c <strong>sb</strong> <u>su</u> gdocs</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>Zb</strong> <strong>s</strong> <em>i</em> <em>e</em> <u>u</u> strike c <strong>sb</strong> <u>su</u> gdocs</p>",
+        "plain": "Zb s i e u strike c sb su gdocs"
+      }
+    },
+    {
+      "name": "nesting",
+      "kind": "load",
+      "input": "<p><strong><em><u>all</u></em></strong></p>",
+      "html": "<p><strong><em><u>all</u></em></strong></p>",
+      "plain": "all",
+      "bodyHtml": "<p><strong><em><u>all</u></em></strong></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong><em><u>Zall</u></em></strong></p>",
+        "plain": "Zall"
+      }
+    },
+    {
+      "name": "mark order",
+      "kind": "load",
+      "input": "<p><u><em><strong>x</strong></em></u><em>y<strong>z</strong></em></p>",
+      "html": "<p><strong><em><u>x</u></em></strong><em>y</em><strong><em>z</em></strong></p>",
+      "plain": "xyz",
+      "bodyHtml": "<p><strong><em><u>x</u></em></strong><em>y</em><strong><em>z</em></strong></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong><em><u>Zx</u></em></strong><em>y</em><strong><em>z</em></strong></p>",
+        "plain": "Zxyz"
+      }
+    },
+    {
+      "name": "font-weight 400 clears",
+      "kind": "load",
+      "input": "<p><b>a<span style=\"font-weight:400\">b</span>c</b><i>d<span style=\"font-style:normal\">e</span></i></p>",
+      "html": "<p><strong>a</strong>b<strong>c</strong><em>d</em>e</p>",
+      "plain": "abcde",
+      "bodyHtml": "<p><strong>a</strong>b<strong>c</strong><em>d</em>e</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>Za</strong>b<strong>c</strong><em>d</em>e</p>",
+        "plain": "Zabcde"
+      }
+    },
+    {
+      "name": "links",
+      "kind": "load",
+      "input": "<a href=\"https://example.com\" title=\"t\" class=\"x\" target=\"_self\">ex</a> <a href=\"javascript:alert(1)\">bad</a> <a href=\"mailto:a@b.c\">m</a> <a href=\"example.com\">rel</a> <a>noh</a>",
+      "html": "<p><a target=\"_self\" rel=\"noopener noreferrer nofollow\" class=\"x\" href=\"https://example.com\" title=\"t\">ex</a> bad <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"mailto:a@b.c\">m</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"example.com\">rel</a> noh</p>",
+      "plain": "ex (https://example.com) bad m (mailto:a@b.c) rel (example.com) noh",
+      "bodyHtml": "<p><a target=\"_self\" rel=\"noopener noreferrer nofollow\" class=\"x\" href=\"https://example.com\" title=\"t\">ex</a> bad <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"mailto:a@b.c\">m</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"example.com\">rel</a> noh</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_self\" rel=\"noopener noreferrer nofollow\" class=\"x\" href=\"https://example.com\" title=\"t\">Zex</a> bad <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"mailto:a@b.c\">m</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"example.com\">rel</a> noh</p>",
+        "plain": "Zex (https://example.com) bad m (mailto:a@b.c) rel (example.com) noh"
+      }
+    },
+    {
+      "name": "link split by bold",
+      "kind": "load",
+      "input": "<p><a href=\"https://e.com\">a<b>b</b>c</a></p>",
+      "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">a<strong>b</strong>c</a></p>",
+      "plain": "abc (https://e.com)",
+      "bodyHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">a<strong>b</strong>c</a></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">Za<strong>b</strong>c</a></p>",
+        "plain": "Zabc (https://e.com)"
+      }
+    },
+    {
+      "name": "link label equals href",
+      "kind": "load",
+      "input": "<p><a href=\"https://e.com\">https://e.com</a> and <a href=\"https://e.com\"> https://e.com </a></p>",
+      "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a></p>",
+      "plain": "https://e.com and https://e.com",
+      "bodyHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">Zhttps://e.com</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a></p>",
+        "plain": "Zhttps://e.com (https://e.com) and https://e.com"
+      }
+    },
+    {
+      "name": "two links e2e",
+      "kind": "load",
+      "input": "<p><a href=\"https://example.com/meeting\">Join meeting</a></p><p>See also: <a href=\"https://example.com/contact\">https://example.com/contact</a></p>",
+      "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/meeting\">Join meeting</a></p><p>See also: <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/contact\">https://example.com/contact</a></p>",
+      "plain": "Join meeting (https://example.com/meeting)\n\nSee also: https://example.com/contact",
+      "bodyHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/meeting\">Join meeting</a></p><p>See also: <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/contact\">https://example.com/contact</a></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/meeting\">ZJoin meeting</a></p><p>See also: <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/contact\">https://example.com/contact</a></p>",
+        "plain": "ZJoin meeting (https://example.com/meeting)\n\nSee also: https://example.com/contact"
+      }
+    },
+    {
+      "name": "href spellings",
+      "kind": "load",
+      "input": "<p><a href=\" javascript:alert(1)\">a</a><a href=\"JaVaScRiPt:x\">b</a><a href=\"java&#x09;script:x\">c</a><a href=\"data:text/html,x\">d</a><a href=\"vbscript:x\">e</a><a href=\"cid:part1\">f</a><a href=\"tel:+1\">g</a><a href=\"/rel\">h</a><a href=\"localhost:3000\">i</a><a href=\"file:///etc/passwd\">j</a><a href=\"#top\">k</a><a href=\"ftp://h/x\">l</a></p>",
+      "html": "<p>abcde<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"cid:part1\">f</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"tel:+1\">g</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"/rel\">h</a>ij<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"#top\">k</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"ftp://h/x\">l</a></p>",
+      "plain": "abcdef (cid:part1)g (tel:+1)h (/rel)ijk (#top)l (ftp://h/x)",
+      "bodyHtml": "<p>abcde<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"cid:part1\">f</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"tel:+1\">g</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"/rel\">h</a>ij<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"#top\">k</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"ftp://h/x\">l</a></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zabcde<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"cid:part1\">f</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"tel:+1\">g</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"/rel\">h</a>ij<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"#top\">k</a><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"ftp://h/x\">l</a></p>",
+        "plain": "Zabcdef (cid:part1)g (tel:+1)h (/rel)ijk (#top)l (ftp://h/x)"
+      }
+    },
+    {
+      "name": "lists",
+      "kind": "load",
+      "input": "<ul><li>one</li><li><p>two</p><ul><li>nested</li></ul></li></ul><ol start=\"3\" type=\"a\"><li>x</li></ol><ol style=\"list-style-type:upper-roman\"><li>r</li></ol>",
+      "html": "<ul><li><p>one</p></li><li><p>two</p><ul><li><p>nested</p></li></ul></li></ul><ol start=\"3\" type=\"a\"><li><p>x</p></li></ol><ol type=\"I\"><li><p>r</p></li></ol>",
+      "plain": "\n\n\n\none\n\n\n\ntwo\n\n\n\n\n\nnested\n\n\n\n\n\nx\n\n\n\n\n\nr",
+      "bodyHtml": "<ul><li><p>one</p></li><li><p>two</p><ul><li><p>nested</p></li></ul></li></ul><ol start=\"3\" type=\"a\"><li><p>x</p></li></ol><ol type=\"I\"><li><p>r</p></li></ol>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p>one</p></li><li><p>two</p><ul><li><p>nested</p></li></ul></li></ul><ol start=\"3\" type=\"a\"><li><p>x</p></li></ol><ol type=\"I\"><li><p>r</p></li></ol><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\none\n\n\n\ntwo\n\n\n\n\n\nnested\n\n\n\n\n\nx\n\n\n\n\n\nr\n\n"
+      }
+    },
+    {
+      "name": "ol attrs",
+      "kind": "load",
+      "input": "<ol start=\"1\" type=\"1\"><li>a</li></ol><ol type=\"i\"><li>b</li></ol><ol><li style=\"list-style-type:lower-alpha\">c</li></ol><ol start=\"0\"><li>d</li></ol>",
+      "html": "<ol><li><p>a</p></li></ol><ol type=\"i\"><li><p>b</p></li></ol><ol type=\"a\"><li><p>c</p></li></ol><ol start=\"0\"><li><p>d</p></li></ol>",
+      "plain": "\n\n\n\na\n\n\n\n\n\nb\n\n\n\n\n\nc\n\n\n\n\n\nd",
+      "bodyHtml": "<ol><li><p>a</p></li></ol><ol type=\"i\"><li><p>b</p></li></ol><ol type=\"a\"><li><p>c</p></li></ol><ol start=\"0\"><li><p>d</p></li></ol>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ol><li><p>Z</p></li><li><p>a</p></li></ol><ol type=\"i\"><li><p>b</p></li></ol><ol type=\"a\"><li><p>c</p></li></ol><ol start=\"0\"><li><p>d</p></li></ol><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\na\n\n\n\n\n\nb\n\n\n\n\n\nc\n\n\n\n\n\nd\n\n"
+      }
+    },
+    {
+      "name": "empty li",
+      "kind": "load",
+      "input": "<ul><li></li></ul>",
+      "html": "<ul><li><p></p></li></ul>",
+      "plain": "\n\n\n\n",
+      "bodyHtml": "<ul><li><p></p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p></p></li></ul><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\n\n\n"
+      }
+    },
+    {
+      "name": "list with blocks",
+      "kind": "load",
+      "input": "<ul><li><p>a</p><p>b</p><blockquote>q</blockquote></li></ul>",
+      "html": "<ul><li><p>a</p><p>b</p><blockquote><p>q</p></blockquote></li></ul>",
+      "plain": "\n\n\n\na\n\nb\n\n\n\nq",
+      "bodyHtml": "<ul><li><p>a</p><p>b</p><blockquote><p>q</p></blockquote></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p>a</p><p>b</p><blockquote><p>q</p></blockquote></li></ul><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\na\n\nb\n\n\n\nq\n\n"
+      }
+    },
+    {
+      "name": "list direct nested",
+      "kind": "load",
+      "input": "<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>",
+      "html": "<ul><li><p>a</p><ul><li><p>b</p></li></ul></li><li><p>c</p></li></ul>",
+      "plain": "\n\n\n\na\n\n\n\n\n\nb\n\n\n\nc",
+      "bodyHtml": "<ul><li><p>a</p><ul><li><p>b</p></li></ul></li><li><p>c</p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p>a</p><ul><li><p>b</p></li></ul></li><li><p>c</p></li></ul><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\na\n\n\n\n\n\nb\n\n\n\nc\n\n"
+      }
+    },
+    {
+      "name": "loose li",
+      "kind": "load",
+      "input": "<li>one</li><li>two</li>",
+      "html": "<ul><li><p>one</p></li><li><p>two</p></li></ul>",
+      "plain": "\n\n\n\none\n\n\n\ntwo",
+      "bodyHtml": "<ul><li><p>one</p></li><li><p>two</p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p>one</p></li><li><p>two</p></li></ul><p></p>",
+        "plain": "\n\n\n\nZ\n\n\n\none\n\n\n\ntwo\n\n"
+      }
+    },
+    {
+      "name": "blockquote",
+      "kind": "load",
+      "input": "<blockquote>bare text</blockquote><blockquote><p>q</p><blockquote><p>nested</p></blockquote></blockquote>",
+      "html": "<blockquote><p>bare text</p></blockquote><blockquote><p>q</p><blockquote><p>nested</p></blockquote></blockquote>",
+      "plain": "\n\nbare text\n\n\n\nq\n\n\n\nnested",
+      "bodyHtml": "<blockquote><p>bare text</p></blockquote><blockquote><p>q</p><blockquote><p>nested</p></blockquote></blockquote>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<blockquote><p>Z</p><p>bare text</p></blockquote><blockquote><p>q</p><blockquote><p>nested</p></blockquote></blockquote><p></p>",
+        "plain": "\n\nZ\n\nbare text\n\n\n\nq\n\n\n\nnested\n\n"
+      }
+    },
+    {
+      "name": "unsupported blocks",
+      "kind": "load",
+      "input": "<h1>Title</h1><h3>Sub</h3><hr><pre>code\n  block</pre><div>div text</div><div><div>nested div</div></div>",
+      "html": "<p>Title</p><p>Sub</p><p>code<br>  block</p><p>div text</p><p>nested div</p>",
+      "plain": "Title\n\nSub\n\ncode\n  block\n\ndiv text\n\nnested div",
+      "bodyHtml": "<p>Title</p><p>Sub</p><p>code<br>  block</p><p>div text</p><p>nested div</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>ZTitle</p><p>Sub</p><p>code<br>  block</p><p>div text</p><p>nested div</p>",
+        "plain": "ZTitle\n\nSub\n\ncode\n  block\n\ndiv text\n\nnested div"
+      }
+    },
+    {
+      "name": "inline and blocks mixed",
+      "kind": "load",
+      "input": "text <b>bold</b><div>block</div>after <i>it</i><p>para</p>tail",
+      "html": "<p>text <strong>bold</strong></p><p>block</p><p>after <em>it</em></p><p>para</p><p>tail</p>",
+      "plain": "text bold\n\nblock\n\nafter it\n\npara\n\ntail",
+      "bodyHtml": "<p>text <strong>bold</strong></p><p>block</p><p>after <em>it</em></p><p>para</p><p>tail</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Ztext <strong>bold</strong></p><p>block</p><p>after <em>it</em></p><p>para</p><p>tail</p>",
+        "plain": "Ztext bold\n\nblock\n\nafter it\n\npara\n\ntail"
+      }
+    },
+    {
+      "name": "whitespace",
+      "kind": "load",
+      "input": "<p>  a   b  </p><p>a&nbsp;&nbsp;b</p><p>line1\nline2</p><p>tab\there</p>",
+      "html": "<p>a b</p><p>a&nbsp;&nbsp;b</p><p>line1 line2</p><p>tab here</p>",
+      "plain": "a b\n\na  b\n\nline1 line2\n\ntab here",
+      "bodyHtml": "<p>a b</p><p>a&nbsp;&nbsp;b</p><p>line1 line2</p><p>tab here</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za b</p><p>a&nbsp;&nbsp;b</p><p>line1 line2</p><p>tab here</p>",
+        "plain": "Za b\n\na  b\n\nline1 line2\n\ntab here"
+      }
+    },
+    {
+      "name": "whitespace around inline",
+      "kind": "load",
+      "input": "<p> <b> a </b> <i> b </i> </p><p>x <br> y</p>",
+      "html": "<p><strong>a </strong><em>b</em></p><p>x <br>y</p>",
+      "plain": "a b\n\nx \ny",
+      "bodyHtml": "<p><strong>a </strong><em>b</em></p><p>x <br>y</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>Za </strong><em>b</em></p><p>x <br>y</p>",
+        "plain": "Za b\n\nx \ny"
+      }
+    },
+    {
+      "name": "whitespace between blocks",
+      "kind": "load",
+      "input": "<div>\n  <p>a</p>\n  <p>b</p>\n</div>\n<ul>\n <li>c</li>\n</ul>",
+      "html": "<p>a</p><p>b</p><ul><li><p>c</p></li></ul>",
+      "plain": "a\n\nb\n\n\n\n\n\nc",
+      "bodyHtml": "<p>a</p><p>b</p><ul><li><p>c</p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za</p><p>b</p><ul><li><p>c</p></li></ul><p></p>",
+        "plain": "Za\n\nb\n\n\n\n\n\nc\n\n"
+      }
+    },
+    {
+      "name": "br",
+      "kind": "load",
+      "input": "<p>a<br>b<br></p><p><br></p><p>x<br><br></p>",
+      "html": "<p>a<br>b<br></p><p><br></p><p>x<br><br></p>",
+      "plain": "a\nb\n\n\n\n\n\nx\n\n",
+      "bodyHtml": "<p>a<br>b<br></p><p><br></p><p>x<br><br></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za<br>b<br></p><p><br></p><p>x<br><br></p>",
+        "plain": "Za\nb\n\n\n\n\n\nx\n\n"
+      }
+    },
+    {
+      "name": "br top level",
+      "kind": "load",
+      "input": "<p>a</p><br><p>b</p>",
+      "html": "<p>a</p><p><br></p><p>b</p>",
+      "plain": "a\n\n\n\n\nb",
+      "bodyHtml": "<p>a</p><p><br></p><p>b</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za</p><p><br></p><p>b</p>",
+        "plain": "Za\n\n\n\n\nb"
+      }
+    },
+    {
+      "name": "text and br at top",
+      "kind": "load",
+      "input": "a<br>b",
+      "html": "<p>a<br>b</p>",
+      "plain": "a\nb",
+      "bodyHtml": "<p>a<br>b</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za<br>b</p>",
+        "plain": "Za\nb"
+      }
+    },
+    {
+      "name": "escapes",
+      "kind": "load",
+      "input": "<p>&lt;tag&gt; &amp; \"quote\" 'apos' &copy;  </p>",
+      "html": "<p>&lt;tag&gt; &amp; \"quote\" 'apos' © &nbsp;</p>",
+      "plain": "<tag> & \"quote\" 'apos' ©  ",
+      "bodyHtml": "<p>&lt;tag&gt; &amp; \"quote\" 'apos' © &nbsp;</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z&lt;tag&gt; &amp; \"quote\" 'apos' © &nbsp;</p>",
+        "plain": "Z<tag> & \"quote\" 'apos' ©  "
+      }
+    },
+    {
+      "name": "table",
+      "kind": "load",
+      "input": "<table><tr><th>H</th><th>I</th></tr><tr><td>a</td><td colspan=\"2\" style=\"text-align:right\">b</td></tr><tr><td></td><td width=\"100\">w</td></tr></table>",
+      "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th><p>H</p></th><th><p>I</p></th></tr><tr><td><p>a</p></td><td colspan=\"2\" style=\"text-align: right;\"><p>b</p></td></tr><tr><td><p></p></td><td><p>w</p></td></tr></tbody></table>",
+      "plain": "H\tI\na\tb\n\tw",
+      "bodyHtml": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th><p>H</p></th><th><p>I</p></th></tr><tr><td><p>a</p></td><td colspan=\"2\" style=\"text-align: right;\"><p>b</p></td></tr><tr><td><p></p></td><td><p>w</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>Z</p></td><td><p></p></td><td><p></p></td></tr><tr><th><p>H</p></th><th><p>I</p></th><th><p></p></th></tr><tr><td><p>a</p></td><td colspan=\"2\" style=\"text-align: right;\"><p>b</p></td></tr><tr><td><p></p></td><td><p>w</p></td><td><p></p></td></tr></tbody></table><p></p>",
+        "plain": "Z\t\t\nH\tI\t\na\tb\n\tw\t\n\n"
+      }
+    },
+    {
+      "name": "thead",
+      "kind": "load",
+      "input": "<table><thead><tr><th>h</th></tr></thead><tbody><tr><td><b>x</b><br>y</td></tr></tbody></table>",
+      "html": "<table style=\"min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th><p>h</p></th></tr><tr><td><p><strong>x</strong><br>y</p></td></tr></tbody></table>",
+      "plain": "h\nx\ny",
+      "bodyHtml": "<table style=\"min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th><p>h</p></th></tr><tr><td><p><strong>x</strong><br>y</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>Z</p></td></tr><tr><th><p>h</p></th></tr><tr><td><p><strong>x</strong><br>y</p></td></tr></tbody></table><p></p>",
+        "plain": "Z\nh\nx\ny\n\n"
+      }
+    },
+    {
+      "name": "table colwidth",
+      "kind": "load",
+      "input": "<table><tr><td colwidth=\"100\">a</td><td colwidth=\"30\">b</td></tr></table>",
+      "html": "<table style=\"width: 130px;\"><colgroup><col style=\"width: 100px;\"><col style=\"width: 30px;\"></colgroup><tbody><tr><td colwidth=\"100\"><p>a</p></td><td colwidth=\"30\"><p>b</p></td></tr></tbody></table>",
+      "plain": "a\tb",
+      "bodyHtml": "<table style=\"width: 130px;\"><colgroup><col style=\"width: 100px;\"><col style=\"width: 30px;\"></colgroup><tbody><tr><td colwidth=\"100\"><p>a</p></td><td colwidth=\"30\"><p>b</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 125px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 100px;\"></colgroup><tbody><tr><td><p></p></td><td colwidth=\"100\"><p>Z</p></td></tr><tr><td colwidth=\"100\"><p>a</p></td><td colwidth=\"30\"><p>b</p></td></tr></tbody></table><p></p>",
+        "plain": "\tZ\na\tb\n\n"
+      }
+    },
+    {
+      "name": "table align attr",
+      "kind": "load",
+      "input": "<table><tr><td align=\"center\">a</td><td rowspan=\"2\" align=\"left\">b</td><td style=\"text-align:justify\">c</td></tr></table>",
+      "html": "<table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td style=\"text-align: center;\"><p>a</p></td><td rowspan=\"2\" style=\"text-align: left;\"><p>b</p></td><td><p>c</p></td></tr></tbody></table>",
+      "plain": "a\tb\tc",
+      "bodyHtml": "<table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td style=\"text-align: center;\"><p>a</p></td><td rowspan=\"2\" style=\"text-align: left;\"><p>b</p></td><td><p>c</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p></p></td><td><p>Z</p></td></tr><tr><td style=\"text-align: center;\"><p>a</p></td><td style=\"text-align: left;\"><p>b</p></td><td><p>c</p></td></tr></tbody></table><p></p>",
+        "plain": "\t\tZ\na\tb\tc\n\n"
+      }
+    },
+    {
+      "name": "table with link",
+      "kind": "load",
+      "input": "<p>x</p><table><tr><td>a</td><td><a href=\"https://e.com\">L</a></td></tr><tr><td>c</td><td>d</td></tr></table>",
+      "html": "<p>x</p><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>a</p></td><td><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">L</a></p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr></tbody></table>",
+      "plain": "x\n\na\tL (https://e.com)\nc\td",
+      "bodyHtml": "<p>x</p><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>a</p></td><td><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">L</a></p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zx</p><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>a</p></td><td><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">L</a></p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr></tbody></table><p></p>",
+        "plain": "Zx\n\na\tL (https://e.com)\nc\td\n\n"
+      }
+    },
+    {
+      "name": "table e2e",
+      "kind": "load",
+      "input": "<table><tr><td>Team</td><td>April</td></tr><tr><td>Sales</td><td>1200</td></tr></table>",
+      "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>Team</p></td><td><p>April</p></td></tr><tr><td><p>Sales</p></td><td><p>1200</p></td></tr></tbody></table>",
+      "plain": "Team\tApril\nSales\t1200",
+      "bodyHtml": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>Team</p></td><td><p>April</p></td></tr><tr><td><p>Sales</p></td><td><p>1200</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p>Z</p></td></tr><tr><td><p>Team</p></td><td><p>April</p></td></tr><tr><td><p>Sales</p></td><td><p>1200</p></td></tr></tbody></table><p></p>",
+        "plain": "\tZ\nTeam\tApril\nSales\t1200\n\n"
+      }
+    },
+    {
+      "name": "table multi paragraph cell",
+      "kind": "load",
+      "input": "<table><tr><td><p>a</p><p>b</p></td><td><ul><li>c</li></ul></td></tr></table>",
+      "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>a</p><p>b</p></td><td><ul><li><p>c</p></li></ul></td></tr></tbody></table>",
+      "plain": "a\n\nb\t\n\n\n\nc",
+      "bodyHtml": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p>a</p><p>b</p></td><td><ul><li><p>c</p></li></ul></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p>Z</p></td></tr><tr><td><p>a</p><p>b</p></td><td><ul><li><p>c</p></li></ul></td></tr></tbody></table><p></p>",
+        "plain": "\tZ\na\n\nb\t\n\n\n\nc\n\n"
+      }
+    },
+    {
+      "name": "assets",
+      "kind": "load",
+      "input": "<p>see <span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span> and <span data-composer-asset=\"a2\"></span></p>",
+      "html": "<p>see <span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span> and <span data-composer-asset=\"a2\" data-composer-asset-intent=\"attachment\"></span></p>",
+      "plain": "see photo.png and \n\n[[openworkspace-attachment:up-a2]]\n\n",
+      "bodyHtml": "<p>see <img src=\"cid:a1@x\" alt=\"photo.png\" title=\"photo.png\"> and <span data-linked-attachment=\"up-a2\" data-linked-attachment-filename=\"report.pdf\">report.pdf</span></p>",
+      "inlineAssetIds": ["a1"],
+      "linkedAssetIds": ["a2"],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zsee <span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span> and <span data-composer-asset=\"a2\" data-composer-asset-intent=\"attachment\"></span></p>",
+        "plain": "Zsee photo.png and \n\n[[openworkspace-attachment:up-a2]]\n\n"
+      }
+    },
+    {
+      "name": "asset at top level",
+      "kind": "load",
+      "input": "<span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span>",
+      "html": "<p><span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span></p>",
+      "plain": "photo.png",
+      "bodyHtml": "<p><img src=\"cid:a1@x\" alt=\"photo.png\" title=\"photo.png\"></p>",
+      "inlineAssetIds": ["a1"],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z<span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span></p>",
+        "plain": "Zphoto.png"
+      }
+    },
+    {
+      "name": "asset variants",
+      "kind": "load",
+      "input": "<p>A<span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span>B<span data-composer-asset=\"a2\" data-composer-asset-intent=\"attachment\"></span>C<span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span>D<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span>E<span data-composer-asset=\"big\" data-composer-asset-intent=\"inline\"></span>F<span data-composer-asset=\"pending\" data-composer-asset-intent=\"attachment\"></span>G<span data-composer-asset=\"gone\" data-composer-asset-intent=\"inline\"></span>H</p>",
+      "html": "<p>A<span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span>B<span data-composer-asset=\"a2\" data-composer-asset-intent=\"attachment\"></span>C<span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span>D<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span>E<span data-composer-asset=\"big\" data-composer-asset-intent=\"inline\"></span>F<span data-composer-asset=\"pending\" data-composer-asset-intent=\"attachment\"></span>G<span data-composer-asset=\"gone\" data-composer-asset-intent=\"inline\"></span>H</p>",
+      "plain": "Aphoto.pngB\n\n[[openworkspace-attachment:up-a2]]\n\nCDy.pngE\n\n[[openworkspace-attachment:up-big]]\n\nF\n\ndraft.zip\n\nGH",
+      "bodyHtml": "<p>A<img src=\"cid:a1@x\" alt=\"photo.png\" title=\"photo.png\">B<span data-linked-attachment=\"up-a2\" data-linked-attachment-filename=\"report.pdf\">report.pdf</span>CDE<span data-linked-attachment=\"up-big\" data-linked-attachment-filename=\"big.png\">big.png</span>FGH</p>",
+      "inlineAssetIds": ["a1"],
+      "linkedAssetIds": ["a2", "big"],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>ZA<span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span>B<span data-composer-asset=\"a2\" data-composer-asset-intent=\"attachment\"></span>C<span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span>D<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span>E<span data-composer-asset=\"big\" data-composer-asset-intent=\"inline\"></span>F<span data-composer-asset=\"pending\" data-composer-asset-intent=\"attachment\"></span>G<span data-composer-asset=\"gone\" data-composer-asset-intent=\"inline\"></span>H</p>",
+        "plain": "ZAphoto.pngB\n\n[[openworkspace-attachment:up-a2]]\n\nCDy.pngE\n\n[[openworkspace-attachment:up-big]]\n\nF\n\ndraft.zip\n\nGH"
+      }
+    },
+    {
+      "name": "stored image",
+      "kind": "load",
+      "input": "<p></p><p>Ann <img data-stored-owner=\"usr_1\" data-src=\"/api/x\" src=\"cid:sig1@x\" alt=\"logo\"></p>",
+      "html": "<p></p><p>Ann <img data-cid=\"sig1@x\" alt=\"logo\" title=\"logo\" data-stored-owner=\"usr_1\"></p>",
+      "plain": "\n\nAnn logo",
+      "bodyHtml": "<p></p><p>Ann <img alt=\"logo\" title=\"logo\" src=\"cid:sig1@x\"></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [
+        {
+          "ownerId": "usr_1",
+          "contentId": "sig1@x"
+        }
+      ],
+      "afterEdit": {
+        "html": "<p>Z</p><p>Ann <img data-cid=\"sig1@x\" alt=\"logo\" title=\"logo\" data-stored-owner=\"usr_1\"></p>",
+        "plain": "Z\n\nAnn logo"
+      }
+    },
+    {
+      "name": "stored image data-cid",
+      "kind": "load",
+      "input": "<p>Hi <img data-cid=\"sig2@x\" alt=\"a &quot;b&quot;\" title=\"ignored\" data-stored-owner=\"usr_2\"></p>",
+      "html": "<p>Hi <img data-cid=\"sig2@x\" alt=\"a &quot;b&quot;\" title=\"a &quot;b&quot;\" data-stored-owner=\"usr_2\"></p>",
+      "plain": "Hi a \"b\"",
+      "bodyHtml": "<p>Hi <img alt=\"a &quot;b&quot;\" title=\"a &quot;b&quot;\" src=\"cid:sig2@x\"></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [
+        {
+          "ownerId": "usr_2",
+          "contentId": "sig2@x"
+        }
+      ],
+      "afterEdit": {
+        "html": "<p>ZHi <img data-cid=\"sig2@x\" alt=\"a &quot;b&quot;\" title=\"a &quot;b&quot;\" data-stored-owner=\"usr_2\"></p>",
+        "plain": "ZHi a \"b\""
+      }
+    },
+    {
+      "name": "stored image old form",
+      "kind": "load",
+      "input": "<p>Hi</p><p><img src=\"cid:LOGO\" data-stored-owner=\"USER\"></p>",
+      "html": "<p>Hi</p><p><img data-cid=\"LOGO\" alt=\"\" title=\"\" data-stored-owner=\"USER\"></p>",
+      "plain": "Hi\n\n",
+      "bodyHtml": "<p>Hi</p><p><img alt=\"\" title=\"\" src=\"cid:LOGO\"></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [
+        {
+          "ownerId": "USER",
+          "contentId": "LOGO"
+        }
+      ],
+      "afterEdit": {
+        "html": "<p>ZHi</p><p><img data-cid=\"LOGO\" alt=\"\" title=\"\" data-stored-owner=\"USER\"></p>",
+        "plain": "ZHi\n\n"
+      }
+    },
+    {
+      "name": "plain img",
+      "kind": "load",
+      "input": "<p>a <img src=\"https://e.com/x.png\" alt=\"x\"> b</p>",
+      "html": "<p>a b</p>",
+      "plain": "a b",
+      "bodyHtml": "<p>a b</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za b</p>",
+        "plain": "Za b"
+      }
+    },
+    {
+      "name": "linked placeholder (from a bodyHtml)",
+      "kind": "load",
+      "input": "<p>x <span data-linked-attachment=\"up1\" data-linked-attachment-filename=\"f.pdf\">f.pdf</span></p>",
+      "html": "<p>x f.pdf</p>",
+      "plain": "x f.pdf",
+      "bodyHtml": "<p>x f.pdf</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zx f.pdf</p>",
+        "plain": "Zx f.pdf"
+      }
+    },
+    {
+      "name": "forwarded section",
+      "kind": "load",
+      "input": "<p>note</p><section data-forwarded-message><strong>Forwarded message</strong><div>From: a</div><pre style=\"white-space:pre-wrap\">hi</pre></section>",
+      "html": "<p>note</p><p><strong>Forwarded message</strong></p><p>From: a</p><p>hi</p>",
+      "plain": "note\n\nForwarded message\n\nFrom: a\n\nhi",
+      "bodyHtml": "<p>note</p><p><strong>Forwarded message</strong></p><p>From: a</p><p>hi</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Znote</p><p><strong>Forwarded message</strong></p><p>From: a</p><p>hi</p>",
+        "plain": "Znote\n\nForwarded message\n\nFrom: a\n\nhi"
+      }
+    },
+    {
+      "name": "Word",
+      "kind": "load",
+      "input": "<p class=MsoNormal><b><span style='font-size:12pt;font-family:\"Calibri\"'>Bold<o:p></o:p></span></b></p><p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>·<span>&nbsp;&nbsp;</span></span>Item</p>",
+      "html": "<p><strong>Bold</strong></p><p>·&nbsp;&nbsp;Item</p>",
+      "plain": "Bold\n\n·  Item",
+      "bodyHtml": "<p><strong>Bold</strong></p><p>·&nbsp;&nbsp;Item</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>ZBold</strong></p><p>·&nbsp;&nbsp;Item</p>",
+        "plain": "ZBold\n\n·  Item"
+      }
+    },
+    {
+      "name": "Google Docs",
+      "kind": "load",
+      "input": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p dir=\"ltr\"><span style=\"font-weight:700;font-style:italic\">bi</span><span style=\"text-decoration:underline\">u</span></p><ul><li dir=\"ltr\" style=\"list-style-type:disc\"><p dir=\"ltr\"><span>it</span></p></li></ul></b>",
+      "html": "<p><strong><em>bi</em></strong><u>u</u></p><ul><li><p>it</p></li></ul>",
+      "plain": "biu\n\n\n\n\n\nit",
+      "bodyHtml": "<p><strong><em>bi</em></strong><u>u</u></p><ul><li><p>it</p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong><em>Zbi</em></strong><u>u</u></p><ul><li><p>it</p></li></ul><p></p>",
+        "plain": "Zbiu\n\n\n\n\n\nit\n\n"
+      }
+    },
+    {
+      "name": "script",
+      "kind": "load",
+      "input": "<p>a<script>alert(1)</script><style>p{}</style><img src=x onerror=alert(1)>b</p>",
+      "html": "<p>ab</p>",
+      "plain": "ab",
+      "bodyHtml": "<p>ab</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zab</p>",
+        "plain": "Zab"
+      }
+    },
+    {
+      "name": "rtl",
+      "kind": "load",
+      "input": "<p dir=\"rtl\">שלום</p>",
+      "html": "<p>שלום</p>",
+      "plain": "שלום",
+      "bodyHtml": "<p>שלום</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zשלום</p>",
+        "plain": "Zשלום"
+      }
+    },
+    {
+      "name": "markdown-looking text",
+      "kind": "load",
+      "input": "**bold** _it_ - item",
+      "html": "<p>**bold** _it_ - item</p>",
+      "plain": "**bold** _it_ - item",
+      "bodyHtml": "<p>**bold** _it_ - item</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z**bold** _it_ - item</p>",
+        "plain": "Z**bold** _it_ - item"
+      }
+    },
+    {
+      "name": "atoms inside marks",
+      "kind": "load",
+      "input": "<p><strong>a<span data-composer-asset=\"x\" data-composer-asset-intent=\"inline\"></span>b</strong> <a href=\"https://e.com\">l<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span></a></p>",
+      "html": "<p><strong>a<span data-composer-asset=\"x\" data-composer-asset-intent=\"inline\"></span>b</strong> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">l<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span></a></p>",
+      "plain": "ax.pngb l (https://e.com)y.png",
+      "bodyHtml": "<p><strong>a<img src=\"cid:x@x\" alt=\"x.png\" title=\"x.png\">b</strong> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">l</a></p>",
+      "inlineAssetIds": ["x"],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>Za<span data-composer-asset=\"x\" data-composer-asset-intent=\"inline\"></span>b</strong> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">l<span data-composer-asset=\"y\" data-composer-asset-intent=\"inline\"></span></a></p>",
+        "plain": "Zax.pngb l (https://e.com)y.png"
+      }
+    },
+    {
+      "name": "atom only in link",
+      "kind": "load",
+      "input": "<p><a href=\"https://e.com\"><span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span></a>x</p>",
+      "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\"><span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span></a>x</p>",
+      "plain": "x",
+      "bodyHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\"></a>x</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">Z<span data-composer-asset=\"a3\" data-composer-asset-intent=\"attachment\"></span></a>x</p>",
+        "plain": "Z (https://e.com)x"
+      }
+    },
+    {
+      "name": "list last",
+      "kind": "load",
+      "input": "<p>a</p><ul><li><p>one</p></li></ul>",
+      "html": "<p>a</p><ul><li><p>one</p></li></ul>",
+      "plain": "a\n\n\n\n\n\none",
+      "bodyHtml": "<p>a</p><ul><li><p>one</p></li></ul>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za</p><ul><li><p>one</p></li></ul><p></p>",
+        "plain": "Za\n\n\n\n\n\none\n\n"
+      }
+    },
+    {
+      "name": "list plain",
+      "kind": "load",
+      "input": "<ul><li><p>one</p></li><li><p>two</p></li></ul><p>after</p>",
+      "html": "<ul><li><p>one</p></li><li><p>two</p></li></ul><p>after</p>",
+      "plain": "\n\n\n\none\n\n\n\ntwo\n\nafter",
+      "bodyHtml": "<ul><li><p>one</p></li><li><p>two</p></li></ul><p>after</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<ul><li><p>Z</p></li><li><p>one</p></li><li><p>two</p></li></ul><p>after</p>",
+        "plain": "\n\n\n\nZ\n\n\n\none\n\n\n\ntwo\n\nafter"
+      }
+    },
+    {
+      "name": "blockquote plain",
+      "kind": "load",
+      "input": "<p>a</p><blockquote><p>q</p></blockquote>",
+      "html": "<p>a</p><blockquote><p>q</p></blockquote>",
+      "plain": "a\n\n\n\nq",
+      "bodyHtml": "<p>a</p><blockquote><p>q</p></blockquote>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za</p><blockquote><p>q</p></blockquote><p></p>",
+        "plain": "Za\n\n\n\nq\n\n"
+      }
+    },
+    {
+      "name": "links plain",
+      "kind": "load",
+      "input": "<p><a href=\"https://e.com\">site</a> and <a href=\"https://e.com\">https://e.com</a> a<a href=\"https://e.com\">b</a></p>",
+      "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">site</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a> a<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">b</a></p>",
+      "plain": "site (https://e.com) and https://e.com ab (https://e.com)",
+      "bodyHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">site</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a> a<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">b</a></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">Zsite</a> and <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">https://e.com</a> a<a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://e.com\">b</a></p>",
+        "plain": "Zsite (https://e.com) and https://e.com ab (https://e.com)"
+      }
+    },
+    {
+      "name": "emoji",
+      "kind": "load",
+      "input": "<p>👍🏽 👨‍👩‍👧 🇫🇷 é</p>",
+      "html": "<p>👍🏽 👨‍👩‍👧 🇫🇷 é</p>",
+      "plain": "👍🏽 👨‍👩‍👧 🇫🇷 é",
+      "bodyHtml": "<p>👍🏽 👨‍👩‍👧 🇫🇷 é</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Z👍🏽 👨‍👩‍👧 🇫🇷 é</p>",
+        "plain": "Z👍🏽 👨‍👩‍👧 🇫🇷 é"
+      }
+    },
+    {
+      "name": "comments and templates",
+      "kind": "load",
+      "input": "<p>a<!-- c -->b<template><p>t</p></template></p><!--StartFragment--><p>c</p>",
+      "html": "<p>ab</p><p>c</p>",
+      "plain": "ab\n\nc",
+      "bodyHtml": "<p>ab</p><p>c</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Zab</p><p>c</p>",
+        "plain": "Zab\n\nc"
+      }
+    },
+    {
+      "name": "inline style pre",
+      "kind": "load",
+      "input": "<div style=\"white-space: pre-wrap\">a\n  b</div>",
+      "html": "<p>a<br>  b</p>",
+      "plain": "a\n  b",
+      "bodyHtml": "<p>a<br>  b</p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p>Za<br>  b</p>",
+        "plain": "Za\n  b"
+      }
+    },
+    {
+      "name": "nested formatting across blocks",
+      "kind": "load",
+      "input": "<b><p>a</p><p>b</p></b>",
+      "html": "<p><strong>a</strong></p><p><strong>b</strong></p>",
+      "plain": "a\n\nb",
+      "bodyHtml": "<p><strong>a</strong></p><p><strong>b</strong></p>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<p><strong>Za</strong></p><p><strong>b</strong></p>",
+        "plain": "Za\n\nb"
+      }
+    },
+    {
+      "name": "empty blockquote",
+      "kind": "load",
+      "input": "<blockquote></blockquote>",
+      "html": "<blockquote><p></p></blockquote>",
+      "plain": "\n\n",
+      "bodyHtml": "<blockquote><p></p></blockquote>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<blockquote><p>Z</p><p></p></blockquote><p></p>",
+        "plain": "\n\nZ\n\n\n\n"
+      }
+    },
+    {
+      "name": "empty table cell whitespace",
+      "kind": "load",
+      "input": "<table><tr><td> </td><td>&nbsp;</td></tr></table>",
+      "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p>&nbsp;</p></td></tr></tbody></table>",
+      "plain": "\t ",
+      "bodyHtml": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p>&nbsp;</p></td></tr></tbody></table>",
+      "inlineAssetIds": [],
+      "linkedAssetIds": [],
+      "storedImages": [],
+      "afterEdit": {
+        "html": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td><p></p></td><td><p>Z</p></td></tr><tr><td><p></p></td><td><p>&nbsp;</p></td></tr></tbody></table><p></p>",
+        "plain": "\tZ\n\t \n\n"
+      }
+    },
+    {
+      "name": "paste: Word (synthesized)",
+      "kind": "paste",
+      "input": "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:w=\"urn:schemas-microsoft-com:office:word\"><head><meta name=Generator content=\"Microsoft Word 15\"><style><!-- p.MsoNormal {margin:0cm;} --></style></head><body lang=EN-US style='tab-interval:36.0pt'><!--StartFragment--><p class=MsoNormal><b><span style='font-size:12.0pt;font-family:\"Calibri\",sans-serif'>Bold<o:p></o:p></span></b></p><p class=MsoNormal><span style='font-size:12.0pt'>Plain <i>italic</i> and <u>under</u>&nbsp;<o:p></o:p></span></p><p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>First item<o:p></o:p></p><p class=MsoListParagraphCxSpLast style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Second item<o:p></o:p></p><p class=MsoNormal><a href=\"https://example.com/doc\">A link</a><o:p></o:p></p><p class=MsoNormal><img width=20 height=20 src=\"file:///C:/Users/ann/AppData/Local/Temp/msohtmlclip1/01/clip_image001.png\"><o:p></o:p></p><!--EndFragment--></body></html>",
+      "html": "<p><strong>Bold</strong></p><p>Plain <em>italic</em> and <u>under</u>&nbsp;</p><p>·&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; First item</p><p>·&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Second item</p><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/doc\">A link</a></p><p></p>",
+      "plain": "Bold\n\nPlain italic and under \n\n·       First item\n\n·       Second item\n\nA link (https://example.com/doc)\n\n"
+    },
+    {
+      "name": "paste: Google Docs (synthesized)",
+      "kind": "paste",
+      "input": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-3f2a1b7c-7fff-1234-5678-9abcdef01234\"><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span style=\"font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-weight:700;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">Bold</span><span style=\"font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-weight:400;font-style:italic;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\"> italic </span><span style=\"font-size:11pt;font-family:Arial,sans-serif;color:#000000;font-weight:400;font-style:normal;text-decoration:underline;-webkit-text-decoration-skip:none;text-decoration-skip-ink:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">under</span></p><br><ul style=\"margin-top:0;margin-bottom:0;padding-inline-start:48px;\"><li dir=\"ltr\" style=\"list-style-type:disc;font-size:11pt;font-family:Arial,sans-serif;\" aria-level=\"1\"><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\" role=\"presentation\"><span style=\"font-size:11pt;font-family:Arial,sans-serif;font-weight:400;white-space:pre;white-space:pre-wrap;\">One</span></p></li><li dir=\"ltr\" style=\"list-style-type:disc;font-size:11pt;font-family:Arial,sans-serif;\" aria-level=\"1\"><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\" role=\"presentation\"><a href=\"https://example.com/\" style=\"text-decoration:none;\"><span style=\"font-size:11pt;color:#1155cc;font-weight:400;text-decoration:underline;white-space:pre;white-space:pre-wrap;\">Two</span></a></p></li></ul><ol style=\"margin-top:0;margin-bottom:0;padding-inline-start:48px;\"><li dir=\"ltr\" style=\"list-style-type:lower-alpha;font-size:11pt;\" aria-level=\"1\"><p dir=\"ltr\" role=\"presentation\"><span style=\"font-weight:400;\">Alpha</span></p></li></ol><p dir=\"ltr\"><span style=\"font-weight:400;\"><img src=\"https://lh7-rt.googleusercontent.com/docsz/AD_4nX.png\" width=\"100\" height=\"40\"></span></p></b><br class=\"Apple-interchange-newline\">",
+      "html": "<p><strong>Bold</strong><em> italic </em><u>under</u></p><p><br></p><ul><li><p>One</p></li><li><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/\"><u>Two</u></a></p></li></ul><ol type=\"a\"><li><p>Alpha</p></li></ol><p></p>",
+      "plain": "Bold italic under\n\n\n\n\n\n\n\n\nOne\n\n\n\nTwo (https://example.com/)\n\n\n\n\n\nAlpha\n\n"
+    },
+    {
+      "name": "paste: Outlook web (synthesized)",
+      "kind": "paste",
+      "input": "<div class=\"elementToProof\" style=\"font-family: Aptos, Aptos_EmbeddedFont, Calibri, Helvetica, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);\">Hi team,</div><div class=\"elementToProof\" style=\"font-family: Aptos; font-size: 12pt;\"><br></div><div class=\"elementToProof\" style=\"font-family: Aptos; font-size: 12pt;\">Line with <b>bold</b> and <span style=\"text-decoration: underline;\">underline</span>.</div><div id=\"Signature\"><div style=\"font-family: Calibri;\">Ann<br>Sales</div></div>",
+      "html": "<p>Hi team,</p><p>Line with <strong>bold</strong> and <u>underline</u>.</p><p>Ann<br>Sales</p>",
+      "plain": "Hi team,\n\nLine with bold and underline.\n\nAnn\nSales"
+    },
+    {
+      "name": "paste: Outlook desktop (synthesized)",
+      "kind": "paste",
+      "input": "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><head><meta name=Generator content=\"Microsoft Word 15 (filtered medium)\"></head><body><div class=WordSection1><p class=MsoNormal>Hello<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p><p class=MsoNormal>Kind regards,<br>Ann<o:p></o:p></p></div></body></html>",
+      "html": "<p>Hello</p><p>&nbsp;</p><p>Kind regards,<br>Ann</p>",
+      "plain": "Hello\n\n \n\nKind regards,\nAnn"
+    },
+    {
+      "name": "paste: Excel (synthesized)",
+      "kind": "paste",
+      "input": "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"http://www.w3.org/TR/REC-html40\"><head><meta name=ProgId content=Excel.Sheet><meta name=Generator content=\"Microsoft Excel 15\"><style>td {padding:0px;mso-ignore:padding;} .xl65 {font-weight:700;}</style></head><body link=\"#0563C1\" vlink=\"#954F72\"><table border=0 cellpadding=0 cellspacing=0 width=128 style='border-collapse:collapse;width:96pt'><col width=64 span=2 style='width:48pt'><!--StartFragment--><tr height=20 style='height:15.0pt'><td height=20 class=xl65 width=64 style='height:15.0pt;width:48pt'>Team</td><td class=xl65 width=64 style='width:48pt'>April</td></tr><tr height=20 style='height:15.0pt'><td height=20 style='height:15.0pt'>Sales</td><td align=right>1200</td></tr><!--EndFragment--></table></body></html>",
+      "html": "<table style=\"min-width: 89px;\"><colgroup><col style=\"width: 64px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td colwidth=\"64\"><p>Team</p></td><td><p>April</p></td></tr><tr><td colwidth=\"64\"><p>Sales</p></td><td style=\"text-align: right;\"><p>1200</p></td></tr></tbody></table><p></p>",
+      "plain": "Team\tApril\nSales\t1200\n\n"
+    },
+    {
+      "name": "paste: Google Sheets (synthesized)",
+      "kind": "paste",
+      "input": "<meta charset=\"utf-8\"><google-sheets-html-origin><style type=\"text/css\"><!--td {border: 1px solid #cccccc;}br {mso-data-placement:same-cell;}--></style><table xmlns=\"http://www.w3.org/1999/xhtml\" cellspacing=\"0\" cellpadding=\"0\" dir=\"ltr\" border=\"1\" style=\"table-layout:fixed;font-size:10pt;font-family:Arial;width:0px;border-collapse:collapse;border:none\"><colgroup><col width=\"100\"/><col width=\"100\"/></colgroup><tbody><tr style=\"height:21px;\"><td style=\"overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;font-weight:bold;\">Team</td><td style=\"overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;font-weight:bold;\">April</td></tr><tr style=\"height:21px;\"><td style=\"overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;\">Sales</td><td style=\"overflow:hidden;padding:2px 3px 2px 3px;vertical-align:bottom;text-align:right;\">1200</td></tr></tbody></table></google-sheets-html-origin>",
+      "html": "<table style=\"width: 200px;\"><colgroup><col style=\"width: 100px;\"><col style=\"width: 100px;\"></colgroup><tbody><tr><td colwidth=\"100\"><p><strong>Team</strong></p></td><td colwidth=\"100\"><p><strong>April</strong></p></td></tr><tr><td colwidth=\"100\"><p>Sales</p></td><td colwidth=\"100\" style=\"text-align: right;\"><p>1200</p></td></tr></tbody></table><p></p>",
+      "plain": "Team\tApril\nSales\t1200\n\n"
+    },
+    {
+      "name": "paste: web page (synthesized)",
+      "kind": "paste",
+      "input": "<meta charset=\"utf-8\"><h1 style=\"font-size: 2em; color: rgb(17, 17, 17);\">Release notes</h1><p style=\"margin: 0px 0px 1em;\">Version <code>2.1</code> adds <a href=\"/docs/install\" class=\"link\">install docs</a>, <a href=\"https://example.com/x\" target=\"_self\" title=\"X\" onclick=\"steal()\">a link</a> and <a href=\"javascript:alert(1)\">bad</a>.</p><div class=\"note\"><span>Nested <strong>strong <em>em</em></strong></span></div><pre><code>npm install\n  --save</code></pre><ul class=\"list\"><li>Fast</li><li>Small<ul><li>Nested</li></ul></li></ul><img src=\"https://example.com/hero.png\" alt=\"Hero\"><blockquote class=\"quote\"><p>Quoted</p>Loose text</blockquote><hr><p>Spaces&nbsp;&nbsp;kept and    collapsed</p><script>alert(1)</script><iframe src=\"https://evil.example\"></iframe><form><input value=\"x\"><button>Go</button></form>",
+      "html": "<p>Release notes</p><p>Version 2.1 adds <a target=\"_blank\" rel=\"noopener noreferrer nofollow\" class=\"link\" href=\"/docs/install\">install docs</a>, <a target=\"_self\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/x\" title=\"X\">a link</a> and bad.</p><p>Nested <strong>strong <em>em</em></strong></p><p>npm install<br>  --save</p><ul><li><p>Fast</p></li><li><p>Small</p><ul><li><p>Nested</p></li></ul></li></ul><blockquote><p>Quoted</p><p>Loose text</p></blockquote><p>Spaces&nbsp;&nbsp;kept and collapsed</p><p>Go</p>",
+      "plain": "Release notes\n\nVersion 2.1 adds install docs (/docs/install), a link (https://example.com/x) and bad.\n\nNested strong em\n\nnpm install\n  --save\n\n\n\n\n\nFast\n\n\n\nSmall\n\n\n\n\n\nNested\n\n\n\nQuoted\n\nLoose text\n\nSpaces  kept and collapsed\n\nGo"
+    },
+    {
+      "name": "paste: Apple Notes (synthesized)",
+      "kind": "paste",
+      "input": "<meta charset=\"UTF-8\"><style type=\"text/css\">p.p1 {margin: 0.0px 0.0px 0.0px 0.0px}</style><p class=\"p1\"><b>Groceries</b></p><ul class=\"ul1\"><li class=\"li1\">Milk</li><li class=\"li1\">Eggs<span class=\"Apple-converted-space\">&nbsp; </span>and bread</li></ul><p class=\"p1\"><br></p><p class=\"p1\">Done</p><br class=\"Apple-interchange-newline\">",
+      "html": "<p><strong>Groceries</strong></p><ul><li><p>Milk</p></li><li><p>Eggs&nbsp; and bread</p></li></ul><p></p><p>Done</p>",
+      "plain": "Groceries\n\n\n\n\n\nMilk\n\n\n\nEggs  and bread\n\n\n\nDone"
+    },
+    {
+      "name": "paste: Slack (synthesized)",
+      "kind": "paste",
+      "input": "<meta charset=\"utf-8\"><span style=\"color: rgb(29, 28, 29); font-family: Slack-Lato; font-size: 15px;\">Deploy at <b data-stringify-type=\"bold\">5pm</b>, see <a target=\"_blank\" class=\"c-link\" data-stringify-link=\"https://status.example.com\" href=\"https://status.example.com\" rel=\"noopener noreferrer\">status</a></span><pre class=\"c-mrkdwn__pre\" data-stringify-type=\"pre\">git push\ngit tag v1</pre>",
+      "html": "<p>Deploy at <strong>5pm</strong>, see <a target=\"_blank\" rel=\"noopener noreferrer\" class=\"c-link\" href=\"https://status.example.com\">status</a></p><p>git push<br>git tag v1</p>",
+      "plain": "Deploy at 5pm, see status (https://status.example.com)\n\ngit push\ngit tag v1"
+    },
+    {
+      "name": "paste: our Sent message",
+      "kind": "paste",
+      "input": "<p>Hello <strong>Maya</strong></p><p><span data-linked-attachment-card=\"\"><a href=\"https://example.com/files/up1\">report.pdf</a></span></p><section data-forwarded-message=\"\"><strong>Forwarded message</strong><div>From: Ann</div><pre style=\"white-space:pre-wrap\">Original text</pre></section>",
+      "html": "<p>Hello <strong>Maya</strong></p><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/files/up1\">report.pdf</a></p><p><strong>Forwarded message</strong></p><p>From: Ann</p><p>Original text</p>",
+      "plain": "Hello Maya\n\nreport.pdf (https://example.com/files/up1)\n\nForwarded message\n\nFrom: Ann\n\nOriginal text"
+    },
+    {
+      "name": "paste: forged atoms",
+      "kind": "paste",
+      "input": "<p>Hi <span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span><img data-stored-owner=\"usr_x\" data-src=\"https://tracker.example/p.gif\" src=\"cid:sig@x\" alt=\"sig\"></p>",
+      "html": "<p>Hi <span data-composer-asset=\"a1\" data-composer-asset-intent=\"inline\"></span><img data-cid=\"sig@x\" alt=\"sig\" title=\"sig\" data-stored-owner=\"usr_x\"></p>",
+      "plain": "Hi photo.pngsig"
+    }
+  ]
+}

@@ -1,12 +1,22 @@
 import { describe, expect, it } from "bun:test";
 
-import { shareAccepted } from "../../src/share/share-accepts.ts";
+import { shareAccepted } from "../../app/share/shared-content.ts";
+
+/** What was shared, as far as choosing a target goes. */
+type SharedKinds = { fileTypes: string[]; hasText: boolean };
+
+const shared = ({ fileTypes, hasText }: SharedKinds) => ({
+  title: null,
+  text: hasText ? "shared text" : null,
+  url: null,
+  files: fileTypes.map((type) => new File([], "shared", { type })),
+});
 
 describe("which share targets take what was shared", () => {
   const cases: [
     string,
     Parameters<typeof shareAccepted>[0],
-    Parameters<typeof shareAccepted>[1],
+    SharedKinds,
     boolean,
   ][] = [
     [
@@ -95,9 +105,9 @@ describe("which share targets take what was shared", () => {
     ],
   ];
 
-  for (const [name, accepts, shared, expected] of cases) {
+  for (const [name, accepts, kinds, expected] of cases) {
     it(name, () => {
-      expect(shareAccepted(accepts, shared)).toBe(expected);
+      expect(shareAccepted(accepts, shared(kinds))).toBe(expected);
     });
   }
 });

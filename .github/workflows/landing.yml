@@ -12,7 +12,6 @@ on:
     paths:
       - "apps/landing/**"
       - "docs/**"
-      - "packages/core/src/theme.css"
       - "bun.lock"
       - ".github/workflows/landing.yml"
   workflow_dispatch:

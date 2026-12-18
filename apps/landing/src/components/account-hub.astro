@@ -1,0 +1,189 @@
+---
+// One account for every service: the modules built on the workspace above
+// the account, the apps people sign in to below it, each opening a detail
+// sheet (hub-sheets.astro); then the apps that work with it, what an account
+// carries, and the walkthrough in code.
+import AppLogos from "./app-logos.astro";
+import Walkthrough from "./walkthrough.astro";
+
+const modules = [
+  {
+    id: "mail",
+    icon: "i-mail",
+    name: "Mail",
+    text: "Shared inboxes, phishing warnings, AI sorting, mail apps over JMAP",
+    state: "Available now",
+    kind: "ready",
+  },
+  {
+    id: "calendar",
+    icon: "i-calendar",
+    name: "Calendar",
+    text: "Events, invitations and booking pages",
+    state: "Coming",
+    kind: "later",
+  },
+  {
+    id: "drive",
+    icon: "i-folder",
+    name: "Drive",
+    text: "Files for people and teams, with links to share",
+    state: "Coming",
+    kind: "later",
+  },
+  {
+    id: "git",
+    icon: "i-git-branch",
+    name: "Git",
+    text: "Repositories with your teams' access",
+    state: "Coming",
+    kind: "later",
+  },
+  {
+    id: "modules",
+    icon: "i-plus",
+    name: "Your own",
+    text: "Modules you write on the same people and teams",
+    state: "Build one",
+    kind: "yours",
+  },
+];
+
+const apps = [
+  {
+    id: "grafana",
+    mono: "G",
+    tint: "c1",
+    name: "Grafana",
+    protocols: ["OpenID Connect", "SCIM"],
+  },
+  {
+    id: "access",
+    mono: "CA",
+    tint: "c6",
+    name: "Cloudflare Access",
+    protocols: ["OpenID Connect"],
+  },
+  {
+    id: "dashboards",
+    mono: "D",
+    tint: "c4",
+    name: "Dashboards",
+    protocols: ["OpenID Connect"],
+  },
+  { id: "wiki", mono: "W", tint: "c3", name: "Wiki", protocols: ["SAML"] },
+  {
+    id: "other",
+    mono: "+",
+    tint: "c5",
+    name: "Your other apps",
+    protocols: ["OpenID Connect", "SAML", "SCIM"],
+  },
+];
+---
+
+<section class="hub-band" id="features" aria-labelledby="sso-title">
+  <div class="wrap">
+    <h2 id="sso-title" class="h2-big">
+      One account for every service your team uses
+    </h2>
+    <p class="lede">
+      Sign in once with your work address, use every app. Offboarding is a
+      single switch. The apps you already use and the ones built in work from
+      the same people and teams.
+    </p>
+
+    <figure class="sandwich" aria-labelledby="hub-cap">
+      <h3 class="grp">Built in</h3>
+      <ul class="mods">
+        {modules.map(({ id, icon, name, text, state, kind }) => <li>
+          <button
+            type="button"
+            class:list={["mod", `mod-${kind}`]}
+            aria-haspopup="dialog"
+            data-sheet={id}
+          >
+            <span class="mod-icon" aria-hidden="true"
+              ><svg class="i"><use href={`#${icon}`}></use></svg></span
+            >
+            <b>{name}</b>
+            <span class="mod-text">{text}</span>
+            <em>{state}</em>
+            <span class="more-dot" aria-hidden="true"
+              ><svg class="i"><use href="#i-plus"></use></svg></span
+            >
+          </button>
+        </li>)}
+      </ul>
+
+      <div class="slab">
+        <div>
+          <b>Your workspace account</b>
+          <span
+            >People, teams, passkeys, and single sign-on to every other
+            app</span
+          >
+        </div>
+        <div class="crowd" aria-label="4 people in 3 teams">
+          <span class="av c1" aria-hidden="true">SB</span
+          ><span class="av c2" aria-hidden="true">LM</span
+          ><span class="av c3" aria-hidden="true">MC</span
+          ><span class="av c4" aria-hidden="true">EP</span
+          ><small>4 people, 3 teams</small>
+        </div>
+      </div>
+
+      <ul class="mods apps">
+        {apps.map(({ id, mono, tint, name, protocols }) => <li>
+          <button
+            type="button"
+            class="mod mod-app"
+            aria-haspopup="dialog"
+            data-sheet={id}
+          >
+            <span class:list={["mono", tint]} aria-hidden="true">{mono}</span>
+            <b>{name}</b>
+            <span class="protocols">{protocols.join(", ")}</span>
+            <span class="more-dot" aria-hidden="true"
+              ><svg class="i"><use href="#i-plus"></use></svg></span
+            >
+          </button>
+        </li>)}
+      </ul>
+      <h3 class="grp grp-under">Your apps, over single sign-on</h3>
+      <figcaption id="hub-cap" class="visually-hidden">
+        The workspace signs people in to Grafana over OpenID Connect with SCIM
+        provisioning, to Cloudflare Access over OpenID Connect, and to other
+        apps over OpenID Connect or SAML, with SCIM where the app supports it.
+      </figcaption>
+    </figure>
+
+    <AppLogos />
+
+    <ul class="ruled ruled-three">
+      <li>
+        <h3>Join once</h3>
+        <p>
+          An invitation gives someone an address, their teams' shared inboxes
+          and every app their teams use.
+        </p>
+      </li>
+      <li>
+        <h3>Teams carry access</h3>
+        <p>
+          Put someone on Support and they get support@ and the apps Support
+          signs in to. SCIM creates their accounts there.
+        </p>
+      </li>
+      <li>
+        <h3>Leave once</h3>
+        <p>
+          Turning someone off signs them out of mail and every app with one
+          switch.
+        </p>
+      </li>
+    </ul>
+
+    <Walkthrough />
+  </div>
+</section>

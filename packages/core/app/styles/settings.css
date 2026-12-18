@@ -1,0 +1,409 @@
+/* Settings (app/settings): read-first cards, Copy buttons, rows with a trailing action. */
+.settings {
+  min-height: 100%;
+  display: grid;
+}
+.settings .sections-main > .section-body {
+  max-width: 680px;
+}
+.settings .ph h1 {
+  font-size: 26px;
+}
+.settings .ph .lede {
+  max-width: 44em;
+}
+
+/* /settings on a desktop shows the profile: mark it in the list too. */
+@media (min-width: 761px) {
+  .settings-index .sections-nav a[href="/settings/profile"] {
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-weight: 600;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The account card at the top of the list */
+.acct-mini {
+  flex-wrap: wrap;
+}
+.acct-mini .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.acct-mini .grow b {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acct-mini .err {
+  color: var(--warn);
+}
+.acct-mini.skel {
+  height: 60px;
+}
+.sections-nav .signout {
+  flex-basis: 100%;
+  margin: -4px 0 -4px 42px;
+  padding: 4px 8px;
+  justify-content: flex-start;
+  width: max-content;
+  flex-grow: 0;
+}
+.signout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.signout .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Read first, edit on demand */
+.card3 {
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.card3 + .card3,
+.group + .card3,
+.card3 + .dashed {
+  margin-top: 14px;
+}
+.card3 > header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 18px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.card3 > header:last-child {
+  border-bottom: 0;
+}
+.card3 > header .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.card3 > header b {
+  font-size: 17px;
+  font-weight: 650;
+}
+.card3 > header small {
+  color: var(--ink-2);
+}
+.card3 > header .avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 24px;
+}
+.card3 > .banner {
+  border-radius: 0;
+}
+.card-note {
+  padding: 0 18px 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  max-width: 60ch;
+}
+.facts dd {
+  color: var(--ink);
+}
+.fact-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fact-actions .link {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.link.disabled,
+.link:disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.link:focus-within {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cobalt);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.copy:hover {
+  background: var(--cobalt-soft);
+}
+.copy .icon {
+  width: 16px;
+  height: 16px;
+}
+.copy.done {
+  color: var(--ok);
+}
+.copy.bad {
+  color: var(--warn);
+}
+
+/* Rows */
+.ic2 {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ic2-blue {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+.row-trail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.session-detail {
+  display: grid;
+}
+.settings .row .grow small {
+  overflow-wrap: anywhere;
+}
+.settings .group + .card3,
+.settings .banner + .group,
+.settings .banner + .card3,
+.settings .banner + .loading {
+  margin-top: 14px;
+}
+.settings-section > .banner:first-of-type {
+  margin-bottom: 14px;
+}
+.module-block {
+  margin-top: 18px;
+}
+
+/* Connected apps */
+.apps {
+  list-style: none;
+  padding: 0;
+}
+.connected-app {
+  padding-bottom: 4px;
+}
+.connected-app .row {
+  align-items: flex-start;
+}
+.connected-app .row .link {
+  margin-top: 2px;
+}
+.scopes {
+  margin: 0 16px 14px 70px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--tint);
+  display: grid;
+  gap: 8px;
+}
+.scopes > div {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 12px;
+}
+.scopes dt {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.scopes dd {
+  margin: 0;
+}
+.scopes ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.scopes li {
+  display: flex;
+  gap: 8px;
+  font-size: 13.5px;
+  align-items: flex-start;
+}
+.scopes li .icon {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--ok);
+}
+.scopes li.danger {
+  color: var(--warn);
+  font-weight: 600;
+}
+.scopes li.danger .icon {
+  color: var(--warn);
+}
+.note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  max-width: 64ch;
+}
+.note .icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.note-plain {
+  margin-top: 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  max-width: 64ch;
+}
+.row-trail > .link:first-child {
+  margin-left: -8px;
+}
+.inline-link {
+  color: var(--cobalt);
+  font-weight: 600;
+}
+.inline-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* MCP */
+.subhead {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 30px 0 4px;
+}
+.sub-lede {
+  color: var(--ink-2);
+  font-size: 14px;
+  margin-bottom: 12px;
+  max-width: 60ch;
+}
+.tab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 8px;
+}
+.tab-pill {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: var(--tint);
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 13.5px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.tab-pill:hover {
+  color: var(--ink);
+}
+.tab-pill[data-active] {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+.client-panel {
+  display: grid;
+  gap: 8px;
+}
+.hint {
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+.snippet {
+  position: relative;
+  border-radius: 14px;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--line);
+  min-width: 0;
+}
+.snippet pre {
+  margin: 0;
+  padding: 14px 16px;
+  padding-right: 96px;
+  overflow-x: auto;
+  font: 12.5px/1.6 var(--mono);
+  color: var(--ink);
+  white-space: pre;
+}
+.snippet .copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgb(255 255 255 / 0.9);
+}
+
+@media (max-width: 760px) {
+  .card3 > header .avatar {
+    width: 60px;
+    height: 60px;
+    font-size: 20px;
+  }
+  .settings .row {
+    flex-wrap: wrap;
+  }
+  .settings .row .grow {
+    flex-basis: calc(100% - 60px);
+  }
+  .row-trail {
+    margin-left: 54px;
+  }
+  .sections-nav .signout {
+    flex-basis: auto;
+    margin: 0 0 0 auto;
+  }
+  .acct-mini {
+    flex-wrap: nowrap;
+  }
+  .connected-app .row .link {
+    margin-left: 46px;
+  }
+  .scopes {
+    margin-left: 16px;
+  }
+  .scopes > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .snippet pre {
+    padding-right: 16px;
+    padding-top: 44px;
+  }
+}

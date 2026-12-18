@@ -2,10 +2,10 @@ import { X509Certificate } from "node:crypto";
 
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Context } from "hono";
 
-import { PEOPLE_READ_SCOPE, WORKSPACE_SCOPE } from "../../shared/oidc";
+import { WORKSPACE_SCOPE } from "../../shared/oidc";
 import { requireAuth } from "../auth/middleware";
-import { mockDemoUpdates } from "../auth/mock";
 import { oauthScope } from "../auth/oauth-scopes";
 import { requestPermissions } from "../auth/permissions";
 import { backupAdminRoutes } from "../backups/routes";
@@ -30,20 +30,7 @@ import { samlConfiguration, samlPublicUrls } from "../saml/configuration";
 import { samlError } from "../saml/errors";
 import { brandingAdminRoutes } from "../workspace-branding";
 import { adminAccessGuard } from "./access-guard";
-import { rejectDeploymentManaged } from "./managed-apps";
-import { mcpClientAdminRoutes } from "./mcp-client-routes";
-import { oidcClientAdminRoutes } from "./oidc-client-routes";
-import { peopleAdminRoutes } from "./people-routes";
-import {
-  provisioningAdminRoutes,
-  provisioningSummaries,
-} from "./provisioning-routes";
-import { samlApplicationAdminRoutes } from "./saml-routes";
-import { userSessionAdminRoutes } from "./session-routes";
-import { guardUserTarget } from "./target-guard";
-import { teamAdminRoutes } from "./team-routes";
-import { updateAdminRoutes } from "./update-routes";
-import { webhookAdminRoutes } from "./webhook-routes";
+import { provisioningSummaries } from "./provisioning-routes";
 
 type AdminSamlProvider = {
   configured: boolean;
@@ -167,197 +154,167 @@ function adminSamlProvider(env: AppEnv["Bindings"]) {
 
 export const adminRoutes = new Hono<AppEnv>()
   .use("*", requireAuth, adminAccessGuard)
-  // Every route that names a person: the person must exist, and the caller
-  // may act on them (target-guard.ts).
-  .use("/users/:id/*", guardUserTarget("id"))
-  .use("/teams/person/:id/*", guardUserTarget("id"))
+  // People, teams, the overview, backups' status, connected apps and updates
+  // are on the HttpApi (api/handlers/admin-*.ts, with AdminAccess).
   // What an app's OAuth token needs for each section (auth/oauth-scopes.ts).
-  .use("/state", oauthScope(PEOPLE_READ_SCOPE))
-  .use("/users/*", oauthScope("admin.people"))
-  // Acting on someone's administrator powers (a role, permissions, an access
-  // link for someone not a plain invited member) also needs admin.access;
-  // the routes check which (adminAccessRefusal).
-  .use("/invitations", oauthScope("admin.people"))
-  .use("/teams/*", oauthScope("admin.teams"))
-  .use("/oidc-clients/*", oauthScope("admin.apps"))
-  .use("/saml-applications/*", oauthScope("admin.apps"))
-  .use("/webhooks/*", oauthScope("admin.webhooks"))
   .use("/branding/*", oauthScope(WORKSPACE_SCOPE))
   .use("/backups/*", oauthScope(WORKSPACE_SCOPE))
-  // Ahead of every route, provisioning's included: apps declared in alchemy.run.ts are read-only here.
-  .on(
-    ["PATCH", "PUT", "DELETE", "POST"],
-    ["/oidc-clients/:id", "/oidc-clients/:id/*"],
-    rejectDeploymentManaged("oidc")
-  )
-  .on(
-    ["PATCH", "PUT", "DELETE", "POST"],
-    ["/saml-applications/:id", "/saml-applications/:id/*"],
-    rejectDeploymentManaged("saml")
-  )
-  .get("/state", async (c) => {
-    const db = createDb(c.env.DB);
-    const permissions = new Set(requestPermissions(c));
-    const canManageApps = permissions.has("manage_apps");
-
-    const [
-      userRows,
-      clientRows,
-      clientAccessTeams,
-      teamRows,
-      teamMemberships,
-      samlRows,
-      samlAccessTeams,
-    ] = await Promise.all([
-      db
-        .select({
-          id: users.id,
-          name: users.name,
-          avatarId: users.avatarId,
-          role: users.role,
-          status: users.status,
-          permissions: users.permissions,
-          createdAt: users.createdAt,
-          email: users.email,
-        })
-        .from(users)
-        .orderBy(desc(users.createdAt)),
-      canManageApps
-        ? db
-            .select({
-              id: oidcClients.id,
-              name: oidcClients.name,
-              clientType: oidcClients.clientType,
-              redirectUris: oidcClients.redirectUris,
-              postLogoutRedirectUris: oidcClients.postLogoutRedirectUris,
-              backchannelLogoutUri: oidcClients.backchannelLogoutUri,
-              allowedOrigins: oidcClients.allowedOrigins,
-              allowedScopes: oidcClients.allowedScopes,
-              trusted: oidcClients.trusted,
-              enabled: oidcClients.enabled,
-              requirePkce: oidcClients.requirePkce,
-              managedBy: oidcClients.managedBy,
-              lastUsedAt: oidcClients.lastUsedAt,
-              createdAt: oidcClients.createdAt,
-              updatedAt: oidcClients.updatedAt,
-            })
-            .from(oidcClients)
-            // MCP clients register themselves and are managed by their users.
-            .where(eq(oidcClients.registration, "admin"))
-            .orderBy(oidcClients.name)
-        : Promise.resolve([]),
-      canManageApps
-        ? db.select().from(oidcClientAccessTeams)
-        : Promise.resolve([]),
-      db.select().from(teams).orderBy(teams.name),
-      db.select().from(teamMembers),
-      canManageApps
-        ? db
-            .select({
-              id: samlApplications.id,
-              name: samlApplications.name,
-              entityId: samlApplications.entityId,
-              acsUrl: samlApplications.acsUrl,
-              nameIdFormat: samlApplications.nameIdFormat,
-              emailAttributeName: samlApplications.emailAttributeName,
-              nameAttributeName: samlApplications.nameAttributeName,
-              groupsAttributeName: samlApplications.groupsAttributeName,
-              firstNameAttributeName: samlApplications.firstNameAttributeName,
-              lastNameAttributeName: samlApplications.lastNameAttributeName,
-              managedBy: samlApplications.managedBy,
-              signResponse: samlApplications.signResponse,
-              requireSignedAuthnRequests:
-                samlApplications.requireSignedAuthnRequests,
-              allowIdpInitiated: samlApplications.allowIdpInitiated,
-              enabled: samlApplications.enabled,
-              lastUsedAt: samlApplications.lastUsedAt,
-              createdAt: samlApplications.createdAt,
-              updatedAt: samlApplications.updatedAt,
-            })
-            .from(samlApplications)
-            .orderBy(samlApplications.name)
-        : Promise.resolve([]),
-      canManageApps
-        ? db.select().from(samlApplicationAccessTeams)
-        : Promise.resolve([]),
-    ]);
-
-    const teamMembersById = groupByKey(
-      teamMemberships,
-      (membership) => membership.teamId
-    );
-
-    const clientAccessTeamsById = groupByKey(
-      clientAccessTeams,
-      (row) => row.clientId
-    );
-
-    const samlAccessTeamsById = groupByKey(
-      samlAccessTeams,
-      (row) => row.applicationId
-    );
-
-    const provisioning: Awaited<ReturnType<typeof provisioningSummaries>> =
-      canManageApps ? await provisioningSummaries(db) : new Map();
-
-    const samlProvider: AdminSamlProvider = adminSamlProvider(c.env);
-    const oidcProvider: AdminOidcProvider = await adminOidcProvider(c.env);
-
-    return c.json({
-      ok: true as const,
-      permissions: [...permissions],
-      /** Everything a member can be given: core's permissions and the modules'. */
-      availablePermissions: [...workspacePermissions()],
-      /** What a team's members can be given, by the installed modules. */
-      teamPermissions: [...workspaceTeamPermissions()],
-      /** Workspace scopes an administrator may let an app ask for, besides identity. */
-      availableScopes: scopeInfo(workspaceScopeIds()),
-      /** The workspace's domains (`domains` in alchemy.run.ts), primary first: where people sign in. */
-      domains: workspaceDomains(),
-      users: userRows,
-      teams: teamRows.map((team) => ({
-        ...team,
-        members: (teamMembersById.get(team.id) ?? []).map((member) => ({
-          userId: member.userId,
-          permissions: member.permissions,
-        })),
-      })),
-      oidcProvider,
-      oidcClients: clientRows.map((client) => ({
-        ...client,
-        accessTeams: (clientAccessTeamsById.get(client.id) ?? []).map(
-          ({ teamId, sentAs }) => ({ teamId, sentAs })
-        ),
-        provisioning: provisioning.get(`oidc:${client.id}`) ?? null,
-      })),
-      samlProvider,
-      samlApplications: samlRows.map((application) => ({
-        ...application,
-        accessTeams: (samlAccessTeamsById.get(application.id) ?? []).map(
-          ({ teamId, sentAs }) => ({ teamId, sentAs })
-        ),
-        provisioning: provisioning.get(`saml:${application.id}`) ?? null,
-        launchUrl: samlProvider.entityId
-          ? new URL(
-              `/saml/launch/${application.id}`,
-              samlProvider.entityId
-            ).toString()
-          : null,
-      })),
-    });
-  })
-  .route("/", userSessionAdminRoutes)
-  .route("/", provisioningAdminRoutes)
-  .route("/", samlApplicationAdminRoutes)
-  .route("/", peopleAdminRoutes)
-  .route("/", oidcClientAdminRoutes)
-  .route("/", teamAdminRoutes)
-  .route("/", mcpClientAdminRoutes)
-  .route("/webhooks", webhookAdminRoutes)
+  // SSO apps, their provisioning and webhooks are on the HttpApi too (api/handlers/admin-apps.ts, admin-webhooks.ts).
   .route("/branding", brandingAdminRoutes)
-  .route("/backups", backupAdminRoutes)
-  .use("/updates", mockDemoUpdates)
-  .route("/updates", updateAdminRoutes);
+  .route("/backups", backupAdminRoutes);
+
+/** GET /api/admin/state: what administration shows, filtered to what the caller may manage. */
+export async function adminState(c: Context<AppEnv>) {
+  const db = createDb(c.env.DB);
+  const permissions = new Set(requestPermissions(c));
+  const canManageApps = permissions.has("manage_apps");
+
+  const [
+    userRows,
+    clientRows,
+    clientAccessTeams,
+    teamRows,
+    teamMemberships,
+    samlRows,
+    samlAccessTeams,
+  ] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        avatarId: users.avatarId,
+        role: users.role,
+        status: users.status,
+        permissions: users.permissions,
+        createdAt: users.createdAt,
+        email: users.email,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt)),
+    canManageApps
+      ? db
+          .select({
+            id: oidcClients.id,
+            name: oidcClients.name,
+            clientType: oidcClients.clientType,
+            redirectUris: oidcClients.redirectUris,
+            postLogoutRedirectUris: oidcClients.postLogoutRedirectUris,
+            backchannelLogoutUri: oidcClients.backchannelLogoutUri,
+            allowedOrigins: oidcClients.allowedOrigins,
+            allowedScopes: oidcClients.allowedScopes,
+            trusted: oidcClients.trusted,
+            enabled: oidcClients.enabled,
+            requirePkce: oidcClients.requirePkce,
+            managedBy: oidcClients.managedBy,
+            lastUsedAt: oidcClients.lastUsedAt,
+            createdAt: oidcClients.createdAt,
+            updatedAt: oidcClients.updatedAt,
+          })
+          .from(oidcClients)
+          // MCP clients register themselves and are managed by their users.
+          .where(eq(oidcClients.registration, "admin"))
+          .orderBy(oidcClients.name)
+      : Promise.resolve([]),
+    canManageApps
+      ? db.select().from(oidcClientAccessTeams)
+      : Promise.resolve([]),
+    db.select().from(teams).orderBy(teams.name),
+    db.select().from(teamMembers),
+    canManageApps
+      ? db
+          .select({
+            id: samlApplications.id,
+            name: samlApplications.name,
+            entityId: samlApplications.entityId,
+            acsUrl: samlApplications.acsUrl,
+            nameIdFormat: samlApplications.nameIdFormat,
+            emailAttributeName: samlApplications.emailAttributeName,
+            nameAttributeName: samlApplications.nameAttributeName,
+            groupsAttributeName: samlApplications.groupsAttributeName,
+            firstNameAttributeName: samlApplications.firstNameAttributeName,
+            lastNameAttributeName: samlApplications.lastNameAttributeName,
+            managedBy: samlApplications.managedBy,
+            signResponse: samlApplications.signResponse,
+            requireSignedAuthnRequests:
+              samlApplications.requireSignedAuthnRequests,
+            allowIdpInitiated: samlApplications.allowIdpInitiated,
+            enabled: samlApplications.enabled,
+            lastUsedAt: samlApplications.lastUsedAt,
+            createdAt: samlApplications.createdAt,
+            updatedAt: samlApplications.updatedAt,
+          })
+          .from(samlApplications)
+          .orderBy(samlApplications.name)
+      : Promise.resolve([]),
+    canManageApps
+      ? db.select().from(samlApplicationAccessTeams)
+      : Promise.resolve([]),
+  ]);
+
+  const teamMembersById = groupByKey(
+    teamMemberships,
+    (membership) => membership.teamId
+  );
+
+  const clientAccessTeamsById = groupByKey(
+    clientAccessTeams,
+    (row) => row.clientId
+  );
+
+  const samlAccessTeamsById = groupByKey(
+    samlAccessTeams,
+    (row) => row.applicationId
+  );
+
+  const provisioning: Awaited<ReturnType<typeof provisioningSummaries>> =
+    canManageApps ? await provisioningSummaries(db) : new Map();
+
+  const samlProvider: AdminSamlProvider = adminSamlProvider(c.env);
+  const oidcProvider: AdminOidcProvider = await adminOidcProvider(c.env);
+
+  return {
+    ok: true as const,
+    permissions: [...permissions],
+    /** Everything a member can be given: core's permissions and the modules'. */
+    availablePermissions: [...workspacePermissions()],
+    /** What a team's members can be given, by the installed modules. */
+    teamPermissions: [...workspaceTeamPermissions()],
+    /** Workspace scopes an administrator may let an app ask for, besides identity. */
+    availableScopes: scopeInfo(workspaceScopeIds()),
+    /** The workspace's domains (`domains` in alchemy.run.ts), primary first: where people sign in. */
+    domains: workspaceDomains(),
+    users: userRows,
+    teams: teamRows.map((team) => ({
+      ...team,
+      members: (teamMembersById.get(team.id) ?? []).map((member) => ({
+        userId: member.userId,
+        permissions: member.permissions,
+      })),
+    })),
+    oidcProvider,
+    oidcClients: clientRows.map((client) => ({
+      ...client,
+      accessTeams: (clientAccessTeamsById.get(client.id) ?? []).map(
+        ({ teamId, sentAs }) => ({ teamId, sentAs })
+      ),
+      provisioning: provisioning.get(`oidc:${client.id}`) ?? null,
+    })),
+    samlProvider,
+    samlApplications: samlRows.map((application) => ({
+      ...application,
+      accessTeams: (samlAccessTeamsById.get(application.id) ?? []).map(
+        ({ teamId, sentAs }) => ({ teamId, sentAs })
+      ),
+      provisioning: provisioning.get(`saml:${application.id}`) ?? null,
+      launchUrl: samlProvider.entityId
+        ? new URL(
+            `/saml/launch/${application.id}`,
+            samlProvider.entityId
+          ).toString()
+        : null,
+    })),
+  };
+}
 
 function groupByKey<T>(items: T[], key: (item: T) => string) {
   const map = new Map<string, T[]>();

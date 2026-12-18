@@ -1,20 +1,13 @@
 import {
-  zValidator,
-  requireSessionAuth,
   createDb,
-  apiError,
   sendInBatches,
   sendPush,
   vapidConfiguration,
 } from "@open-workspace/core/module";
-import type {
-  BatchStatement,
-  Database,
-  AppEnv,
-} from "@open-workspace/core/module";
+import type { BatchStatement, Database } from "@open-workspace/core/module";
 import { users, webPushSubscriptions } from "@open-workspace/core/schema";
+import { apiFailure } from "@open-workspace/core/shared/api";
 import { and, desc, eq, exists, isNull, or } from "drizzle-orm";
-import { Hono } from "hono";
 import { z } from "zod";
 
 import type { MailboxPushJob } from "../../shared/mail";
@@ -29,8 +22,6 @@ import {
 import { deliverJmapStateChange } from "../jmap/push";
 import { mailboxStub } from "../mailbox";
 import { getMailboxAccess } from "./access";
-
-const notificationPreferenceSchema = z.object({ enabled: z.boolean() });
 
 const pushJobBaseSchema = z.object({
   mailboxId: z.string().min(1),
@@ -58,74 +49,62 @@ const pushJobSchema = z.discriminatedUnion("type", [
 
 const MAX_PUSH_JOB_AGE_MS = 15 * 60 * 1000;
 
-/** Which of their mailboxes may notify the signed-in person of new mail. */
-export const notificationPreferenceRoutes = new Hono<AppEnv>()
-  .use("*", requireSessionAuth)
-  .get("/preferences", async (c) => {
-    const userId = c.get("user").id;
-
-    const rows = await createDb(c.env.DB)
-      .select({
-        mailboxId: mailboxes.id,
-        displayName: mailboxes.displayName,
-        address: mailboxAddressSql,
-        enabled: mailboxNotificationPreferences.enabled,
-      })
-      .from(mailboxAccess)
-      .innerJoin(mailboxes, eq(mailboxAccess.mailboxId, mailboxes.id))
-      .leftJoin(
-        mailboxNotificationPreferences,
-        and(
-          eq(mailboxNotificationPreferences.mailboxId, mailboxAccess.mailboxId),
-          eq(mailboxNotificationPreferences.userId, mailboxAccess.userId)
-        )
+/** Which of their mailboxes may notify a person of new mail: each they can open, on unless turned off. */
+export async function notificationPreferences(env: Env, userId: string) {
+  const rows = await createDb(env.DB)
+    .select({
+      mailboxId: mailboxes.id,
+      displayName: mailboxes.displayName,
+      address: mailboxAddressSql,
+      enabled: mailboxNotificationPreferences.enabled,
+    })
+    .from(mailboxAccess)
+    .innerJoin(mailboxes, eq(mailboxAccess.mailboxId, mailboxes.id))
+    .leftJoin(
+      mailboxNotificationPreferences,
+      and(
+        eq(mailboxNotificationPreferences.mailboxId, mailboxAccess.mailboxId),
+        eq(mailboxNotificationPreferences.userId, mailboxAccess.userId)
       )
-      .where(eq(mailboxAccess.userId, userId))
-      .orderBy(
-        mailboxKindOrderSql,
-        desc(mailboxes.isPrimary),
-        mailboxes.displayName
-      );
+    )
+    .where(eq(mailboxAccess.userId, userId))
+    .orderBy(
+      mailboxKindOrderSql,
+      desc(mailboxes.isPrimary),
+      mailboxes.displayName
+    );
 
-    return c.json({
-      ok: true as const,
-      preferences: rows.map((row) => ({
-        ...row,
-        enabled: row.enabled ?? true,
-      })),
+  return {
+    ok: true as const,
+    preferences: rows.map((row) => ({ ...row, enabled: row.enabled ?? true })),
+  };
+}
+
+/** Turns a mailbox's notifications on or off for a person who can open it. */
+export async function setNotificationPreference(
+  env: Env,
+  userId: string,
+  mailboxId: string,
+  enabled: boolean
+) {
+  if (!(await getMailboxAccess(createDb(env.DB), userId, mailboxId))) {
+    return apiFailure("FORBIDDEN", "Mailbox access is required");
+  }
+
+  const now = new Date();
+  await createDb(env.DB)
+    .insert(mailboxNotificationPreferences)
+    .values({ mailboxId, userId, enabled, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [
+        mailboxNotificationPreferences.mailboxId,
+        mailboxNotificationPreferences.userId,
+      ],
+      set: { enabled, updatedAt: now },
     });
-  })
-  .put(
-    "/preferences/:mailboxId",
-    zValidator("json", notificationPreferenceSchema),
-    async (c) => {
-      const userId = c.get("user").id;
-      const mailboxId = c.req.param("mailboxId");
 
-      if (!(await getMailboxAccess(createDb(c.env.DB), userId, mailboxId))) {
-        return apiError(c, 403, "FORBIDDEN", "Mailbox access is required");
-      }
-
-      const now = new Date();
-      await createDb(c.env.DB)
-        .insert(mailboxNotificationPreferences)
-        .values({
-          mailboxId,
-          userId,
-          enabled: c.req.valid("json").enabled,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [
-            mailboxNotificationPreferences.mailboxId,
-            mailboxNotificationPreferences.userId,
-          ],
-          set: { enabled: c.req.valid("json").enabled, updatedAt: now },
-        });
-
-      return c.json({ ok: true as const });
-    }
-  );
+  return { ok: true as const };
+}
 
 /** A person's sessions were all revoked: their mail apps' JMAP tokens went with them. */
 export function deleteUserJmapPushSubscriptions(db: Database, userId: string) {

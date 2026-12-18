@@ -5,9 +5,9 @@
   },
   "include": [
     "./**/*.ts",
-    "../src/client-modules.d.ts",
+    "../app/modules/virtual.d.ts",
     "../worker/workers-runtime.d.ts",
     "../worker/bindings.d.ts"
   ],
-  "exclude": ["e2e"]
+  "exclude": ["e2e", "play"]
 }

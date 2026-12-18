@@ -1,8 +1,9 @@
 import { expect, test } from "playwright/test";
 
+import { openDemoMail } from "./demo.ts";
+
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
 });
 
 test("pasting recipients keeps addresses on both sides of the selection", async ({
@@ -199,17 +200,19 @@ test("changing reply mode keeps an added Cc in the saved reply", async ({
   await page
     .getByRole("button", { name: /^Open Your Workers architecture review/u })
     .click();
-  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  // The box at the end opens the plan's default mode, Reply all here.
+  await page.getByRole("button", { name: "Reply all", exact: true }).click();
 
-  const form = page
-    .locator("form")
-    .filter({ has: page.getByRole("textbox", { name: "Reply", exact: true }) });
+  const form = page.getByRole("region", { name: "Reply", exact: true });
 
+  // Start from Reply.
+  await form.getByRole("button", { name: "Reply mode" }).click();
+  await page.getByRole("menuitem", { name: /^Reply: jessica@/u }).click();
   await form.getByRole("button", { name: "Cc", exact: true }).click();
   const cc = form.getByRole("combobox", { name: "Cc recipients" });
   await cc.fill("legal@example.net");
   await cc.press("Enter");
-  await form.getByRole("button", { name: "Reply", exact: true }).click();
+  await form.getByRole("button", { name: "Reply mode" }).click();
   await page.getByRole("menuitem", { name: /^Reply all/u }).click();
   const maya = form.getByRole("button", { name: "Remove maya@demo.example" });
   const legal = form.getByRole("button", { name: "Remove legal@example.net" });
@@ -220,8 +223,8 @@ test("changing reply mode keeps an added Cc in the saved reply", async ({
   await page.goForward();
   await expect(legal).toBeVisible();
   await expect(maya).toBeVisible();
-  await form.getByRole("button", { name: "Reply all", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Reply jessica@/u }).click();
+  await form.getByRole("button", { name: "Reply mode" }).click();
+  await page.getByRole("menuitem", { name: /^Reply: jessica@/u }).click();
   await expect(maya).toHaveCount(0);
   await expect(legal).toBeVisible();
   await form.getByRole("button", { name: "Discard reply" }).click();

@@ -5,18 +5,13 @@ import { SAML_LOGIN_PAGE } from "../../shared/paths";
 import { readSessionFromContext } from "../auth/session";
 import { createDb } from "../db/client";
 import type { AppEnv } from "../env";
-import { apiError } from "../lib/http";
 import { clientAddress, overRateLimit } from "../lib/rate-limit";
 import { samlConfiguration } from "./configuration";
 import type { SamlConfiguration } from "./configuration";
 import { SamlError, SamlStatusError, samlError } from "./errors";
 import { samlMetadata } from "./metadata";
 import type { ParsedSamlAuthnRequest } from "./request";
-import {
-  browserSamlTransaction,
-  createSamlTransaction,
-  setSamlTransactionCookie,
-} from "./transaction";
+import { createSamlTransaction, setSamlTransactionCookie } from "./transaction";
 
 const protocol = () => import("./protocol");
 
@@ -29,17 +24,6 @@ const publicSamlError: ErrorHandler<AppEnv> = (error, c) => {
 };
 
 /** The sign-in screen's `onError`: the request's own failures as `{ ok: false, error }`. */
-const samlLoginError: ErrorHandler<AppEnv> = (error, c) => {
-  const normalized = samlError(error);
-
-  if (normalized.status >= 500) throw error;
-
-  const status =
-    normalized.status === 403 ? 403 : normalized.status === 409 ? 409 : 400;
-
-  return apiError(c, status, "BAD_REQUEST", normalized.message);
-};
-
 async function rateLimitSaml(c: Context<AppEnv>) {
   if (
     !(await overRateLimit(
@@ -75,21 +59,6 @@ async function samlStatusPostResponse(input: {
     relayState: input.request.relayState,
   });
 }
-
-export const samlLoginRoutes = new Hono<AppEnv>()
-  .get("/:id", async (c) => {
-    const transaction = await browserSamlTransaction(
-      createDb(c.env.DB),
-      c,
-      c.req.param("id")
-    );
-
-    return c.json({
-      ok: true as const,
-      transaction: { applicationName: transaction.applicationName },
-    });
-  })
-  .onError(samlLoginError);
 
 export const samlRoutes = new Hono<AppEnv>()
   .get("/metadata", (c) => {

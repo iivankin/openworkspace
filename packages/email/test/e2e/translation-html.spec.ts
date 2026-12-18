@@ -9,7 +9,7 @@ import { expect, test } from "playwright/test";
 declare global {
   /** The module, set on the page by the bundle bundleForBrowser builds. */
   var translationHtml:
-    | typeof import("../../src/mail/translation-html.ts")
+    | typeof import("../../app/mail/translation.ts")
     | undefined;
 }
 
@@ -29,7 +29,7 @@ function buildBundle(dir: string) {
   writeFileSync(
     entry,
     `import * as module from ${JSON.stringify(
-      fileURLToPath(import.meta.resolve("../../src/mail/translation-html.ts"))
+      fileURLToPath(import.meta.resolve("../../app/mail/translation.ts"))
     )};\n(window as any).translationHtml = module;\n`
   );
   execFileSync(
@@ -66,11 +66,11 @@ test("translation preserves email elements and treats model output as text", asy
 
     const segments = emailHtmlTextSegments(original);
 
-    const translated = translatedEmailHtml(
-      original,
-      ["Привет", "друг", "<script>alert(1)</script>"],
-      true
-    );
+    const translated = translatedEmailHtml(original, [
+      "Привет",
+      "друг",
+      "<script>alert(1)</script>",
+    ]);
 
     const document = new DOMParser().parseFromString(
       translated ?? "",

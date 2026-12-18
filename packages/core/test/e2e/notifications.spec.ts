@@ -89,7 +89,9 @@ test("Settings → Notifications turns this device's notifications on and off", 
       (response) =>
         response.url().endsWith("/api/auth/mock/login") && response.ok()
     ),
-    page.getByRole("button", { name: "Open seeded local demo" }).click(),
+    page
+      .getByRole("button", { name: "Open the demo as an administrator" })
+      .click(),
   ]);
   await page.goto("/settings/notifications");
 
@@ -147,7 +149,9 @@ test("a device whose browser dropped its subscription is offered to turn notific
       (response) =>
         response.url().endsWith("/api/auth/mock/login") && response.ok()
     ),
-    page.getByRole("button", { name: "Open seeded local demo" }).click(),
+    page
+      .getByRole("button", { name: "Open the demo as an administrator" })
+      .click(),
   ]);
   await page.goto("/settings/notifications");
   await page.getByRole("button", { name: "Enable" }).click();

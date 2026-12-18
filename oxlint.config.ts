@@ -2,7 +2,6 @@ import landmines from "@interfere/landmines/configs/recommended.json" with { typ
 import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
 import playwright from "ultracite/oxlint/playwright";
-import react from "ultracite/oxlint/react";
 
 import { ignoredPaths } from "./tools/ignores.ts";
 
@@ -25,7 +24,7 @@ const testFiles = [
 
 export default defineConfig({
   env: core.env,
-  extends: [core, react, playwright, landmines],
+  extends: [core, playwright, landmines],
   ignorePatterns: [...core.ignorePatterns, ...ignoredPaths],
   jsPlugins: [
     ...landmines.jsPlugins,
@@ -34,6 +33,7 @@ export default defineConfig({
       name: "anti-slop-effect",
       specifier: "./tools/oxlint/anti-slop/effect/index.ts",
     },
+    { name: "workspace", specifier: "./tools/oxlint/workspace/index.ts" },
   ],
   rules: {
     // ── anti-slop ───────────────────────────────────────────────────────
@@ -59,11 +59,6 @@ export default defineConfig({
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
 
-    // The React Compiler and Rules of React diagnostics (react/todo, refs,
-    // set-state-in-effect, …) stay on from Ultracite's react preset: the app
-    // is built with react({ compiler: true }), and code that breaks them is
-    // left unoptimized.
-
     // ── landmines, beyond its recommended set ───────────────────────────
     // Not no-comments (comments carry why the code is the way it is) or
     // colocated-tests (tests live in each package's test/).
@@ -79,7 +74,6 @@ export default defineConfig({
     // (helpers and components below their callers). Converting them to
     // const arrow functions would make that order a TDZ error.
     "eslint/func-style": "off",
-    "react/function-component-definition": "off",
     // References from inside functions that run later are fine; same-scope
     // use before definition (a real TDZ error) is still reported.
     "eslint/no-use-before-define": [
@@ -93,17 +87,15 @@ export default defineConfig({
     "unicorn/no-await-expression-member": "off",
     // Positional groups in short regexes read fine.
     "eslint/prefer-named-capture-group": "off",
-    // Chained ternaries are the house style for JSX variants.
+    // Chained ternaries are the house style for view variants.
     "eslint/no-nested-ternary": "off",
     "unicorn/no-nested-ternary": "off",
     // No useful threshold; splitting protocol handlers would scatter them.
     complexity: "off",
-    // `onClick={() => void save()}` marks a deliberately floating promise.
+    // `() => void save()` marks a deliberately floating promise.
     "eslint/no-void": "off",
     // Constructor parameter properties are the house style for classes.
     "typescript/parameter-properties": "off",
-    // Handlers are named for what they do (onClick={archive}), not handleX.
-    "react/jsx-handler-names": "off",
     // Object types are aliases: D1 and Durable Object SQL rows must be
     // assignable to Record<string, …>, which only aliases are implicitly.
     "typescript/consistent-type-definitions": ["error", "type"],
@@ -123,14 +115,8 @@ export default defineConfig({
     // Errors are told apart with instanceof; setting `name` would change
     // what logs and error responses show.
     "unicorn/custom-error-definition": "off",
-    // role="status"/"group" on a div keeps its layout and styling; <output>
-    // and <fieldset> come with form semantics and default styles.
-    "jsx-a11y/prefer-tag-over-role": "off",
     // Trailing comments label table-like data (CBOR keys, address forms).
     "eslint/no-inline-comments": "off",
-    // Apostrophes and quotes render fine in JSX text (the rule has no option
-    // to check only > and }).
-    "react/no-unescaped-entities": "off",
     // `() => undefined` is the explicit no-op; the rule's fix turns it into
     // `() => {}`, which no-empty-function then rejects.
     "unicorn/no-useless-undefined": "off",
@@ -166,24 +152,6 @@ export default defineConfig({
     // Method signatures describe external objects (DOM, xmldom, KV), whose
     // methods are bivariant; property signatures would reject them.
     "typescript/method-signature-style": "off",
-    // Labels wrap the shadcn controls too.
-    "jsx-a11y/label-has-associated-control": [
-      "error",
-      {
-        controlComponents: [
-          "Input",
-          "Select",
-          "SelectTrigger",
-          "Textarea",
-          "Checkbox",
-          "Radio",
-          "RadioGroup",
-          "Switch",
-        ],
-        depth: 3,
-        labelComponents: ["Label"],
-      },
-    ],
     // Small error classes live with the module that throws them.
     "eslint/max-classes-per-file": "off",
     // Durable Object handlers and ProseMirror plugin methods must be instance
@@ -192,14 +160,12 @@ export default defineConfig({
     // The cycles are between functions only (permissions ↔ modules, OIDC
     // service ↔ MCP clients) and resolve at call time.
     "import/no-cycle": "off",
-    // Tiptap extensions export the same value as default and named.
-    "import/no-named-as-default": "off",
     // `.then(onFulfilled, onRejected)` is deliberate: `.catch()` would also
     // catch errors thrown by the fulfilment handler.
     "promise/prefer-catch": "off",
     // `.then(() => { setState(…) })` needs no return value.
     "promise/always-return": "off",
-    // forwardRef(function Name(…)) names the component for React DevTools.
+    // A named function expression names itself in stack traces.
     "eslint/prefer-arrow-callback": ["error", { allowNamedFunctions: true }],
     // Declaration order follows the algorithm (punycode).
     "eslint/sort-vars": "off",
@@ -236,8 +202,13 @@ export default defineConfig({
     {
       // Playwright's suites are .spec.ts: bun test would pick up a .test.ts
       // and run the browser tests itself.
-      files: ["**/test/e2e/**"],
+      files: ["**/test/e2e/**", "packages/email/app/editor/e2e/**"],
       rules: { "landmines/test-file-names": "off" },
+    },
+    {
+      // The editor's tests feed `javascript:` links to check they are refused.
+      files: ["packages/email/app/editor/test/**"],
+      rules: { "eslint/no-script-url": "off" },
     },
     {
       // Screenshots for the site: pictures decode and hovers fade with no
@@ -256,21 +227,76 @@ export default defineConfig({
       },
     },
     {
-      // shadcn/ui primitives, generated by its CLI: the label is wired up by
-      // whoever uses it.
-      files: ["packages/core/src/components/ui/**"],
+      // The browser app's ClientExtensions slots and HostedProviders are
+      // declared by merging into one interface, which a type alias can't do.
+      files: [
+        "packages/core/app/modules/contract.ts",
+        "packages/email/app/client.ts",
+        "packages/email/app/extensions.ts",
+        "packages/email/app/slots.ts",
+      ],
       rules: {
-        "jsx-a11y/label-has-associated-control": "off",
-        "jsx-a11y/click-events-have-key-events": "off",
-        "jsx-a11y/no-noninteractive-element-interactions": "off",
-        // querySelectorAll() yields Elements, which have no dataset.
-        "unicorn/prefer-dom-node-dataset": "off",
+        "typescript/consistent-type-definitions": "off",
+        "typescript/no-empty-interface": "off",
+        "typescript/no-empty-object-type": "off",
       },
+    },
+    {
+      // A mail action's Effect may name what happened (a string) or succeed
+      // with nothing, so modules' `Effect<void>` actions fit the slot.
+      files: ["packages/email/app/slots.ts"],
+      rules: { "typescript/no-invalid-void-type": "off" },
+    },
+    {
+      // `(hash * 31 + c) | 0` is a 32-bit wrapping string hash (avatar and
+      // mailbox colours); Math.trunc doesn't wrap and would change them.
+      files: ["packages/email/app/mail/format.ts"],
+      rules: { "unicorn/prefer-math-trunc": "off" },
+    },
+    {
+      // `import type {} from "@open-workspace/email/client"` brings in the
+      // slots' declaration merging without importing a name or any code.
+      files: ["packages/*/app/**", "examples/*/modules/*/app/**"],
+      rules: {
+        "import/no-empty-named-blocks": "off",
+        "unicorn/require-module-specifiers": "off",
+      },
+    },
+    {
+      // Effect Schemas pair a value and its type under one name:
+      // `const X = Schema.Struct({…}); type X = typeof X.Type`.
+      files: [
+        "packages/*/app/**",
+        "packages/*/shared/api/**",
+        "examples/*/modules/*/app/**",
+        "examples/*/modules/*/shared/**",
+      ],
+      rules: { "eslint/no-redeclare": "off" },
+    },
+    {
+      // Effect's error classes are built by a call, `class X extends
+      // Schema.TaggedError<X>()("X", {…})`, which the rule takes for an error
+      // thrown without `new` (its fix adds `new`, which doesn't compile).
+      files: ["packages/*/app/**", "examples/*/modules/*/app/**"],
+      rules: { "unicorn/throw-new-error": "off" },
+    },
+    {
+      // The editor's parser reads any DOM Element, whose type has no
+      // `dataset` (only HTMLElement and SVGElement do).
+      files: ["packages/email/app/editor/parse/dom-parser.ts"],
+      rules: { "unicorn/prefer-dom-node-dataset": "off" },
     },
     {
       // Alchemy resources pair a type and a value of the same name.
       files: ["packages/*/alchemy/**"],
       rules: { "eslint/no-redeclare": "off" },
+    },
+    {
+      // The browser apps: a rejection must reach an error a page shows,
+      // not a defect that leaves it loading. (Builds and test harnesses
+      // may crash on one.)
+      files: ["packages/*/app/**", "examples/**/app/**"],
+      rules: { "workspace/no-effect-promise": "error" },
     },
     {
       files: effectFiles,
@@ -285,8 +311,6 @@ export default defineConfig({
     {
       files: testFiles,
       rules: {
-        // useFreshWorkspace() and friends are test helpers, not React hooks.
-        "react-hooks/rules-of-hooks": "off",
         // Stubbed platform objects have no-op methods.
         "eslint/no-empty-function": "off",
       },

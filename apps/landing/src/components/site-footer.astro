@@ -58,7 +58,7 @@ const columns = [
 
     <div class="bottom">
       <a href="/" class="logo" aria-label="OpenWorkspace home">
-        <img src="/icons/app-icon.svg" alt="" width="20" height="20" />
+        <img src="/icons/app-icon.svg" alt="" width="22" height="22" />
         <span>OpenWorkspace</span>
       </a>
       <p class="legal">
@@ -72,62 +72,54 @@ const columns = [
 
 <style>
   .site-footer {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     background: var(--surface);
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    color: var(--ink-2);
+    font: 15px/1.4 var(--ui);
   }
   .inner {
     margin-inline: auto;
-    padding-block: 3rem 2rem;
+    padding-block: 48px 36px;
   }
   .inner-home {
-    width: min(100% - 2 * clamp(1rem, 4vw, 3rem), 80rem);
+    width: min(100% - 2 * var(--gutter), var(--wrap));
   }
   .inner-docs {
-    max-width: 90rem;
-    padding-inline: 1rem;
+    width: min(100% - 2 * var(--gutter), var(--wrap));
   }
-  @media (min-width: 640px) {
-    .inner-docs {
-      padding-inline: 1.5rem;
-    }
-  }
-
   .columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2rem 1.5rem;
+    gap: 32px 24px;
   }
   @media (min-width: 640px) {
     .columns {
-      grid-template-columns: repeat(3, minmax(0, 12rem));
-      gap: 2rem 3rem;
+      grid-template-columns: repeat(3, minmax(0, 13rem));
+      gap: 32px 48px;
     }
   }
   .column-title {
     margin: 0;
-    color: var(--foreground);
-    font-size: 0.875rem;
-    font-weight: 500;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 650;
     letter-spacing: normal;
-    line-height: 1.25rem;
+    line-height: 20px;
   }
   .column-links {
     display: grid;
-    gap: 0.625rem;
-    margin: 0.875rem 0 0;
+    gap: 10px;
+    margin: 14px 0 0;
     padding: 0;
     list-style: none;
   }
   .footer-link {
-    color: var(--muted-foreground);
+    color: var(--ink-2);
     text-decoration: none;
     transition: color 0.15s;
   }
   .footer-link:hover {
-    color: var(--foreground);
+    color: var(--ink);
     text-decoration: none;
   }
 
@@ -135,19 +127,21 @@ const columns = [
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem 1.5rem;
-    margin-top: 3rem;
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border);
+    gap: 12px 24px;
+    margin-top: 44px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
   }
   .logo {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    border-radius: 0.375rem;
-    color: var(--foreground);
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    gap: 9px;
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     text-decoration: none;
   }
   .logo img {

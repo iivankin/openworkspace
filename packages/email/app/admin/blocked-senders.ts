@@ -1,0 +1,302 @@
+import {
+  addToast,
+  EmptyState,
+  FormDialog,
+  Group,
+  Icon,
+  LoadFailed,
+  LoadingRows,
+  PageHeader,
+  RefetchQuery,
+  Row,
+  TextField,
+} from "@open-workspace/core/ui";
+import { Layer, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
+import { Building2, ShieldBan } from "lucide";
+
+import { normalizeBlockPattern } from "../../shared/mail-feedback.ts";
+import { MailClient } from "../mail/api.ts";
+import {
+  BlockSender,
+  failureText,
+  GetBlockedSenders,
+  UnblockSender,
+} from "../settings/queries.ts";
+
+import "../styles/mail-settings.css";
+
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+
+export const BlockedSendersMessage = UiSchema.TaggedEnum({
+  ClickedRetry: {},
+  ClickedBlock: {},
+  RequestedCloseBlockDialog: {},
+  UpdatedPattern: { value: Schema.String },
+  ToggledMoveExisting: { checked: Schema.Boolean },
+  SubmittedBlockForm: {},
+  SucceededBlockSender: {
+    pattern: Schema.String,
+    detail: Schema.NullOr(Schema.String),
+    warning: Schema.NullOr(Schema.String),
+  },
+  FailedBlockSender: { message: Schema.String },
+  ClickedUnblock: { pattern: Schema.String },
+  SucceededUnblockSender: { pattern: Schema.String },
+  FailedUnblockSender: { message: Schema.String },
+});
+
+type Msg = typeof BlockedSendersMessage.Type;
+
+/** Asks for the list again after it failed to load. */
+const RetryBlockedSenders = RefetchQuery(
+  "mail-admin/RetryBlockedSenders",
+  GetBlockedSenders
+);
+
+const BlockedSendersModel = Schema.Struct({
+  blocking: Schema.Boolean,
+  value: Schema.String,
+  moveExisting: Schema.Boolean,
+  showInvalid: Schema.Boolean,
+  submitting: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+});
+
+/** Administration → Blocked senders: addresses and domains blocked for every mailbox. */
+export const BlockedSendersNoDeps = Html.component({
+  name: "BlockedSenders",
+  model: BlockedSendersModel,
+  message: BlockedSendersMessage,
+  queries: { list: { query: GetBlockedSenders, args: () => ({}) } },
+  restore: (model) => ({ ...model, blocking: false, submitting: false }),
+}).make({
+  init: () => ({
+    blocking: false,
+    value: "",
+    moveExisting: true,
+    showInvalid: false,
+    submitting: false,
+    error: null,
+  }),
+  update: {
+    ClickedRetry: ($) => $.run(RetryBlockedSenders.make()),
+    ClickedBlock: ($) =>
+      $.evolve({
+        blocking: true,
+        value: "",
+        moveExisting: true,
+        showInvalid: false,
+        error: null,
+      }),
+    RequestedCloseBlockDialog: ($) =>
+      $.model.submitting ? $.model : $.evolve({ blocking: false }),
+    UpdatedPattern: ($, { value }) => $.evolve({ value, error: null }),
+    ToggledMoveExisting: ($, { checked }) =>
+      $.evolve({ moveExisting: checked }),
+    SubmittedBlockForm: ($) => {
+      if ($.model.submitting) return $.model;
+      const pattern = normalizeBlockPattern($.model.value);
+
+      if (pattern === null) return $.evolve({ showInvalid: true });
+
+      return $.evolve({ submitting: true, error: null }).run(
+        BlockSender.make({
+          payload: { pattern, moveExisting: $.model.moveExisting },
+        }).pipe(
+          Command.match({
+            onSuccess: ({ pattern: blocked, moved }) =>
+              BlockedSendersMessage.SucceededBlockSender({
+                pattern: blocked,
+                detail: moved?.conversations
+                  ? `${plural(moved.conversations, "conversation", "conversations")} moved to Spam in ${plural(moved.mailboxes, "mailbox", "mailboxes")}.`
+                  : null,
+                warning: moved?.failedMailboxes
+                  ? `Existing mail could not be moved in ${plural(moved.failedMailboxes, "mailbox", "mailboxes")}.`
+                  : null,
+              }),
+            onFailure: (error) =>
+              BlockedSendersMessage.FailedBlockSender({
+                message: failureText(error),
+              }),
+          })
+        )
+      );
+    },
+    SucceededBlockSender: ($, { pattern, detail, warning }) => {
+      const next = $.evolve({ submitting: false, blocking: false }).send(
+        ToastProvider,
+        addToast(
+          "blocked",
+          `${pattern} is blocked for everyone`,
+          "success",
+          detail ?? undefined
+        )
+      );
+
+      return warning === null
+        ? next
+        : next.send(
+            ToastProvider,
+            addToast("blocked-warning", warning, "warning")
+          );
+    },
+    FailedBlockSender: ($, { message }) =>
+      $.evolve({ submitting: false, error: message }),
+    ClickedUnblock: ($, { pattern }) =>
+      $.run(
+        UnblockSender.make({ query: { pattern } }).pipe(
+          Command.match({
+            onSuccess: () =>
+              BlockedSendersMessage.SucceededUnblockSender({ pattern }),
+            onFailure: (error) =>
+              BlockedSendersMessage.FailedUnblockSender({
+                message: failureText(error),
+              }),
+          })
+        )
+      ),
+    SucceededUnblockSender: ($, { pattern }) =>
+      $.send(
+        ToastProvider,
+        addToast("unblocked", `${pattern} unblocked`, "success")
+      ),
+    FailedUnblockSender: ($, { message }) =>
+      $.send(ToastProvider, addToast("unblocked", message, "error")),
+  },
+  view: (h, model) => {
+    const pattern = normalizeBlockPattern(model.value);
+
+    const blockButton = h.button
+      .class("btn btn-primary btn-sm")
+      .attr("type", "button")
+      .on("click", BlockedSendersMessage.ClickedBlock())
+      .children(Icon(h, ShieldBan), "Block a sender");
+
+    return h.div.class("section-body mail-settings").children(
+      h.div
+        .class("ph-row")
+        .children(
+          PageHeader(
+            h,
+            "Blocked senders",
+            "Mail from these senders goes to Spam in every mailbox. Senders are not notified."
+          ),
+          blockButton
+        ),
+      AsyncResult.match(h.queries.list, {
+        onInitial: () => LoadingRows(h, 2),
+        onFailure: () =>
+          LoadFailed(
+            h,
+            "the blocked senders",
+            undefined,
+            BlockedSendersMessage.ClickedRetry()
+          ),
+        onSuccess: ({ value }) =>
+          value.blockedSenders.length === 0
+            ? EmptyState(h, {
+                icon: ShieldBan,
+                title: "No senders are blocked for everyone",
+                detail:
+                  "Block an address or a whole domain, and its mail goes to Spam in every mailbox.",
+              })
+            : Group(h)
+                .attrs({
+                  role: "list",
+                  "aria-label": "Senders blocked for everyone",
+                })
+                .children(
+                  value.blockedSenders.map((item) =>
+                    Row(h, {
+                      key: item.pattern,
+                      lead: h.span
+                        .class("ic2")
+                        .children(
+                          Icon(
+                            h,
+                            item.scope === "domain" ? Building2 : ShieldBan
+                          )
+                        ),
+                      title: item.pattern,
+                      detail: `${item.scope === "domain" ? "Whole domain" : "Address"}, blocked ${dateFormat.format(new Date(item.createdAt))}${item.createdByName ? ` by ${item.createdByName}` : ""}`,
+                      trail: h.button
+                        .class("btn btn-quiet btn-sm")
+                        .attr("type", "button")
+                        .attr("aria-label", `Unblock ${item.pattern}`)
+                        .disabled(h.isRunning(UnblockSender))
+                        .on(
+                          "click",
+                          BlockedSendersMessage.ClickedUnblock({
+                            pattern: item.pattern,
+                          })
+                        )
+                        .children("Unblock"),
+                    }).attr("role", "listitem")
+                  )
+                ),
+      }),
+      blockDialog(h, model, pattern)
+    );
+  },
+});
+
+function blockDialog(
+  h: Html.H<Msg>,
+  model: typeof BlockedSendersModel.Type,
+  pattern: string | null
+) {
+  return FormDialog(h, {
+    key: "block",
+    open: model.blocking,
+    title: "Block a sender for everyone",
+    detail:
+      "Their mail goes to Spam in every mailbox of the workspace. They aren't told.",
+    submit: model.submitting ? "Blocking…" : "Block",
+    danger: true,
+    busy: model.submitting,
+    error: model.error,
+    onSubmit: BlockedSendersMessage.SubmittedBlockForm(),
+    onCancel: BlockedSendersMessage.RequestedCloseBlockDialog(),
+    fields: h.div.class("rich-fields").children(
+      TextField(h, {
+        key: "pattern",
+        label: "Address or domain",
+        value: model.value,
+        placeholder: "name@example.com or example.com",
+        error:
+          model.showInvalid && pattern === null
+            ? "Enter an address like name@example.com or a domain like example.com"
+            : null,
+        onUpdate: (value) => BlockedSendersMessage.UpdatedPattern({ value }),
+      }),
+      h.label.class("check-row").children(
+        h.input
+          .attrs({ type: "checkbox" })
+          .checked(model.moveExisting)
+          .on("change", ({ checked }) =>
+            BlockedSendersMessage.ToggledMoveExisting({ checked })
+          ),
+        h.span
+          .class("grow")
+          .children(h.b("Also move mail already delivered from it to Spam"))
+      )
+    ),
+  });
+}
+
+export const BlockedSenders = BlockedSendersNoDeps.pipe(
+  Component.provide(
+    Layer.mergeAll(
+      GetBlockedSenders.layer,
+      BlockSender.layer,
+      UnblockSender.layer
+    ).pipe(Layer.provide(MailClient.layer))
+  )
+);

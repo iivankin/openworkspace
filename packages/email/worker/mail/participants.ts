@@ -32,18 +32,6 @@ export function normalizedParticipantSet(
   return result;
 }
 
-export function uniqueParticipantAddresses(
-  values: Iterable<MailAddress>,
-  ownAddress: string
-) {
-  return [
-    ...normalizedParticipantSet(
-      Array.from(values, (value) => value.address),
-      ownAddress
-    ),
-  ];
-}
-
 export function sameParticipantSet(
   left: ReadonlySet<string>,
   right: ReadonlySet<string>

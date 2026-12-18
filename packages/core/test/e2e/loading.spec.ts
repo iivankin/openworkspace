@@ -7,10 +7,8 @@ async function watchSkeletons(page: Page) {
     document.body.dataset.sawSkeleton = "no";
 
     const look = () => {
-      const seen = [
-        ...document.querySelectorAll('[data-slot="skeleton"]'),
-      ].some((element) =>
-        element.checkVisibility({ visibilityProperty: true })
+      const seen = [...document.querySelectorAll('[aria-busy="true"]')].some(
+        (element) => element.checkVisibility({ visibilityProperty: true })
       );
 
       if (seen) document.body.dataset.sawSkeleton = "yes";
@@ -21,11 +19,17 @@ async function watchSkeletons(page: Page) {
   });
 }
 
+/** The sessions themselves: a Revoke button, or the empty state. */
+const sessionsShown = (page: Page) =>
+  page
+    .getByRole("button", { name: /Revoke/u })
+    .or(page.getByText("No active sessions"))
+    .first();
+
 async function openSessions(page: Page, mobile: boolean) {
+  // A phone shows a section alone: its back link leads to the list.
   if (mobile) {
-    await page
-      .getByRole("button", { name: "Open settings navigation" })
-      .click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
   }
 
   await page
@@ -53,7 +57,9 @@ test("a section that loads quickly shows no skeleton, a slow one shows it", asyn
       (response) =>
         response.url().endsWith("/api/auth/mock/login") && response.ok()
     ),
-    page.getByRole("button", { name: "Open seeded local demo" }).click(),
+    page
+      .getByRole("button", { name: "Open the demo as an administrator" })
+      .click(),
   ]);
   await page.goto("/settings/profile");
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
@@ -62,9 +68,7 @@ test("a section that loads quickly shows no skeleton, a slow one shows it", asyn
   await watchSkeletons(page);
   await openSessions(page, mobile);
   await expect(page.getByText("Where you're signed in")).toBeVisible();
-  await expect(
-    page.getByText(/Revoke|No active sessions/u).first()
-  ).toBeVisible();
+  await expect(sessionsShown(page)).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-saw-skeleton", "no");
 
   // Past it, a fresh load shows the skeleton until the sessions come.
@@ -77,7 +81,5 @@ test("a section that loads quickly shows no skeleton, a slow one shows it", asyn
     "data-saw-skeleton",
     "yes"
   );
-  await expect(
-    page.getByText(/Revoke|No active sessions/u).first()
-  ).toBeVisible();
+  await expect(sessionsShown(page)).toBeVisible();
 });

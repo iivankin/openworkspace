@@ -20,7 +20,7 @@
   "files": [
     "index.ts",
     "alchemy",
-    "src",
+    "app",
     "worker",
     "shared",
     "migrations",
@@ -32,43 +32,32 @@
   "exports": {
     ".": "./index.ts",
     "./alchemy": "./alchemy/index.ts",
-    "./client": "./src/extensions.ts",
-    "./module": "./worker/module-api.ts"
+    "./client": "./app/extensions.ts",
+    "./module": "./worker/module-api.ts",
+    "./shared/api": "./shared/api/index.ts"
   },
   "scripts": {
     "dev": "ALLOW_MOCK_AUTH=true alchemy dev dev/alchemy.run.ts",
-    "test": "bun run test:unit && bun run test:stack",
-    "test:unit": "bun test --preload @open-workspace/core/testing/workers-module ./test/unit",
+    "test": "bun run test:unit && bun run test:play && bun run test:stack",
+    "test:unit": "bun test --preload @open-workspace/core/testing/workers-module ./test/unit ./app/mail/composer/test",
+    "test:play": "bun test --preload ./test/play/setup.ts ./test/play",
     "test:stack": "bun test --preload @open-workspace/core/testing/workers-module --preload ./test/stack/setup.ts --timeout 60000 ./test/stack",
     "test:e2e": "playwright test -c test/e2e --project=desktop && playwright test -c test/e2e --project=mobile",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json && tsc -p test/e2e/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p app/tsconfig.json && tsc -p test/tsconfig.json && tsc -p test/e2e/tsconfig.json && tsc -p test/play/tsconfig.json",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config=drizzle.mailbox.config.ts"
   },
   "dependencies": {
     "@hono/zod-validator": "0.9.1",
-    "@hookform/resolvers": "7.0.12",
     "@mmmike/web-push": "1.5.0",
     "@modelcontextprotocol/server": "2.4.0",
-    "@tanstack/react-query": "5.108.6",
-    "@tiptap/extension-placeholder": "3.35.2",
-    "@tiptap/extension-table": "3.35.2",
-    "@tiptap/pm": "3.35.2",
-    "@tiptap/react": "3.35.2",
-    "@tiptap/starter-kit": "3.35.2",
     "@xmldom/xmldom": "0.9.12",
     "aws4fetch": "1.0.20",
-    "date-fns": "4.4.0",
     "dompurify": "3.5.1",
     "html-to-text": "10.0.1",
-    "linkifyjs": "4.4.0",
-    "lucide-react": "1.88.0",
-    "nuqs": "2.10.3",
+    "lucide": "1.89.0",
     "pdfjs-dist": "6.5.438",
     "postal-mime": "4.2.1",
-    "react-hook-form": "7.93.0",
-    "react-router": "8.5.3",
     "sanitize-html": "2.18.2",
-    "sonner": "2.0.8",
     "tldts": "7.6.6"
   },
   "devDependencies": {
@@ -82,8 +71,6 @@
     "@types/html-to-text": "9.0.4",
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.11",
-    "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0",
     "@types/sanitize-html": "2.16.2",
     "ai": "7.1.1",
     "alchemy": "2.0.0-beta.88",
@@ -94,7 +81,6 @@
     "jsdom": "31.0.1",
     "openid-client": "6.9.1",
     "playwright": "1.65.2",
-    "react": "19.3.1",
     "standardwebhooks": "1.4.2",
     "typescript": "7.0.2",
     "vite": "8.4.1",
@@ -107,7 +93,6 @@
     "drizzle-orm": "^0.45.4",
     "effect": "4.2.1",
     "hono": "^4.13.23",
-    "react": "^19.3.1",
     "zod": "^4.6.7"
   }
 }

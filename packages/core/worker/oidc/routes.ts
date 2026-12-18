@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { identityScopes } from "../../shared/oidc";
 import { isAllowedOidcClientRedirectUri } from "../../shared/sso-fields";
-import { bearerToken, requireSessionAuth } from "../auth/middleware";
+import { bearerToken } from "../auth/middleware";
 import { destroySession, readSessionFromContext } from "../auth/session";
 import { createDb } from "../db/client";
 import type { Database } from "../db/client";
@@ -14,7 +14,6 @@ import type { AppEnv } from "../env";
 import { hashToken } from "../lib/crypto";
 import { clientAddress, overRateLimit } from "../lib/rate-limit";
 import type { RateLimitBinding } from "../lib/rate-limit";
-import { zValidator } from "../lib/validator";
 import {
   assertionIssuer,
   CLIENT_ASSERTION_TYPE,
@@ -27,7 +26,6 @@ import {
   registersRedirect,
   resourceScopes,
 } from "./client-rules";
-import { consentView } from "./consent";
 import { MAX_SCOPE_COUNT, OIDC_ISSUER_PATHS } from "./constants";
 import { OidcError, oidcError } from "./errors";
 import { claimsFromIdTokenHint, oidcIssuer, publicJwks } from "./keys";
@@ -49,8 +47,6 @@ import {
   exchangeAuthorizationCode,
   exchangeRefreshToken,
   findEnabledClient,
-  finishAuthorizationRequest,
-  getAuthorizationRequest,
   consentSkip,
   findGrant,
   grantableScopes,
@@ -61,7 +57,6 @@ import {
 } from "./service";
 import type { OidcClient } from "./service";
 import {
-  browserLoginTransaction,
   createLoginTransaction,
   setLoginTransactionCookie,
 } from "./transaction";
@@ -128,19 +123,6 @@ const oauthErrorResponse: ErrorHandler<AppEnv> = (error, c) => {
   );
 };
 
-/** The `onError` of the API the sign-in, consent and logout screens call. */
-const oidcApiError: ErrorHandler<AppEnv> = (error, c) => {
-  const normalized = oidcError(error);
-
-  return c.json(
-    {
-      ok: false as const,
-      error: { code: normalized.code, message: normalized.message },
-    },
-    normalized.status
-  );
-};
-
 function validateRedirect(client: OidcClient, redirectUri: string | null) {
   if (!redirectUri || !registersRedirect(client.redirectUris, redirectUri)) {
     throw new OidcError(
@@ -157,7 +139,7 @@ function validateRedirect(client: OidcClient, redirectUri: string | null) {
  * issuer, so clients that talk to many servers can catch mix-up attacks.
  * Relative locations are this server's own login and consent pages.
  */
-function withIssuer(c: Context<AppEnv>, location: string) {
+export function withIssuer(c: Context<AppEnv>, location: string) {
   if (!/^[a-z][a-z0-9+.-]*:/iu.test(location)) return location;
   let issuer: string;
 
@@ -1076,67 +1058,13 @@ export const oidcRoutes = new Hono<AppEnv>()
   })
   .onError(oauthErrorResponse);
 
-export const oidcLogoutRoutes = new Hono<AppEnv>()
-  .use("*", requireSessionAuth)
-  .post(
-    "/",
-    zValidator(
-      "json",
-      z.object({
-        client_id: z.string().optional(),
-        id_token_hint: z.string().optional(),
-        post_logout_redirect_uri: z.string().optional(),
-        state: z.string().optional(),
-      })
-    ),
-    async (c) => {
-      const body = c.req.valid("json");
-      const db = createDb(c.env.DB);
-      const userId = c.get("user").id;
-
-      const resolved = await resolveLogoutRequest(
-        c.env,
-        db,
-        userId,
-        {
-          clientId: body.client_id,
-          idTokenHint: body.id_token_hint,
-          postLogoutRedirectUri: body.post_logout_redirect_uri,
-          state: body.state,
-        },
-        { confirmed: true }
-      );
-
-      if (resolved.kind === "error") throw resolved.error;
-
-      if (resolved.kind !== "complete") {
-        throw new OidcError(
-          "server_error",
-          "Logout confirmation could not be completed",
-          500
-        );
-      }
-
-      await destroySession(db, c, {
-        sessionId: c.get("sessionId"),
-        userId,
-      });
-
-      return c.json({
-        ok: true as const,
-        redirectTo: resolved.redirectTo,
-      });
-    }
-  )
-  .onError(oidcApiError);
-
 /** Where a logout request goes next: done, the confirm screen, or refused. */
 type LogoutResolution =
   | { kind: "complete"; redirectTo: string; destroySession: boolean }
   | { kind: "confirm" }
   | { kind: "error"; error: OidcError };
 
-async function resolveLogoutRequest(
+export async function resolveLogoutRequest(
   env: AppEnv["Bindings"],
   db: Database,
   userId: string | null,
@@ -1220,73 +1148,3 @@ async function resolveLogoutRequest(
 
   return { kind: "confirm" } satisfies LogoutResolution;
 }
-
-export const oidcConsentRoutes = new Hono<AppEnv>()
-  .use("*", requireSessionAuth)
-  .get("/:id", async (c) => {
-    const db = createDb(c.env.DB);
-    const user = c.get("user");
-
-    const request = await getAuthorizationRequest(
-      db,
-      c.req.param("id"),
-      user.id
-    );
-
-    return c.json({
-      ok: true as const,
-      request: consentView(
-        request,
-        user,
-        await findGrant(db, request.clientId, user.id)
-      ),
-    });
-  })
-  .post(
-    "/:id",
-    zValidator(
-      "json",
-      z.discriminatedUnion("approved", [
-        z.object({ approved: z.literal(false) }),
-        z.object({
-          approved: z.literal(true),
-          /** The scopes the person allowed, of those asked for. */
-          scopes: z.array(z.string().max(100)).max(MAX_SCOPE_COUNT),
-        }),
-      ])
-    ),
-    async (c) => {
-      const body = c.req.valid("json");
-
-      const redirectTo = withIssuer(
-        c,
-        await finishAuthorizationRequest(c.env, createDb(c.env.DB), {
-          requestId: c.req.param("id"),
-          userId: c.get("user").id,
-          allowed: body.approved ? body.scopes : null,
-        })
-      );
-
-      return c.json({ ok: true as const, redirectTo });
-    }
-  )
-  .onError(oidcApiError);
-
-export const oidcLoginRoutes = new Hono<AppEnv>()
-  .get("/:id", async (c) => {
-    const transaction = await browserLoginTransaction(
-      createDb(c.env.DB),
-      c,
-      c.req.param("id")
-    );
-
-    return c.json({
-      ok: true as const,
-      transaction: {
-        id: transaction.id,
-        clientName: transaction.clientName,
-        expiresAt: transaction.expiresAt,
-      },
-    });
-  })
-  .onError(oidcApiError);

@@ -1,18 +1,19 @@
 import { expect, test } from "playwright/test";
-import type { Locator, Page } from "playwright/test";
+import type { FrameLocator, Locator, Page } from "playwright/test";
 import { z } from "zod";
+
+import { attachFiles, insertImages, openDemoMail } from "./demo.ts";
 
 test("moves a paragraph with an inline image and keeps it in the reopened draft", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   await composer.getByPlaceholder("Subject").fill("Screenshot notes");
   const body = composer.getByRole("textbox", { name: "Message body" });
   await body.fill("See screenshot");
-  await composer.locator('input[type="file"][accept]').setInputFiles({
+  await insertImages(composer, {
     name: "screen.png",
     mimeType: "image/png",
     buffer: Buffer.from(
@@ -72,8 +73,7 @@ test("moves a paragraph with an inline image and keeps it in the reopened draft"
 test("keeps pasted table cells through a body edit, draft reopen and send", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
@@ -104,7 +104,7 @@ test("keeps pasted table cells through a body edit, draft reopen and send", asyn
   await page.keyboard.press("ControlOrMeta+ArrowLeft");
   await page.keyboard.insertText("FYI: ");
 
-  async function expectBudget(scope: Locator) {
+  async function expectBudget(scope: Locator | FrameLocator) {
     await expect(scope.getByText("FYI: Budget", { exact: true })).toBeVisible();
     const rows = scope.getByRole("table").getByRole("row");
     await expect(rows).toHaveCount(2);
@@ -140,14 +140,16 @@ test("keeps pasted table cells through a body edit, draft reopen and send", asyn
   });
   const { conversationId } = await response.json();
   await page.goto(`${mailbox}/sent/${conversationId}`);
-  await expectBudget(page.getByRole("article"));
+  // The sent message's HTML is shown in its own frame.
+  await expectBudget(
+    page.getByRole("article").frameLocator("iframe[title^='HTML body']")
+  );
 });
 
 test("an oversized draft stays editable and can be sent as soon as it is shortened", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
@@ -190,8 +192,7 @@ test("an oversized draft stays editable and can be sent as soon as it is shorten
 test("a failed close keeps the draft editable and the next close saves it", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const body = composer.getByRole("textbox", { name: "Message body" });
@@ -211,7 +212,10 @@ test("a failed close keeps the draft editable and the next close saves it", asyn
       await held;
       await route.fulfill({
         status: 503,
-        json: { error: "Temporarily unavailable" },
+        json: {
+          ok: false,
+          error: { code: "UNAVAILABLE", message: "Temporarily unavailable" },
+        },
       });
     },
     { times: 1 }
@@ -244,8 +248,7 @@ test("a failed close keeps the draft editable and the next close saves it", asyn
 test("Back keeps a reply after a failed autosave until the retry succeeds", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Intro: design systems meetup/u })
     .click();
@@ -272,7 +275,10 @@ test("Back keeps a reply after a failed autosave until the retry succeeds", asyn
       await held;
       await route.fulfill({
         status: 503,
-        json: { ok: false, error: { message: "Temporarily unavailable" } },
+        json: {
+          ok: false,
+          error: { code: "UNAVAILABLE", message: "Temporarily unavailable" },
+        },
       });
     },
     { times: 1 }
@@ -302,19 +308,20 @@ test("Back keeps a reply after a failed autosave until the retry succeeds", asyn
   await page.evaluate(() => history.forward());
   await expect(body).toHaveText("Keep this reply after Back");
 
-  const form = page.locator("form").filter({ has: body });
+  const form = page.getByRole("region", { name: "Reply", exact: true });
   await form.getByRole("button", { name: "Discard reply" }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Discard reply" })
     .click();
+  // Discarded, not left for the next test to open.
+  await expect(form).toHaveCount(0);
 });
 
 test("Back waits for a new message's first save and Forward reopens the latest text", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const body = page.getByRole("textbox", { name: "Message body" });
   let release = () => {};
@@ -361,9 +368,8 @@ test("Back from settings opens the draft saved while leaving Mail", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "Desktop minimizes the composer to use the account menu");
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  test.skip(isMobile, "Desktop minimizes the composer to use the rail");
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const body = page.getByRole("textbox", { name: "Message body" });
   let release = () => {};
@@ -389,8 +395,7 @@ test("Back from settings opens the draft saved while leaving Mail", async ({
   try {
     await body.fill("Notes before leaving Mail");
     await page.getByRole("button", { name: "Minimize composer" }).click();
-    await page.getByRole("button", { name: /^Account:/u }).click();
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await page.getByRole("link", { name: "Your account and settings" }).click();
     await saving;
   } finally {
     release();
@@ -406,8 +411,7 @@ test("keeps a reply with an uploading attachment open across navigation", async 
   page,
   isMobile,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
 
   const original = page.getByRole("button", {
     name: /^Open Intro: design systems meetup/u,
@@ -421,7 +425,7 @@ test("keeps a reply with an uploading attachment open across navigation", async 
     .click();
   const body = page.getByRole("textbox", { name: "Reply" });
   await body.fill("Meetup receipt");
-  const form = page.locator("form").filter({ has: body });
+  const form = page.getByRole("region", { name: "Reply", exact: true });
   let release = () => {};
 
   const held = new Promise<void>((resolve) => {
@@ -434,7 +438,7 @@ test("keeps a reply with an uploading attachment open across navigation", async 
     await held;
     await route.continue();
   });
-  await form.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(form, {
     name: "meetup-receipt.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("receipt"),
@@ -491,14 +495,14 @@ test("keeps a reply with an uploading attachment open across navigation", async 
     .getByRole("alertdialog")
     .getByRole("button", { name: "Discard reply" })
     .click();
+  await expect(form).toHaveCount(0);
 });
 
 test("Back and mailbox switches keep a new message open until its file is uploaded", async ({
   page,
   isMobile,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const body = composer.getByRole("textbox", { name: "Message body" });
@@ -515,7 +519,7 @@ test("Back and mailbox switches keep a new message open until its file is upload
     await held;
     await route.continue();
   });
-  await composer.locator('input[type="file"]:not([accept])').setInputFiles({
+  await attachFiles(composer, {
     name: "receipt.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("receipt"),
@@ -536,20 +540,19 @@ test("Back and mailbox switches keep a new message open until its file is upload
     // Only the desktop layout shows the mailboxes beside an open message.
     /* oxlint-disable landmines/no-conditional-expect */
     if (!isMobile) {
-      const nav = page.getByRole("navigation", {
-        name: "Mailboxes and folders",
-      });
-
-      await nav
-        .getByRole("button", { name: /^Sent\b/u })
-        .first()
+      await page
+        .getByRole("navigation", { name: "Folders" })
+        .getByRole("link", { name: /^Sent\b/u })
         .click();
       await expect(page).toHaveURL(/\/sent\?compose=new-drf_/u);
       await expect(body).toHaveText("Keep the receipt");
       await page.evaluate(() => history.back());
       await expect(page).toHaveURL(draftUrl);
 
-      await nav.getByRole("button", { name: /^Customer care/u }).click();
+      await page
+        .getByRole("navigation", { name: "Mailboxes" })
+        .getByRole("link", { name: /^Customer care/u })
+        .click();
       await expect(page).toHaveURL(draftUrl);
     }
     /* oxlint-enable landmines/no-conditional-expect */
@@ -571,8 +574,7 @@ test("Back and mailbox switches keep a new message open until its file is upload
 test("reopening a compose draft shows its saved Cc, Bcc and Reply-to", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
 
@@ -614,8 +616,7 @@ test("reopening a compose draft shows its saved Cc, Bcc and Reply-to", async ({
 test("a reply keeps recipient edits when leaving before writing any text", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page
     .getByRole("button", { name: /^Open Intro: design systems meetup/u })
     .click();
@@ -632,7 +633,7 @@ test("a reply keeps recipient edits when leaving before writing any text", async
   await expect(body).toHaveCount(0);
 
   await reply.click();
-  const form = page.locator("form").filter({ has: body });
+  const form = page.getByRole("region", { name: "Reply", exact: true });
   await form.getByRole("button", { name: "Bcc", exact: true }).click();
   const input = form.getByRole("combobox", { name: "Bcc recipients" });
   await input.fill("reviewer@example.org");
@@ -653,8 +654,7 @@ test("a reply keeps recipient edits when leaving before writing any text", async
 
 /** Opens a new message, writes `text` and holds its first save until `release`. */
 async function holdFirstSave(page: Page, text: string) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const body = composer.getByRole("textbox", { name: "Message body" });
@@ -763,8 +763,7 @@ test.describe("a mail app's HTML-only draft", () => {
   const url = `/mail/${mailboxId}?compose=${id}`;
 
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Open seeded local demo" }).click();
+    await openDemoMail(page);
     await expect(page).toHaveURL(/\/mail\//u);
 
     const created = await page.request.put(endpoint, {
@@ -857,4 +856,48 @@ test.describe("a mail app's HTML-only draft", () => {
       draft: { bodyText: "Revised budget", bodyHtml: "<p>Revised budget</p>" },
     });
   });
+});
+
+test("Back to Mail reopens a forward with what was saved", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Desktop minimizes the composer to use the rail");
+  await openDemoMail(page);
+  await page
+    .getByRole("button", { name: /^Open Your Workers architecture review/u })
+    .click();
+  await page.getByRole("button", { name: "More actions" }).last().click();
+  await page.getByRole("menuitem", { name: "Forward", exact: true }).click();
+
+  const body = page.getByRole("textbox", { name: "Message body" });
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().includes("/api/mail/drafts/") &&
+      response.ok()
+  );
+
+  await body.click();
+  await page.keyboard.type("Worth a look. ");
+  await saved;
+  await expect(page).toHaveURL(/compose=new-drf_/u);
+
+  await page.getByRole("button", { name: "Minimize composer" }).click();
+  await page.getByRole("link", { name: "Your account and settings" }).click();
+  await expect(page).toHaveURL(/\/settings/u);
+  await page.goBack();
+
+  // The saved forward, not a fresh one, so later saves don't conflict.
+  await expect(body).toContainText("Worth a look.");
+
+  const next = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().includes("/api/mail/drafts/")
+  );
+
+  await page.keyboard.type("Thanks.");
+  expect((await next).ok()).toBe(true);
 });

@@ -2,11 +2,11 @@
 import InstallMethod, { commands } from "./install-method.astro";
 ---
 
-<section class="deploy-band" id="deploy" aria-labelledby="deploy-title">
-  <div class="wrap deploy">
-    <div class="deploy-copy">
+<section class="setup" id="deploy" aria-labelledby="deploy-title">
+  <div class="wrap setup-grid">
+    <div>
       <h2 id="deploy-title">Set it up with one command</h2>
-      <p>
+      <p class="lede">
         The command signs you in to Cloudflare, lists the domains in your
         account and deploys the whole workspace there.
       </p>
@@ -18,13 +18,14 @@ import InstallMethod, { commands } from "./install-method.astro";
         </li>
         <li>Open the app, create your admin account and invite your team.</li>
       </ol>
-      <p class="more">
-        <a href="/docs/deploy">Read the setup guide</a>
+      <p class="setup-more">
+        <a class="more" href="/docs/deploy">Read the setup guide</a>
       </p>
     </div>
 
     <figure class="term" aria-labelledby="term-cap">
       <div class="term-bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <InstallMethod id="terminal" />
         <button type="button" class="copy copy-quiet" data-copy="#cmd-terminal">
           Copy command

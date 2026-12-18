@@ -5,6 +5,74 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Upgrade notes
+
+For module authors:
+
+- A module's browser part is written with Effect UI (`effect/ui`) instead
+  of React. `ClientModule` takes view functions; see
+  [Modules](https://openworkspace.dev/docs/modules). `react` and
+  `react-dom` are no longer peer dependencies.
+- A module's JSON API is an Effect `HttpApi` group, set as
+  `WorkspaceModule.httpApi`. Hono routes still work for files and other
+  binary responses.
+- Mail's extension points are declared by `@open-workspace/email/client`.
+- `@open-workspace/core/theme.css` is gone.
+
+### Changed
+
+- A new design for the web app: one rail on the left with Home, your apps
+  and search, a floating tab bar on phones, and a Home page with your
+  account, unread mail and the apps you can sign in to.
+- The app has one light theme for now: the dark theme and Settings →
+  Appearance are gone.
+- People who manage the workspace reach Administration from the rail,
+  above their photo, as well as from Settings.
+- Home is shown only when it has at least three widgets on it (the apps'
+  panels such as unread mail, and the apps you can sign in to; your account
+  card doesn't count). Otherwise the workspace opens in its first app, and on phones the
+  tab bar shows your account where Home would be.
+- The mail list's header is simpler. Unread and Manage folders sit at the
+  end of the folder pills. Refresh is gone, since the list keeps itself up
+  to date; Retry still shows when an update fails. Sorting rules, AI sorting
+  and blocked senders moved to Settings, each with a mailbox picker when you
+  can open shared mailboxes.
+- Search opens with `/` or by typing a letter anywhere outside a field.
+- One search for everything: the mail list's own search field is gone.
+  Search's Mail scope finds conversations in the open folder, and Enter (or
+  "Show all mail results") opens that folder's list filtered by your
+  words, marked "Results for …" with a button that clears it. The search
+  stays in the address, so Back, Forward and reload keep it.
+- What a screen shows is in its address, so Back undoes it and a link
+  opens it: the Unread filter, search (`?find=`), an attachment's preview,
+  a message's side panel, the folders dialog, People's
+  search, an app's tab, and the dialogs that edit something (a person, a
+  team, an app, an address, a signature, an auto-reply, the workspace
+  name, the release notes). Opening and closing each is a step of its
+  own; typing in a search and switching tabs aren't.
+- The composer uses OpenWorkspace's own editor. Messages are written in the
+  same HTML, with these differences:
+  - Markdown shortcuts such as `**bold**` are no longer applied while you
+    type or paste.
+  - Text typed right after a link isn't added to the link.
+  - Pasted links keep only their address.
+  - Copied text names attached files instead of showing a placeholder.
+  - Pasting a table from Excel or Numbers no longer also attaches a picture
+    of it.
+- Several compose windows can stay open, minimized at the bottom.
+- A signature, an auto-reply and a forward destination each have their own
+  Save.
+- Leaving a message you're writing is held only while it has unsaved edits
+  or uploads: the draft is saved first, then the move goes on. A message
+  that is already sending finishes even if you close its window.
+- Live mail updates reconnect as soon as the browser is back online.
+
+### Fixed
+
+- Links in the editor can't use look-alike schemes such as `javaſcript:`.
+
 ## 0.8.0 — 2026-12-08
 
 ### Upgrade notes

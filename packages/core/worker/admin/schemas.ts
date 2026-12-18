@@ -159,8 +159,6 @@ export const createSamlApplicationSchema = samlApplicationSchema.extend({
   lastNameAttributeName: optionalAttributeName.default(null),
 });
 
-export const updateSamlApplicationSchema = samlApplicationSchema.partial();
-
 /** A handle released to SSO applications, such as engineering. */
 const slugSchema = z
   .string()
@@ -168,17 +166,6 @@ const slugSchema = z
   .min(2)
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
-
-/** Teams to put a person on and take them off, besides Everyone. */
-export const personTeamsChangeSchema = z
-  .object({
-    add: uniqueStrings(z.string().min(1), 500),
-    remove: uniqueStrings(z.string().min(1), 500),
-  })
-  .refine(
-    (input) => !input.add.some((teamId) => input.remove.includes(teamId)),
-    "A team can't be both added and removed"
-  );
 
 const teamNameSchema = z.string().trim().min(2).max(80);
 const teamDescriptionSchema = z.string().trim().max(240).nullable();

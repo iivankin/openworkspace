@@ -14,7 +14,7 @@ it.each(["/admin/people", "/saml/login/missing-request"])(
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(response.headers.get("x-frame-options")).toBe("DENY");
-    expect(await response.text()).toContain(`<div id="root"`);
+    expect(await response.text()).toContain(`<div id="app"`);
   }
 );
 

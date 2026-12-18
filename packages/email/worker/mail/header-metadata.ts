@@ -96,6 +96,9 @@ export async function withSenderIntel(
   try {
     return { ...email, senderIntelJson: await work };
   } catch (error) {
+    // A lookup another request started fails here when that request ended
+    // first, and its own cleanup never runs: the next one starts afresh.
+    if (inFlight.get(key) === work) inFlight.delete(key);
     console.error(
       `Could not collect sender intelligence for ${email.id}`,
       error

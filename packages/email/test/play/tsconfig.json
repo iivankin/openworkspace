@@ -1,0 +1,11 @@
+{
+  "extends": "../../app/tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "bun"]
+  },
+  "include": [
+    "./**/*.ts",
+    "../../app/**/*.ts",
+    "../../../core/app/modules/virtual.d.ts"
+  ]
+}

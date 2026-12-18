@@ -101,6 +101,7 @@ try {
   run(["bun", "install"], project);
   run(["bun", "run", "db:generate:tasks"], project);
   run(["bunx", "tsc", "-p", "modules/tasks"], project);
+  run(["bunx", "tsc", "-p", "modules/tasks/app"], project);
   run(["bun", "run", "typecheck"], project);
   // Bun runs Playwright: Node refuses to strip types from core's .ts files under node_modules.
   run(["bun", "run", "test:e2e", ...playwrightArgs], project);

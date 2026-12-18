@@ -3,6 +3,8 @@ import { expect, test } from "playwright/test";
 import type { Locator } from "playwright/test";
 import { z } from "zod";
 
+import { openDemoMail } from "./demo.ts";
+
 /** A conversation as the API returns it: the messages' ids, every other field kept. */
 const conversationBodySchema = z.looseObject({
   messages: z.array(z.looseObject({ id: z.string() })),
@@ -78,6 +80,7 @@ test("previews, searches and translates PDF pages without downloading", async ({
     size: file.body.length,
     contentId: null,
     disposition: "attachment",
+    pdfPreviewStatus: null,
   }));
 
   let downloadCount = 0;
@@ -103,8 +106,7 @@ test("previews, searches and translates PDF pages without downloading", async ({
       json: { ...body, translationEnabled: true },
     });
   });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.route("**/api/mail/messages/*/attachments/**", async (route) => {
     const { pathname } = new URL(route.request().url());
 
@@ -207,7 +209,7 @@ test("previews, searches and translates PDF pages without downloading", async ({
   await dialog
     .getByRole("button", { name: /^PDF translation language/u })
     .click();
-  await page.getByRole("menuitemradio", { name: "Russian" }).click();
+  await page.getByRole("menuitem", { name: "Russian", exact: true }).click();
   await dialog.getByRole("button", { name: "Translate", exact: true }).click();
 
   const translation = dialog.getByRole("region", {
@@ -228,7 +230,7 @@ test("previews, searches and translates PDF pages without downloading", async ({
   await dialog
     .getByRole("button", { name: /^PDF translation language/u })
     .click();
-  await page.getByRole("menuitemradio", { name: "German" }).click();
+  await page.getByRole("menuitem", { name: "German", exact: true }).click();
   await expect(translation).toContainText("de: Attachment preview");
   expect(translations).toHaveLength(3);
   await dialog.screenshot({ path: testInfo.outputPath("pdf-translation.png") });

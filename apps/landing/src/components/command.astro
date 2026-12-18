@@ -1,12 +1,14 @@
 ---
+// The install command in a tint pill: the method (sh or bun), the command and
+// a Copy button. landing.mjs switches the method and copies.
 import InstallMethod, { commands } from "./install-method.astro";
 
-type Props = { id: string };
+type Props = { id: string; class?: string };
 
-const { id } = Astro.props;
+const { id, class: className } = Astro.props;
 ---
 
-<div class="install">
+<div class:list={["install", className]}>
   <InstallMethod id={id} />
   <div class="cmd" role="group" aria-label="Create a workspace">
     <code id={id} data-install-command>{commands.sh}</code>

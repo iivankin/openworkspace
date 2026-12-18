@@ -4,8 +4,8 @@ import {
   resolveDomainAddress,
   settleAddressText,
   splitAddressText,
-} from "../../src/lib/domain-address.ts";
-import type { DomainAddressState } from "../../src/lib/domain-address.ts";
+} from "../../app/ui/domain-address.ts";
+import type { DomainAddressState } from "../../app/ui/domain-address.ts";
 
 const one = ["example.com"];
 const several = ["example.com", "example.org", "example.co"];
@@ -33,8 +33,9 @@ describe("address fields on the workspace's mail domains", () => {
   it("builds the address on the picked domain", () => {
     expect(resolveDomainAddress({ ...empty(), text: "ada" }, one)).toEqual({
       address: "ada@example.com",
+      domain: "example.com",
       error: null,
-      validity: "",
+      refusal: null,
     });
     expect(
       resolveDomainAddress({ ...empty("example.org"), text: "ada" }, several)
@@ -65,15 +66,16 @@ describe("address fields on the workspace's mail domains", () => {
     });
     expect(resolveDomainAddress(settled, one)).toEqual({
       address: null,
+      domain: "example.com",
       error:
         "gmail.com isn't a workspace domain. Use an address at example.com.",
-      validity: "Use an address at example.com",
+      refusal: "Use an address at example.com",
     });
     expect(
       resolveDomainAddress(
         settleAddressText(empty(), "ada@gmail.com", several),
         several
-      ).validity
+      ).refusal
     ).toBe(
       "Use an address on one of the workspace's domains: example.com, example.org, example.co"
     );
@@ -84,7 +86,7 @@ describe("address fields on the workspace's mail domains", () => {
     expect(resolveDomainAddress(typing, one)).toMatchObject({
       address: null,
       error: null,
-      validity: "Use an address at example.com",
+      refusal: "Use an address at example.com",
     });
     expect(
       resolveDomainAddress({ ...empty(), text: "ada@example.org" }, several)

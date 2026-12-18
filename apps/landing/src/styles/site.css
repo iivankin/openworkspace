@@ -1,9 +1,4 @@
-/* The landing page and the 404 page: the app's design tokens and Tailwind's
-   theme and utilities, without Tailwind's preflight, under the landing page's
-   own hand-written styles. */
-@layer theme, base, components, utilities;
-
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
-@import "@open-workspace/core/theme.css";
+/* The landing page and the 404 page: the Calm Island tokens and the
+   landing page's hand-written styles. */
+@import "./tokens.css";
 @import "./landing.css";

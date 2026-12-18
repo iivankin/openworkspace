@@ -12,7 +12,7 @@
     "build:site": "bun run --cwd apps/landing build",
     "preview:site": "bun run --cwd apps/landing preview",
     "test": "bun run --filter './packages/*' test",
-    "test:unit": "bun run --filter './packages/*' test:unit",
+    "test:unit": "bun run --filter './packages/*' test:unit && bun run --cwd packages/core test:play && bun run --cwd packages/email test:play",
     "test:e2e": "bun run --cwd packages/core test:e2e && bun run --cwd packages/email test:e2e && bun run test:example",
     "typecheck": "bun run --filter './packages/*' --filter './apps/*' typecheck",
     "test:example": "bun examples/notes-module/test/outside-monorepo.ts",

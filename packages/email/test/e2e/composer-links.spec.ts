@@ -1,10 +1,11 @@
 import { expect, test } from "playwright/test";
 
+import { openDemoMail } from "./demo.ts";
+
 test("sends a named link and a link inserted at the cursor in both mail formats", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });

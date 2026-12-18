@@ -1,0 +1,1023 @@
+import { Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Router, UiSchema } from "effect/ui";
+import type { View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { FormFocusInvalid, Switch, Tabs, ToastProvider } from "effect/ui/kit";
+import { FileKey2, RotateCw, Shield, Trash2 } from "lucide";
+
+import type {
+  AdminOidcClient,
+  AdminSamlApplication,
+  AdminState,
+} from "../../../shared/api/groups/admin-people.ts";
+import { Icon } from "../../components/icon.ts";
+import type { HostShared } from "../../modules/contract.ts";
+import { AppRoute } from "../../routes.ts";
+import { failureMessage } from "../../session/sign-in-page.ts";
+import {
+  Banner,
+  Chip,
+  EmptyState,
+  Facts,
+  LoadFailed,
+  LoadingRows,
+} from "../../ui/blocks.ts";
+import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
+import { StepDialog } from "../../ui/dialog-route.ts";
+import { FormDialog } from "../../ui/form-dialog.ts";
+import { addToast } from "../../ui/toast.ts";
+import { GetAdminState } from "../admin-queries.ts";
+import {
+  AccessTeamDraft,
+  oidcChange,
+  OidcForm,
+  OidcValuesSchema,
+  oidcValuesFromClient,
+  refusedField,
+  samlChange,
+  SamlForm,
+  SamlValuesSchema,
+  samlLaunchUrl,
+  samlValuesFromApplication,
+  testSignIn,
+} from "./app-form.ts";
+import type { OidcValues, SamlValues } from "./app-form.ts";
+import { AppProvisioning } from "./app-provisioning.ts";
+import {
+  DeleteOidcClient,
+  DeleteSamlApplication,
+  GetSamlApplication,
+  RotateOidcClientSecret,
+  UpdateOidcClient,
+  UpdateSamlApplication,
+} from "./apps-queries.ts";
+import {
+  OidcProviderDetails,
+  SamlProviderDetails,
+  TestSignIn,
+} from "./fields.ts";
+import {
+  changeOidc,
+  applyAttributePreset,
+  changeSaml,
+  OidcAccessFields,
+  OidcAdvancedFields,
+  OidcFlag,
+  OidcNameField,
+  OidcRedirectField,
+  OidcText,
+  SamlAccessFields,
+  SamlAdvancedFields,
+  SamlConnectionFields,
+  SamlFlag,
+  SamlText,
+} from "./forms.ts";
+import type { OidcEdits, SamlEdits } from "./forms.ts";
+
+const AppNavigation = Router.navigable(AppRoute);
+const EditForm = Html.ref("AppEditForm", "form");
+const SettingsForm = Html.ref("AppSettingsForm", "form");
+
+const Tab = Schema.Literals(["overview", "access", "provisioning", "advanced"]);
+
+type Tab = typeof Tab.Type;
+
+const tabs: readonly { readonly value: Tab; readonly label: string }[] = [
+  { value: "overview", label: "Overview" },
+  { value: "access", label: "Access" },
+  { value: "provisioning", label: "Provisioning" },
+  { value: "advanced", label: "Advanced" },
+];
+
+const Confirming = Schema.Literals(["none", "rotate", "delete"]);
+
+export const AppDetailMessage = UiSchema.TaggedEnum({
+  RefreshedApp: {},
+  SelectedTab: { value: Schema.String },
+  UpdatedOidcText: { name: OidcText, value: Schema.String },
+  LeftOidcField: { name: OidcText },
+  ToggledOidcFlag: { name: OidcFlag, checked: Schema.Boolean },
+  PickedClientType: { value: Schema.Literals(["public", "confidential"]) },
+  ChangedOidcScopes: { value: Schema.Array(Schema.String) },
+  ChangedOidcAccessTeams: { value: Schema.Array(AccessTeamDraft) },
+  UpdatedSamlText: { name: SamlText, value: Schema.String },
+  LeftSamlField: { name: SamlText },
+  ToggledSamlFlag: { name: SamlFlag, checked: Schema.Boolean },
+  PickedNameIdFormat: { value: Schema.Literals(["email", "persistent"]) },
+  ChangedSamlAccessTeams: { value: Schema.Array(AccessTeamDraft) },
+  PickedAttributePreset: {
+    value: Schema.Struct({
+      emailAttributeName: Schema.String,
+      nameAttributeName: Schema.String,
+      groupsAttributeName: Schema.String,
+      firstNameAttributeName: Schema.String,
+      lastNameAttributeName: Schema.String,
+    }),
+  },
+  ClickedEdit: {},
+  RequestedCloseEditDialog: {},
+  SubmittedSettings: {},
+  ClickedDiscard: {},
+  SucceededSaveApp: {},
+  FailedSaveApp: { message: Schema.String },
+  ToggledSignIn: { enabled: Schema.Boolean },
+  SucceededToggleSignIn: { enabled: Schema.Boolean },
+  ClickedRotateSecret: {},
+  ClickedDelete: {},
+  RequestedCloseConfirmDialog: {},
+  ConfirmedRotateSecret: {},
+  SucceededRotateSecret: { secret: Schema.String },
+  ConfirmedDelete: {},
+  SucceededDeleteApp: {},
+  FailedAppAction: { message: Schema.String },
+});
+
+type Message = typeof AppDetailMessage.Type;
+
+export const AppDetailEvents = UiSchema.TaggedEnum({
+  ReceivedSecret: { secret: Schema.String },
+});
+
+const oidcEdits: OidcEdits<Message> = {
+  text: (name, value) => AppDetailMessage.UpdatedOidcText({ name, value }),
+  blur: (name) => AppDetailMessage.LeftOidcField({ name }),
+  flag: (name, checked) => AppDetailMessage.ToggledOidcFlag({ name, checked }),
+  clientType: (value) => AppDetailMessage.PickedClientType({ value }),
+  scopes: (value) => AppDetailMessage.ChangedOidcScopes({ value }),
+  accessTeams: (value) => AppDetailMessage.ChangedOidcAccessTeams({ value }),
+};
+
+const samlEdits: SamlEdits<Message> = {
+  text: (name, value) => AppDetailMessage.UpdatedSamlText({ name, value }),
+  blur: (name) => AppDetailMessage.LeftSamlField({ name }),
+  flag: (name, checked) => AppDetailMessage.ToggledSamlFlag({ name, checked }),
+  nameIdFormat: (value) => AppDetailMessage.PickedNameIdFormat({ value }),
+  accessTeams: (value) => AppDetailMessage.ChangedSamlAccessTeams({ value }),
+  attributes: (value) => AppDetailMessage.PickedAttributePreset({ value }),
+};
+
+type Found =
+  | { readonly protocol: "oidc"; readonly app: AdminOidcClient }
+  | { readonly protocol: "saml"; readonly app: AdminSamlApplication };
+
+function findApp(state: AdminState, id: string) {
+  const client = state.oidcClients.find((item) => item.id === id);
+
+  if (client) return { protocol: "oidc", app: client } satisfies Found;
+  const application = state.samlApplications.find((item) => item.id === id);
+
+  return application
+    ? ({ protocol: "saml", app: application } satisfies Found)
+    : null;
+}
+
+/**
+ * The app's settings form, by protocol: each holds the settings as last
+ * loaded or saved (`saved`, what edits are compared with) beside the form.
+ * A SAML app waits for its signing certificate (`SamlLoading`).
+ */
+const AppForm = UiSchema.TaggedEnum({
+  Unknown: {},
+  SamlLoading: {},
+  Oidc: { saved: OidcValuesSchema, state: OidcForm.State },
+  Saml: { saved: SamlValuesSchema, state: SamlForm.State },
+});
+
+type AppForm = typeof AppForm.Type;
+
+type OidcState = typeof OidcForm.State.Type;
+
+type SamlState = typeof SamlForm.State.Type;
+
+const isSaml = (form: AppForm) =>
+  form._tag === "Saml" || form._tag === "SamlLoading";
+
+/** Changes an OIDC app's form; any other form stays. */
+const editOidc = (change: (state: OidcState) => OidcState) => (form: AppForm) =>
+  form._tag === "Oidc"
+    ? AppForm.Oidc({ ...form, state: change(form.state) })
+    : form;
+
+/** Changes a SAML app's form; any other form stays. */
+const editSaml = (change: (state: SamlState) => SamlState) => (form: AppForm) =>
+  form._tag === "Saml"
+    ? AppForm.Saml({ ...form, state: change(form.state) })
+    : form;
+
+/** The form back as saved: edits dropped. */
+const asSaved = (form: AppForm) =>
+  AppForm.match(form, {
+    Unknown: () => form,
+    SamlLoading: () => form,
+    Oidc: ({ saved }) => AppForm.Oidc({ saved, state: OidcForm.init(saved) }),
+    Saml: ({ saved }) => AppForm.Saml({ saved, state: SamlForm.init(saved) }),
+  });
+
+const oidcDirty = (form: {
+  readonly saved: OidcValues;
+  readonly state: OidcState;
+}) => Object.keys(oidcChange(form.saved, form.state.values)).length > 0;
+
+const samlDirty = (form: {
+  readonly saved: SamlValues;
+  readonly state: SamlState;
+}) => Object.keys(samlChange(form.saved, form.state.values)).length > 0;
+
+/**
+ * One single sign-on app: what to give it, who may sign in, provisioning and
+ * advanced settings. Apps declared in alchemy.run.ts are read-only here.
+ */
+export const AppDetail = Html.component({
+  name: "AppDetail",
+  props: Schema.Struct({
+    id: Schema.String,
+    admin: Schema.Boolean,
+    /** The open tab: the URL's `?tab=` (Overview when it is missing or unknown). */
+    tab: Schema.NullOr(Schema.String),
+    /** The open dialog: the URL's `?dialog=` (`edit`). */
+    dialog: Schema.NullOr(Schema.String),
+  }),
+  model: Schema.Struct({
+    form: AppForm,
+    confirming: Confirming,
+    submitting: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  }),
+  message: AppDetailMessage,
+  events: AppDetailEvents,
+  queries: {
+    state: {
+      query: GetAdminState,
+      args: () => ({}),
+      onChange: () => AppDetailMessage.RefreshedApp(),
+    },
+    saml: {
+      query: GetSamlApplication,
+      args: ({ props, model }) =>
+        model.form._tag === "SamlLoading" || model.form._tag === "Saml"
+          ? { params: { id: props.id }, query: {} }
+          : undefined,
+      onChange: () => AppDetailMessage.RefreshedApp(),
+    },
+  },
+  restore: (model) => ({
+    ...model,
+    submitting: false,
+    confirming: "none" as const,
+  }),
+}).make({
+  init: () => ({
+    form: AppForm.Unknown(),
+    confirming: "none" as const,
+    submitting: false,
+    error: null,
+  }),
+  update: {
+    // A fresh load seeds the form, unless someone is editing it.
+    RefreshedApp: ($) => {
+      const { state } = $.queries;
+
+      if (!AsyncResult.isSuccess(state)) return $.model;
+      const found = findApp(state.value, $.props.id);
+
+      if (found === null) return $.model;
+
+      const { form } = $.model;
+
+      if (found.protocol === "oidc") {
+        if (form._tag === "Oidc" && oidcDirty(form)) return $.model;
+        const values = oidcValuesFromClient(found.app);
+
+        return $.evolve({
+          form: AppForm.Oidc({ saved: values, state: OidcForm.init(values) }),
+        });
+      }
+
+      if (form._tag === "Saml" && samlDirty(form)) return $.model;
+      const cert = $.queries.saml;
+
+      // Its signing certificate comes with the app's own query.
+      if (!AsyncResult.isSuccess(cert)) {
+        return form._tag === "Saml"
+          ? $.model
+          : $.evolve({ form: AppForm.SamlLoading() });
+      }
+
+      const values = samlValuesFromApplication(
+        found.app,
+        cert.value.spSigningCertificate
+      );
+
+      return $.evolve({
+        form: AppForm.Saml({ saved: values, state: SamlForm.init(values) }),
+      });
+    },
+    // A look at another tab replaces the entry: Back leaves the app.
+    SelectedTab: ($, { value }) =>
+      $.run(
+        Router.replace(
+          AppRoute,
+          AppRoute.AdminItem({
+            params: { section: "sso-applications", id: $.props.id },
+            search: value === "overview" ? {} : { tab: value },
+          })
+        ).pipe(Command.asNoop)
+      ),
+    UpdatedOidcText: ($, { name, value }) =>
+      $.evolve({ form: editOidc((s) => changeOidc(s, name, value)) }),
+    LeftOidcField: ($, { name }) =>
+      $.evolve({ form: editOidc((s) => OidcForm.blur(s, name)) }),
+    ToggledOidcFlag: ($, { name, checked }) =>
+      $.evolve({ form: editOidc((s) => changeOidc(s, name, checked)) }),
+    PickedClientType: ($) => $.model,
+    ChangedOidcScopes: ($, { value }) =>
+      $.evolve({
+        form: editOidc((s) => changeOidc(s, "allowedScopes", value)),
+      }),
+    ChangedOidcAccessTeams: ($, { value }) =>
+      $.evolve({ form: editOidc((s) => changeOidc(s, "accessTeams", value)) }),
+    UpdatedSamlText: ($, { name, value }) =>
+      $.evolve({ form: editSaml((s) => changeSaml(s, name, value)) }),
+    LeftSamlField: ($, { name }) =>
+      $.evolve({ form: editSaml((s) => SamlForm.blur(s, name)) }),
+    ToggledSamlFlag: ($, { name, checked }) =>
+      $.evolve({ form: editSaml((s) => changeSaml(s, name, checked)) }),
+    PickedNameIdFormat: ($, { value }) =>
+      $.evolve({ form: editSaml((s) => changeSaml(s, "nameIdFormat", value)) }),
+    ChangedSamlAccessTeams: ($, { value }) =>
+      $.evolve({ form: editSaml((s) => changeSaml(s, "accessTeams", value)) }),
+    PickedAttributePreset: ($, { value }) =>
+      $.evolve({ form: editSaml((s) => applyAttributePreset(s, value)) }),
+    // Edit is `?dialog=edit`: Back closes it.
+    ClickedEdit: ($) =>
+      $.evolve({ error: null }).run(StepDialog.make({ dialog: "edit" })),
+    RequestedCloseEditDialog: ($) =>
+      $.model.submitting
+        ? $.model
+        : $.run(StepDialog.make({ dialog: null })).evolve({
+            form: asSaved,
+          }),
+    ClickedDiscard: ($) => $.evolve({ error: null, form: asSaved }),
+    SubmittedSettings: ($) => {
+      if ($.model.submitting) return $.model;
+      const ref = $.props.dialog === "edit" ? EditForm : SettingsForm;
+
+      const { form } = $.model;
+
+      if (form._tag === "Oidc") {
+        const state = OidcForm.submit(form.state);
+        const next = AppForm.Oidc({ ...form, state });
+
+        return Option.match(OidcForm.validate(state).value, {
+          onNone: () =>
+            $.evolve({ form: next }).run(FormFocusInvalid.make({ ref })),
+          onSome: (values) => {
+            const payload = oidcChange(form.saved, values);
+
+            if (Object.keys(payload).length === 0) {
+              return $.evolve({ form: next }).run(
+                StepDialog.make({ dialog: null })
+              );
+            }
+
+            return $.evolve({ form: next, submitting: true, error: null }).run(
+              UpdateOidcClient.make({
+                params: { id: $.props.id },
+                payload,
+              }).pipe(
+                Command.match({
+                  onSuccess: () => AppDetailMessage.SucceededSaveApp(),
+                  onFailure: (error) =>
+                    AppDetailMessage.FailedSaveApp({
+                      message: failureMessage(error),
+                    }),
+                })
+              )
+            );
+          },
+        });
+      }
+
+      if (form._tag === "Saml") {
+        const state = SamlForm.submit(form.state);
+        const next = AppForm.Saml({ ...form, state });
+
+        return Option.match(SamlForm.validate(state).value, {
+          onNone: () =>
+            $.evolve({ form: next }).run(FormFocusInvalid.make({ ref })),
+          onSome: (values) => {
+            const payload = samlChange(form.saved, values);
+
+            if (Object.keys(payload).length === 0) {
+              return $.evolve({ form: next }).run(
+                StepDialog.make({ dialog: null })
+              );
+            }
+
+            return $.evolve({ form: next, submitting: true, error: null }).run(
+              UpdateSamlApplication.make({
+                params: { id: $.props.id },
+                payload,
+              }).pipe(
+                Command.match({
+                  onSuccess: () => AppDetailMessage.SucceededSaveApp(),
+                  onFailure: (error) =>
+                    AppDetailMessage.FailedSaveApp({
+                      message: failureMessage(error),
+                    }),
+                })
+              )
+            );
+          },
+        });
+      }
+
+      return $.model;
+    },
+    SucceededSaveApp: ($) => {
+      // What was saved is what the form holds now.
+      const saved = $.evolve({
+        submitting: false,
+        form: (form) =>
+          AppForm.match(form, {
+            Unknown: () => form,
+            SamlLoading: () => form,
+            Oidc: ({ state }) =>
+              AppForm.Oidc({
+                saved: state.values,
+                state: OidcForm.init(state.values),
+              }),
+            Saml: ({ state }) =>
+              AppForm.Saml({
+                saved: state.values,
+                state: SamlForm.init(state.values),
+              }),
+          }),
+      }).send(ToastProvider, addToast("app-saved", "Changes saved"));
+
+      return $.props.dialog === "edit"
+        ? saved.run(StepDialog.make({ dialog: null }))
+        : saved;
+    },
+    FailedSaveApp: ($, { message }) => {
+      const field = refusedField(message);
+      const ref = $.props.dialog === "edit" ? EditForm : SettingsForm;
+
+      if (
+        field !== null &&
+        $.model.form._tag === "Oidc" &&
+        (field === "name" || field === "redirectUri")
+      ) {
+        return $.evolve({
+          submitting: false,
+          form: editOidc((s) => OidcForm.reject(s, { [field]: [message] })),
+        }).run(FormFocusInvalid.make({ ref }));
+      }
+
+      if (
+        field !== null &&
+        field !== "redirectUri" &&
+        $.model.form._tag === "Saml"
+      ) {
+        return $.evolve({
+          submitting: false,
+          form: editSaml((s) => SamlForm.reject(s, { [field]: [message] })),
+        }).run(FormFocusInvalid.make({ ref }));
+      }
+
+      return $.evolve({ submitting: false, error: message });
+    },
+    // Sign-in is turned on and off by its own switch, as it is now, whatever else is being edited.
+    ToggledSignIn: ($, { enabled }) => {
+      const onFailure = (error: Parameters<typeof failureMessage>[0]) =>
+        AppDetailMessage.FailedAppAction({ message: failureMessage(error) });
+
+      const command = isSaml($.model.form)
+        ? UpdateSamlApplication.make({
+            params: { id: $.props.id },
+            payload: { enabled },
+          }).pipe(
+            Command.match({
+              onSuccess: () =>
+                AppDetailMessage.SucceededToggleSignIn({ enabled }),
+              onFailure,
+            })
+          )
+        : UpdateOidcClient.make({
+            params: { id: $.props.id },
+            payload: { enabled },
+          }).pipe(
+            Command.match({
+              onSuccess: () =>
+                AppDetailMessage.SucceededToggleSignIn({ enabled }),
+              onFailure,
+            })
+          );
+
+      return $.evolve({ error: null }).run(command);
+    },
+    SucceededToggleSignIn: ($, { enabled }) =>
+      $.evolve({
+        form: (form) =>
+          AppForm.match(form, {
+            Unknown: () => form,
+            SamlLoading: () => form,
+            Oidc: ({ saved, state }) =>
+              AppForm.Oidc({
+                saved: { ...saved, enabled },
+                state: changeOidc(state, "enabled", enabled),
+              }),
+            Saml: ({ saved, state }) =>
+              AppForm.Saml({
+                saved: { ...saved, enabled },
+                state: changeSaml(state, "enabled", enabled),
+              }),
+          }),
+      }).send(
+        ToastProvider,
+        addToast(
+          "app-sign-in",
+          enabled ? "Sign-in turned on" : "Sign-in turned off"
+        )
+      ),
+    ClickedRotateSecret: ($) => $.evolve({ confirming: "rotate" }),
+    ClickedDelete: ($) => $.evolve({ confirming: "delete" }),
+    RequestedCloseConfirmDialog: ($) => $.evolve({ confirming: "none" }),
+    ConfirmedRotateSecret: ($) =>
+      $.evolve({ confirming: "none", error: null }).run(
+        RotateOidcClientSecret.make({ params: { id: $.props.id } }).pipe(
+          Command.match({
+            onSuccess: ({ clientSecret }) =>
+              AppDetailMessage.SucceededRotateSecret({ secret: clientSecret }),
+            onFailure: (error) =>
+              AppDetailMessage.FailedAppAction({
+                message: failureMessage(error),
+              }),
+          })
+        )
+      ),
+    SucceededRotateSecret: ($, { secret }) =>
+      $.emit(AppDetailEvents.ReceivedSecret({ secret })).send(
+        ToastProvider,
+        addToast(
+          "app-secret",
+          "New client secret created. Update it in the app."
+        )
+      ),
+    ConfirmedDelete: ($) => {
+      const onSuccess = () => AppDetailMessage.SucceededDeleteApp();
+
+      const onFailure = (error: Parameters<typeof failureMessage>[0]) =>
+        AppDetailMessage.FailedAppAction({ message: failureMessage(error) });
+
+      return $.evolve({ confirming: "none", error: null }).run(
+        isSaml($.model.form)
+          ? DeleteSamlApplication.make({ params: { id: $.props.id } }).pipe(
+              Command.match({ onSuccess, onFailure })
+            )
+          : DeleteOidcClient.make({ params: { id: $.props.id } }).pipe(
+              Command.match({ onSuccess, onFailure })
+            )
+      );
+    },
+    SucceededDeleteApp: ($) =>
+      $.send(ToastProvider, addToast("app-deleted", "App removed")).run(
+        AppNavigation.AdminSection.push({
+          params: { section: "sso-applications" },
+        }).pipe(Command.asNoop)
+      ),
+    FailedAppAction: ($, { message }) => $.evolve({ error: message }),
+  },
+  view: (h, model) =>
+    AsyncResult.match(h.queries.state, {
+      onInitial: () => LoadingRows(h, 4),
+      onFailure: () => LoadFailed(h, "this app"),
+      onSuccess: ({ value: state }) => {
+        const found = findApp(state, h.props.id);
+
+        if (found === null) {
+          return h.div.class("group").children(
+            EmptyState(h, {
+              icon: Shield,
+              title: "This app wasn't found",
+              detail: "It may have been removed.",
+              action: h.a
+                .class("btn btn-quiet btn-sm")
+                .attr(
+                  "href",
+                  AppRoute.AdminSection.href({
+                    params: { section: "sso-applications" },
+                  })
+                )
+                .children("All apps"),
+            })
+          );
+        }
+
+        const { form } = model;
+
+        if (form._tag !== "Oidc" && form._tag !== "Saml") {
+          return LoadingRows(h, 4);
+        }
+
+        return DetailView(
+          h,
+          {
+            ...model,
+            oidc: form._tag === "Oidc" ? form.state : null,
+            oidcSaved: form._tag === "Oidc" ? form.saved : null,
+            saml: form._tag === "Saml" ? form.state : null,
+            samlSaved: form._tag === "Saml" ? form.saved : null,
+            tab: tabOf(h.props.tab),
+            editing: h.props.dialog === "edit",
+          },
+          state,
+          found,
+          h.props.admin
+        );
+      },
+    }),
+});
+
+const tabOf = (tab: string | null) =>
+  Schema.is(Tab)(tab) ? tab : ("overview" as const);
+
+type DetailModel = {
+  readonly tab: Tab;
+  readonly oidc: typeof OidcForm.State.Type | null;
+  readonly oidcSaved: (typeof OidcForm.State.Type)["values"] | null;
+  readonly saml: typeof SamlForm.State.Type | null;
+  readonly samlSaved: (typeof SamlForm.State.Type)["values"] | null;
+  readonly editing: boolean;
+  readonly confirming: "none" | "rotate" | "delete";
+  readonly submitting: boolean;
+  readonly error: string | null;
+};
+
+function DetailView(
+  h: Html.H<Message>,
+  model: DetailModel,
+  state: AdminState,
+  found: Found,
+  admin: boolean
+) {
+  const managed = found.app.managedBy === "deployment";
+  const { app } = found;
+  const { enabled } = app;
+  const busy = model.submitting;
+
+  const toggling =
+    h.isRunning(UpdateOidcClient) || h.isRunning(UpdateSamlApplication);
+
+  const dirty =
+    (model.oidc !== null &&
+      model.oidcSaved !== null &&
+      Object.keys(oidcChange(model.oidcSaved, model.oidc.values)).length > 0) ||
+    (model.saml !== null &&
+      model.samlSaved !== null &&
+      Object.keys(samlChange(model.samlSaved, model.saml.values)).length > 0);
+
+  const saveBar = () =>
+    !managed &&
+    h.footer.class("save-bar").children(
+      h.small
+        .class("help")
+        .children(dirty ? "You have unsaved changes." : "Nothing to save yet."),
+      dirty &&
+        h.button
+          .class("btn btn-quiet")
+          .attr("type", "button")
+          .on("click", AppDetailMessage.ClickedDiscard())
+          .children("Discard"),
+      h.button
+        .class("btn btn-primary")
+        .attr("type", "submit")
+        .disabled(!dirty || busy)
+        .children(busy ? "Saving…" : "Save changes")
+    );
+
+  const settingsForm = (body: View.Content<Message, HostShared>) =>
+    h.form
+      .ref(SettingsForm)
+      .attrs({ novalidate: "", "aria-label": "App settings" })
+      .on("submit", AppDetailMessage.SubmittedSettings())
+      .children(h.section.class("group card-pad").children(body), saveBar());
+
+  const signInFacts =
+    found.protocol === "oidc"
+      ? [
+          { label: "Name", value: app.name },
+          {
+            label: "Redirect URL",
+            value: found.app.redirectUris[0] ?? "—",
+            mono: true,
+          },
+        ]
+      : [
+          { label: "Name", value: app.name },
+          { label: "App's entity ID", value: found.app.entityId, mono: true },
+          { label: "App's ACS URL", value: found.app.acsUrl, mono: true },
+        ];
+
+  const test =
+    found.protocol === "oidc"
+      ? testSignIn({ appUrls: found.app.redirectUris })
+      : testSignIn({
+          appUrls: [found.app.acsUrl],
+          launchUrl:
+            found.app.launchUrl ??
+            samlLaunchUrl(state.samlProvider.entityId, app.id),
+          allowIdpInitiated: found.app.allowIdpInitiated,
+        });
+
+  const overview = h.div.class("form-stack").children(
+    found.protocol === "oidc"
+      ? OidcProviderDetails(h, {
+          provider: state.oidcProvider,
+          clientId: app.id,
+          clientType: found.app.clientType,
+          footer:
+            found.app.clientType === "confidential" && !managed
+              ? h.div
+                  .class("provider-downloads")
+                  .children(
+                    h.button
+                      .class("btn btn-quiet btn-sm")
+                      .attr("type", "button")
+                      .disabled(h.isRunning(RotateOidcClientSecret))
+                      .on("click", AppDetailMessage.ClickedRotateSecret())
+                      .children(Icon(h, RotateCw), "New client secret"),
+                    h.small("For when the old one was lost or leaked.")
+                  )
+              : undefined,
+        })
+      : SamlProviderDetails(
+          h,
+          state.samlProvider,
+          found.app.allowIdpInitiated
+            ? (found.app.launchUrl ??
+                samlLaunchUrl(state.samlProvider.entityId, app.id))
+            : null
+        ),
+    h.section
+      .class("group")
+      .attr("aria-label", "Sign-in")
+      .children(
+        h.header
+          .class("card-head")
+          .children(
+            h.div
+              .class("grow")
+              .children(
+                h.b("Sign-in"),
+                h.small(
+                  "The app's name and where it receives people after sign-in."
+                )
+              ),
+            !managed &&
+              h.button
+                .class("btn btn-quiet btn-sm")
+                .attr("type", "button")
+                .on("click", AppDetailMessage.ClickedEdit())
+                .children("Edit")
+          ),
+        Facts(h, signInFacts),
+        h.div
+          .class("card-pad")
+          .children(
+            enabled
+              ? TestSignIn(h, test, app.name)
+              : h.small
+                  .class("help")
+                  .children("Turn sign-in on above to test it.")
+          )
+      ),
+    !managed &&
+      h.div
+        .class("dashed danger-zone")
+        .children(
+          h.p.children(
+            h.b("Remove this app"),
+            `People can no longer sign in to ${app.name} with this workspace. Their sessions in it end now.`
+          ),
+          h.button
+            .class("btn btn-danger btn-sm")
+            .attr("type", "button")
+            .on("click", AppDetailMessage.ClickedDelete())
+            .children(Icon(h, Trash2), "Remove app")
+        )
+  );
+
+  const access =
+    found.protocol === "oidc" && model.oidc !== null
+      ? OidcAccessFields(h, {
+          state: model.oidc,
+          edits: oidcEdits,
+          teams: state.teams,
+          scopes: state.availableScopes,
+          admin,
+          readOnly: managed,
+        })
+      : model.saml === null
+        ? null
+        : SamlAccessFields(h, {
+            state: model.saml,
+            edits: samlEdits,
+            teams: state.teams,
+            readOnly: managed,
+          });
+
+  const advanced =
+    found.protocol === "oidc" && model.oidc !== null
+      ? OidcAdvancedFields(h, {
+          state: model.oidc,
+          edits: oidcEdits,
+          creating: false,
+          admin,
+          disabled: managed || busy,
+        })
+      : model.saml === null
+        ? null
+        : SamlAdvancedFields(h, model.saml, samlEdits, managed || busy);
+
+  return h.div.class("apps-page detail").children(
+    h.a
+      .class("sections-back-link")
+      .attr(
+        "href",
+        AppRoute.AdminSection.href({ params: { section: "sso-applications" } })
+      )
+      .children("‹ Apps"),
+    h.header.class("detail-head").children(
+      h.span
+        .class("app-mark")
+        .children(Icon(h, found.protocol === "oidc" ? Shield : FileKey2)),
+      h.div
+        .class("grow")
+        .children(
+          h.h1(app.name),
+          h.div
+            .class("chips")
+            .children(
+              Chip(h, found.protocol === "oidc" ? "OIDC" : "SAML", "blue"),
+              managed && Chip(h, "Managed by deployment", "quiet")
+            )
+        ),
+      Switch(h, {
+        props: {
+          checked: enabled,
+          disabled:
+            managed || toggling || (!enabled && app.accessTeams.length === 0),
+        },
+        onToggle: ({ checked }) =>
+          AppDetailMessage.ToggledSignIn({ enabled: checked }),
+        view: (parts) =>
+          h.label
+            .class("sign-in-switch")
+            .attr(
+              "title",
+              !enabled && app.accessTeams.length === 0
+                ? "Choose who may sign in before turning on sign-in"
+                : undefined
+            )
+            .children(
+              h.span(enabled ? "Sign-in on" : "Sign-in off"),
+              parts
+                .root(
+                  h.button
+                    .class("switch")
+                    .attr("aria-label", "Allow sign-in to this app")
+                )
+                .children(parts.thumb(h.span.class("thumb")))
+            ),
+      })
+    ),
+    managed &&
+      Banner(h, {
+        title: "Declared in the deployment",
+        detail:
+          "This app is declared in alchemy.run.ts and is read-only here. Change it there and deploy again.",
+      }),
+    model.error !== null &&
+      h.div
+        .class("banner banner-warn")
+        .attr("role", "alert")
+        .children(
+          h.div.children(h.b("That didn't work"), h.small(model.error))
+        ),
+    Tabs(h, {
+      key: "tabs",
+      props: { value: model.tab, tabs: tabs.map(({ value }) => ({ value })) },
+      onEmit: {
+        Selected: ({ value }) =>
+          AppDetailMessage.SelectedTab({ value: String(value) }),
+      },
+      view: (t) =>
+        t.root(h.div.class("app-tabs")).children(
+          t.list(h.div.class("tab-list")).children(
+            tabs.map((tab) =>
+              t
+                .tab({
+                  element: h.button.key(tab.value).class("tab"),
+                  value: tab.value,
+                })
+                .children(tab.label)
+            )
+          ),
+          t
+            .panel({ element: h.div.class("tab-panel"), value: "overview" })
+            ?.children(overview),
+          t
+            .panel({ element: h.div.class("tab-panel"), value: "access" })
+            ?.children(
+              settingsForm(
+                h.div.children(
+                  h.p
+                    .class("help")
+                    .children(
+                      "Who may sign in to the app, and what it learns about their teams."
+                    ),
+                  access
+                )
+              )
+            ),
+          t
+            .panel({ element: h.div.class("tab-panel"), value: "provisioning" })
+            ?.children(
+              AppProvisioning(h, {
+                key: `provisioning-${app.id}`,
+                props: {
+                  kind:
+                    found.protocol === "oidc"
+                      ? "oidc-clients"
+                      : "saml-applications",
+                  id: app.id,
+                  managed,
+                  signInEnabled: enabled,
+                },
+              })
+            ),
+          t
+            .panel({ element: h.div.class("tab-panel"), value: "advanced" })
+            ?.children(
+              settingsForm(
+                h.div.children(
+                  h.p
+                    .class("help")
+                    .children("Only if the app's instructions mention these."),
+                  advanced
+                )
+              )
+            )
+        ),
+    }),
+    FormDialog(h, {
+      key: "edit",
+      open: model.editing,
+      title: "Edit sign-in",
+      detail:
+        found.protocol === "oidc"
+          ? "The app's name and where it receives people after sign-in."
+          : "The app's name and its SAML addresses.",
+      submit: busy ? "Saving…" : "Save changes",
+      busy,
+      formRef: EditForm,
+      error: model.error,
+      onSubmit: AppDetailMessage.SubmittedSettings(),
+      onCancel: AppDetailMessage.RequestedCloseEditDialog(),
+      fields:
+        model.oidc === null
+          ? model.saml === null
+            ? h.div()
+            : SamlConnectionFields(h, model.saml, samlEdits, busy)
+          : h.div
+              .class("form-stack")
+              .children(
+                OidcNameField(h, model.oidc, oidcEdits, busy),
+                OidcRedirectField(h, model.oidc, oidcEdits, busy)
+              ),
+    }),
+    ConfirmDialog(h, {
+      key: "rotate",
+      open: model.confirming === "rotate",
+      title: "Create a new client secret?",
+      detail: `The old secret stops working at once, so ${app.name} can't sign people in until it has the new one.`,
+      confirm: "Create new secret",
+      danger: true,
+      onConfirm: AppDetailMessage.ConfirmedRotateSecret(),
+      onCancel: AppDetailMessage.RequestedCloseConfirmDialog(),
+    }),
+    ConfirmDialog(h, {
+      key: "delete",
+      open: model.confirming === "delete",
+      title: `Remove ${app.name}?`,
+      detail:
+        "People can no longer sign in to it with this workspace, and their sessions in it end. This can't be undone.",
+      confirm: "Remove app",
+      danger: true,
+      onConfirm: AppDetailMessage.ConfirmedDelete(),
+      onCancel: AppDetailMessage.RequestedCloseConfirmDialog(),
+    })
+  );
+}

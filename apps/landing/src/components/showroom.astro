@@ -1,0 +1,71 @@
+---
+// The app in a laptop (a phone-shaped screen on small screens), with tabs for
+// its main screens. The laptop is scaled so the headline, the buttons and the
+// laptop fit the first screen; the inline script sizes it before the first
+// paint and landing.mjs keeps it sized.
+import AppPreview from "./app-preview.astro";
+
+const screens = [
+  { tab: "Shared inboxes", screen: "#mail" },
+  { tab: "Home", screen: "#home" },
+  { tab: "People", screen: "#people" },
+  { tab: "Sign-in apps", screen: "?s=apps#settings" },
+  { tab: "AI sorting", screen: "?s=rules#settings" },
+];
+---
+
+<section class="showroom" aria-label="The app, which you can click through">
+  <div class="laptop" id="laptop">
+    <div
+      class="lid"
+      id="laptop-screen"
+      role="tabpanel"
+      aria-labelledby="screen-0"
+    >
+      <div class="screen">
+        <AppPreview
+          screen={screens[0].screen}
+          title="The OpenWorkspace app, which you can click through"
+        />
+      </div>
+    </div>
+    <div class="base" aria-hidden="true"><i></i></div>
+  </div>
+  <script is:inline>
+    (() => {
+      const lap = document.querySelector("#laptop");
+
+      if (!lap) return;
+
+      if (innerWidth <= 760) {
+        lap.style.setProperty(
+          "--s",
+          String(Math.min(0.82, (innerWidth - 80) / 390))
+        );
+
+        return;
+      }
+
+      const top = lap.getBoundingClientRect().top + scrollY;
+      const byH = (innerHeight - top - 78 - 26 - 34) / 700;
+      const byW = (Math.min(innerWidth, 1400) - 160) / 1120;
+      lap.style.setProperty(
+        "--s",
+        String(Math.max(0.4, Math.min(byH, byW, 1)))
+      );
+    })();
+  </script>
+  <div class="screens" role="tablist" aria-label="Screens of the app">
+    {screens.map(({ tab, screen }, index) => <button
+      type="button"
+      role="tab"
+      id={`screen-${index}`}
+      aria-controls="laptop-screen"
+      aria-selected={index === 0 ? "true" : "false"}
+      tabindex={index === 0 ? "0" : "-1"}
+      data-screen={screen}
+    >
+      {tab}
+    </button>)}
+  </div>
+</section>

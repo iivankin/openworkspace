@@ -4,17 +4,17 @@
 ---
 
 <section class="wrap section" id="security" aria-labelledby="security-title">
-  <div class="head">
-    <h2 id="security-title">Secure from sign-in to delivery</h2>
-    <p>
-      There are no passwords to phish, in supported browsers a stolen session
-      cookie stops working within minutes, and mail reaches your domains only
-      over encrypted connections.
-    </p>
-  </div>
-  <ul class="sec-grid">
-    <li class="sec-card">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
+  <h2 id="security-title">
+    Secure from <span class="nw">sign-in</span> to delivery
+  </h2>
+  <p class="lede">
+    There are no passwords to phish, in supported browsers a stolen session
+    cookie stops working within minutes, and mail reaches your domains only over
+    encrypted connections.
+  </p>
+  <ul class="ruled">
+    <li>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"
         ></path>
@@ -27,10 +27,10 @@
         also require passkeys that never leave the device they were made on,
         such as a security key.
       </p>
-      <span class="sec-config">Always on · hardware keys can be required</span>
+      <span class="chip-ok">Always on · hardware keys can be required</span>
     </li>
-    <li class="sec-card">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
+    <li>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
         <rect width="20" height="14" x="2" y="3" rx="2"></rect>
         <path d="M12 17v4"></path>
         <path d="M8 21h8"></path>
@@ -44,10 +44,10 @@
         within minutes. You can also turn away browsers that can’t bind
         sessions.
       </p>
-      <span class="sec-config">Automatic · can be required</span>
+      <span class="chip-ok">Automatic · can be required</span>
     </li>
-    <li class="sec-card">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
+    <li>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"
         ></path>
@@ -61,10 +61,12 @@
         so no one in between can read or redirect your mail. Daily reports show
         what failed and who sends mail as you.
       </p>
-      <span class="sec-config">On by default</span>
+      <span class="chip-ok">On by default</span>
     </li>
   </ul>
-  <p class="sec-more">
-    <a href="/docs/configuration#mta-sts">Read about the security settings</a>
+  <p class="secmore">
+    <a class="more" href="/docs/configuration#mta-sts"
+      >Read about the security settings</a
+    >
   </p>
 </section>

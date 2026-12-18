@@ -19,5 +19,8 @@ export const ignoredPaths = [
   "**/playwright-report",
   "**/test-results",
   "exa-results",
+  // Throwaway prototypes beside the Effect UI rewrite's notes, never shipped.
+  ".effect-ui-notes/design-prototypes",
+  ".effect-ui-notes/sandbox",
   ".claude",
 ];

@@ -1,6 +1,6 @@
 /** People: invitations, access links, changing a person (name, role, permissions, status), and deleting one. */
 import { and, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import type { Context } from "hono";
 
 import type { AccessLinkKind } from "../../shared/auth";
 import { INVITATION_TTL_MS, RECOVERY_TTL_MS } from "../auth/constants";
@@ -16,17 +16,15 @@ import { accessLinks, passkeyCredentials, users } from "../db/schema";
 import type { AppEnv } from "../env";
 import type { BatchStatement } from "../lib/batch";
 import { randomToken, hashToken } from "../lib/crypto";
-import { apiError } from "../lib/http";
 import { identityProviderOrigin } from "../lib/identity-provider-origin";
 import { createId } from "../lib/ids";
 import { describeIssues } from "../lib/issues";
-import { zValidator } from "../lib/validator";
 import { moduleHookStatements, runModuleHooks } from "../modules";
 import { deferWebhookTask, queueUserWebhookEvent } from "../webhooks/service";
-import { changesAccess } from "./access-changes";
 import { erasePerson } from "./person-erasure";
 import { anotherActiveAdministratorRemains } from "./records";
-import { createInvitationSchema, updateUserSchema } from "./schemas";
+import { refused, refusalOf } from "./refusal";
+import { createInvitationSchema } from "./schemas";
 import { teamsChanged, teamsOf } from "./team-routes";
 
 async function prepareAccessLink(input: {
@@ -127,313 +125,290 @@ function personRefusal(status: 400 | 409, refusal: string) {
   return { status, refusal };
 }
 
-export const peopleAdminRoutes = new Hono<AppEnv>()
-  .post(
-    "/invitations",
-    zValidator("json", createInvitationSchema),
-    async (c) => {
-      const input = c.req.valid("json");
-      const db = createDb(c.env.DB);
-      const admin = c.get("user");
-      const userId = createId("usr");
+/** POST /api/admin/invitations: a new member, invited, and their link. */
+export async function invitePerson(
+  c: Context<AppEnv>,
+  input: { name: string; email: string }
+) {
+  const db = createDb(c.env.DB);
+  const admin = c.get("user");
+  const userId = createId("usr");
 
-      const invitation = await prepareAccessLink({
-        kind: "invitation",
-        userId,
-        createdByUserId: admin.id,
-        origin: identityProviderOrigin(c.env),
-        now: new Date(),
-      });
-
-      const created = await createPerson(
-        c.env,
-        db,
-        {
-          userId,
-          name: input.name,
-          email: input.email,
-          role: "member",
-          status: "invited",
-          createdByUserId: admin.id,
-        },
-        [db.insert(accessLinks).values(invitation.values)]
-      );
-
-      if (created) {
-        return apiError(
-          c,
-          created.status,
-          created.status === 409 ? "CONFLICT" : "BAD_REQUEST",
-          created.refusal
-        );
-      }
-
-      return c.json({ ok: true as const, accessLink: invitation.result }, 201);
-    }
-  )
-  .post("/users/:id/access-link", async (c) => {
-    const db = createDb(c.env.DB);
-    const userId = c.req.param("id");
-
-    const [target] = await db
-      .select({
-        id: users.id,
-        role: users.role,
-        status: users.status,
-        permissions: users.permissions,
-      })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-
-    if (!target) return apiError(c, 404, "NOT_FOUND", "User not found");
-
-    if (target.status === "disabled") {
-      return apiError(
-        c,
-        400,
-        "BAD_REQUEST",
-        "Enable the account before creating a recovery link"
-      );
-    }
-
-    const admin = c.get("user");
-    const now = new Date();
-
-    const kind: AccessLinkKind =
-      target.status === "invited" ? "invitation" : "recovery";
-
-    // A plain member's invitation is what inviting gives (admin.people). A
-    // link for someone with powers (a role or permissions a restore or an
-    // administrator gave them), or for an account (recovery), signs in with
-    // those powers.
-    if (
-      kind === "recovery" ||
-      target.role !== "member" ||
-      target.permissions.length > 0
-    ) {
-      const refusal = adminAccessRefusal(c);
-
-      if (refusal) return refusal;
-    }
-
-    const accessLink = await prepareAccessLink({
-      kind,
-      userId,
-      createdByUserId: admin.id,
-      origin: identityProviderOrigin(c.env),
-      now,
-    });
-
-    await db.batch([
-      endUnusedAccessLinks(db, userId, { kind }),
-      db.insert(accessLinks).values(accessLink.values),
-    ] as const);
-
-    return c.json(
-      {
-        ok: true as const,
-        accessLink: accessLink.result,
-      },
-      201
-    );
-  })
-  .patch(
-    "/users/:id",
-    changesAccess,
-    zValidator("json", updateUserSchema),
-    async (c) => {
-      const db = createDb(c.env.DB);
-      const userId = c.req.param("id");
-      const input = c.req.valid("json");
-
-      const [target] = await db
-        .select({
-          id: users.id,
-          name: users.name,
-          status: users.status,
-        })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-
-      if (!target) return apiError(c, 404, "NOT_FOUND", "User not found");
-
-      if (input.status === "disabled" && userId === c.get("user").id) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "You cannot disable your own account"
-        );
-      }
-
-      const changesPowers =
-        input.role !== undefined || input.permissions !== undefined;
-
-      const powersRefusal = changesPowers
-        ? administratorRefusal(
-            c,
-            input.role === undefined
-              ? "Only administrators can change what people may manage"
-              : "Only administrators can change who is an administrator"
-          )
-        : null;
-
-      if (powersRefusal) return powersRefusal;
-
-      if (input.role === "member" && userId === c.get("user").id) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "You cannot remove your own administrator role"
-        );
-      }
-
-      const now = new Date();
-
-      const nameChanged =
-        input.name !== undefined && input.name !== target.name;
-
-      // Someone who never joined has no passkey: turning them on gives back
-      // their invitation (a revoked one, or one still open), never an active
-      // account nobody can sign in to.
-      const [passkey] =
-        input.status === "active"
-          ? await db
-              .select({ id: passkeyCredentials.credentialId })
-              .from(passkeyCredentials)
-              .where(eq(passkeyCredentials.userId, userId))
-              .limit(1)
-          : [];
-
-      const status =
-        input.status === "active" && !passkey ? "invited" : input.status;
-
-      const statusChanged = status !== undefined && status !== target.status;
-
-      // Demoting or disabling an administrator needs another active one to
-      // remain. The condition is part of the UPDATE, so two such changes
-      // running at once cannot both pass it.
-      const removesAdministrator =
-        input.role === "member" || input.status === "disabled";
-
-      const update = db
-        .update(users)
-        .set({
-          // Drizzle leaves the columns of omitted (undefined) fields unchanged.
-          name: input.name,
-          role: input.role,
-          permissions: input.permissions,
-          status,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(users.id, userId),
-            removesAdministrator
-              ? anotherActiveAdministratorRemains(db, userId)
-              : undefined
-          )
-        )
-        .returning({ id: users.id });
-
-      // An access link, invitation or recovery, was allowed for the powers
-      // the person had when it was made (POST /users/:id/access-link); with
-      // new ones it must not sign them in, so a new link is asked for under
-      // the new powers' rule.
-      const [[updated]] = changesPowers
-        ? await db.batch([update, endUnusedAccessLinks(db, userId)] as const)
-        : [await update];
-
-      if (!updated) {
-        return apiError(
-          c,
-          409,
-          "CONFLICT",
-          "The workspace needs another active administrator first"
-        );
-      }
-
-      // What the modules keep under their name follows it (mail's personal mailbox).
-      const renamed =
-        input.name !== undefined && nameChanged
-          ? moduleHookStatements("personRenamed", db, {
-              id: userId,
-              name: input.name,
-              now,
-            })
-          : [];
-
-      const disabled = status === "disabled" && target.status !== "disabled";
-
-      if (disabled) {
-        await revokeUserAccess(c.env, db, userId, { alongside: renamed });
-      } else {
-        const [first, ...rest] = renamed;
-
-        if (first) await db.batch([first, ...rest]);
-      }
-
-      deferWebhookTask((eventId) =>
-        queueUserWebhookEvent(c.env, "user.updated", userId, eventId)
-      );
-
-      // Only active people are on a team for everyone, and on theirs it
-      // counts only while they are: their teams' members changed.
-      if (statusChanged) await teamsChanged(c.env, await teamsOf(db, userId));
-
-      return c.json({ ok: true as const });
-    }
-  )
-  // Deleting is a second step after disabling: only a disabled person goes,
-  // with what they kept (person-erasure.ts).
-  .delete("/users/:id", changesAccess, async (c) => {
-    const userId = c.req.param("id");
-
-    if (userId === c.get("user").id) {
-      return apiError(
-        c,
-        400,
-        "BAD_REQUEST",
-        "You cannot delete your own account"
-      );
-    }
-
-    const result = await erasePerson(
-      c.env,
-      createDb(c.env.DB),
-      userId,
-      c.get("user").id
-    );
-
-    if (result === "not disabled") {
-      return apiError(
-        c,
-        409,
-        "CONFLICT",
-        "Disable the account before deleting the person"
-      );
-    }
-
-    if (result === "module failed") {
-      return apiError(
-        c,
-        502,
-        "BAD_GATEWAY",
-        "Some of the person's data could not be deleted; try again"
-      );
-    }
-
-    if (result === "changed") {
-      return apiError(
-        c,
-        409,
-        "CONFLICT",
-        "The person's addresses changed; try deleting them again"
-      );
-    }
-
-    return c.json({ ok: true as const, userId });
+  const invitation = await prepareAccessLink({
+    kind: "invitation",
+    userId,
+    createdByUserId: admin.id,
+    origin: identityProviderOrigin(c.env),
+    now: new Date(),
   });
+
+  const created = await createPerson(
+    c.env,
+    db,
+    {
+      userId,
+      name: input.name,
+      email: input.email,
+      role: "member",
+      status: "invited",
+      createdByUserId: admin.id,
+    },
+    [db.insert(accessLinks).values(invitation.values)]
+  );
+
+  if (created) {
+    return refused(
+      created.status === 409 ? "CONFLICT" : "BAD_REQUEST",
+      created.refusal
+    );
+  }
+
+  return { ok: true as const, accessLink: invitation.result };
+}
+
+/** POST /api/admin/users/:id/access-link: an invitation again, or a recovery link. */
+export async function createAccessLink(c: Context<AppEnv>, userId: string) {
+  const db = createDb(c.env.DB);
+
+  const [target] = await db
+    .select({
+      id: users.id,
+      role: users.role,
+      status: users.status,
+      permissions: users.permissions,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!target) return refused("NOT_FOUND", "User not found");
+
+  if (target.status === "disabled") {
+    return refused(
+      "BAD_REQUEST",
+      "Enable the account before creating a recovery link"
+    );
+  }
+
+  const admin = c.get("user");
+  const now = new Date();
+
+  const kind: AccessLinkKind =
+    target.status === "invited" ? "invitation" : "recovery";
+
+  // A plain member's invitation is what inviting gives (admin.people). A
+  // link for someone with powers (a role or permissions a restore or an
+  // administrator gave them), or for an account (recovery), signs in with
+  // those powers.
+  if (
+    kind === "recovery" ||
+    target.role !== "member" ||
+    target.permissions.length > 0
+  ) {
+    const refusal = adminAccessRefusal(c);
+
+    if (refusal) return refusalOf(refusal);
+  }
+
+  const accessLink = await prepareAccessLink({
+    kind,
+    userId,
+    createdByUserId: admin.id,
+    origin: identityProviderOrigin(c.env),
+    now,
+  });
+
+  await db.batch([
+    endUnusedAccessLinks(db, userId, { kind }),
+    db.insert(accessLinks).values(accessLink.values),
+  ] as const);
+
+  return { ok: true as const, accessLink: accessLink.result };
+}
+
+export type UserUpdate = {
+  name?: string | undefined;
+  status?: "active" | "disabled" | undefined;
+  role?: "admin" | "member" | undefined;
+  permissions?: readonly string[] | undefined;
+};
+
+/** PATCH /api/admin/users/:id: name, status, role or permissions. */
+export async function updatePerson(
+  c: Context<AppEnv>,
+  userId: string,
+  input: UserUpdate
+) {
+  const db = createDb(c.env.DB);
+
+  const [target] = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      status: users.status,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!target) return refused("NOT_FOUND", "User not found");
+
+  if (input.status === "disabled" && userId === c.get("user").id) {
+    return refused("BAD_REQUEST", "You cannot disable your own account");
+  }
+
+  const changesPowers =
+    input.role !== undefined || input.permissions !== undefined;
+
+  const powersRefusal = changesPowers
+    ? administratorRefusal(
+        c,
+        input.role === undefined
+          ? "Only administrators can change what people may manage"
+          : "Only administrators can change who is an administrator"
+      )
+    : null;
+
+  if (powersRefusal) return refusalOf(powersRefusal);
+
+  if (input.role === "member" && userId === c.get("user").id) {
+    return refused(
+      "BAD_REQUEST",
+      "You cannot remove your own administrator role"
+    );
+  }
+
+  const now = new Date();
+
+  const nameChanged = input.name !== undefined && input.name !== target.name;
+
+  // Someone who never joined has no passkey: turning them on gives back
+  // their invitation (a revoked one, or one still open), never an active
+  // account nobody can sign in to.
+  const [passkey] =
+    input.status === "active"
+      ? await db
+          .select({ id: passkeyCredentials.credentialId })
+          .from(passkeyCredentials)
+          .where(eq(passkeyCredentials.userId, userId))
+          .limit(1)
+      : [];
+
+  const status =
+    input.status === "active" && !passkey ? "invited" : input.status;
+
+  const statusChanged = status !== undefined && status !== target.status;
+
+  // Demoting or disabling an administrator needs another active one to
+  // remain. The condition is part of the UPDATE, so two such changes
+  // running at once cannot both pass it.
+  const removesAdministrator =
+    input.role === "member" || input.status === "disabled";
+
+  const update = db
+    .update(users)
+    .set({
+      // Drizzle leaves the columns of omitted (undefined) fields unchanged.
+      name: input.name,
+      role: input.role,
+      permissions: input.permissions
+        ? [...new Set(input.permissions)]
+        : undefined,
+      status,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(users.id, userId),
+        removesAdministrator
+          ? anotherActiveAdministratorRemains(db, userId)
+          : undefined
+      )
+    )
+    .returning({ id: users.id });
+
+  // An access link, invitation or recovery, was allowed for the powers
+  // the person had when it was made (POST /users/:id/access-link); with
+  // new ones it must not sign them in, so a new link is asked for under
+  // the new powers' rule.
+  const [[updated]] = changesPowers
+    ? await db.batch([update, endUnusedAccessLinks(db, userId)] as const)
+    : [await update];
+
+  if (!updated) {
+    return refused(
+      "CONFLICT",
+      "The workspace needs another active administrator first"
+    );
+  }
+
+  // What the modules keep under their name follows it (mail's personal mailbox).
+  const renamed =
+    input.name !== undefined && nameChanged
+      ? moduleHookStatements("personRenamed", db, {
+          id: userId,
+          name: input.name,
+          now,
+        })
+      : [];
+
+  const disabled = status === "disabled" && target.status !== "disabled";
+
+  if (disabled) {
+    await revokeUserAccess(c.env, db, userId, { alongside: renamed });
+  } else {
+    const [first, ...rest] = renamed;
+
+    if (first) await db.batch([first, ...rest]);
+  }
+
+  deferWebhookTask((eventId) =>
+    queueUserWebhookEvent(c.env, "user.updated", userId, eventId)
+  );
+
+  // Only active people are on a team for everyone, and on theirs it
+  // counts only while they are: their teams' members changed.
+  if (statusChanged) await teamsChanged(c.env, await teamsOf(db, userId));
+
+  return { ok: true as const };
+}
+
+/**
+ * DELETE /api/admin/users/:id. Deleting is a second step after disabling:
+ * only a disabled person goes, with what they kept (person-erasure.ts).
+ */
+export async function deletePerson(c: Context<AppEnv>, userId: string) {
+  if (userId === c.get("user").id) {
+    return refused("BAD_REQUEST", "You cannot delete your own account");
+  }
+
+  const result = await erasePerson(
+    c.env,
+    createDb(c.env.DB),
+    userId,
+    c.get("user").id
+  );
+
+  if (result === "not disabled") {
+    return refused(
+      "CONFLICT",
+      "Disable the account before deleting the person"
+    );
+  }
+
+  if (result === "module failed") {
+    return refused(
+      "BAD_GATEWAY",
+      "Some of the person's data could not be deleted; try again"
+    );
+  }
+
+  if (result === "changed") {
+    return refused(
+      "CONFLICT",
+      "The person's addresses changed; try deleting them again"
+    );
+  }
+
+  return { ok: true as const, userId };
+}

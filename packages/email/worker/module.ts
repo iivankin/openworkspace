@@ -14,18 +14,15 @@ import {
 } from "../shared/permissions";
 import { EMAIL_WEBHOOK_SOURCE, emailWebhookEvents } from "../shared/webhooks";
 import { addressEventHandlers, addressHooks } from "./admin/address-hooks";
-import { blockedSenderAdminRoutes } from "./admin/blocked-sender-routes";
-import { mailboxAdminRoutes } from "./admin/mailbox-routes";
+import { mailHttpApi } from "./api";
 import { addressBackup } from "./backups/address-backup";
 import { mailBackup } from "./backups/mail-backup";
 import { jmapRoutes } from "./jmap/routes";
 import { runArchiveTick } from "./mail/archive";
-import { mailArchiveRoutes } from "./mail/archive-routes";
 import { mailBootstrap } from "./mail/bootstrap";
 import { consumeDeliveryEvents } from "./mail/delivery-events";
 import { demoRoutes } from "./mail/demo-routes";
 import { mailDownloadRoutes } from "./mail/downloads";
-import { forwardDestinationRoutes } from "./mail/forward-destinations";
 import { mailImportRoutes } from "./mail/import-routes";
 import { mailboxResource } from "./mail/mailbox-resource";
 import { emailMcpEvents } from "./mail/mcp-events";
@@ -34,7 +31,6 @@ import { consumeOfficePreviews } from "./mail/office-preview-queue";
 import {
   consumePushNotifications,
   deleteUserJmapPushSubscriptions,
-  notificationPreferenceRoutes,
 } from "./mail/push-notifications";
 import { receiveEmail } from "./mail/receive";
 import { mailRemoteRoutes } from "./mail/remote-routes";
@@ -42,7 +38,7 @@ import { mailRoutes } from "./mail/routes";
 import { reportUnlistedMailboxDomains } from "./mail/unlisted-domains";
 import { emailWebhookData } from "./mail/webhook-source";
 import { seedEmailDemo } from "./mailbox/demo-seed";
-import { deliveryReportRoutes, pruneDeliveryReports } from "./reports/routes";
+import { pruneDeliveryReports } from "./reports/routes";
 
 /** Routes the browser and MCP use under /api. */
 export const mailAccountApi = new Hono<AppEnv>()
@@ -50,19 +46,13 @@ export const mailAccountApi = new Hono<AppEnv>()
   // first, so that middleware never runs for it).
   .route("/mail/remote", mailRemoteRoutes)
   .route("/mail/import", mailImportRoutes)
-  .route("/mail/forward-destinations", forwardDestinationRoutes)
-  .route("/mail/archive", mailArchiveRoutes)
-  .route("/mail/reports", deliveryReportRoutes)
-  .route("/mail", mailRoutes)
-  .route("/admin", blockedSenderAdminRoutes)
-  .route("/admin", mailboxAdminRoutes);
+  .route("/mail", mailRoutes);
 
 const mailPublicRoutes = new Hono<AppEnv>()
   .route("/", jmapRoutes)
   .route("/", mtaStsRoutes)
   .route("/api/downloads", mailDownloadRoutes)
-  .route("/api/demo", demoRoutes)
-  .route("/api/notifications", notificationPreferenceRoutes);
+  .route("/api/demo", demoRoutes);
 
 /** The routes this module adds, for the browser's typed client. */
 export const mailBrowserApi = new Hono<AppEnv>()
@@ -79,6 +69,7 @@ export type MailAppType = typeof mailBrowserApi;
 export function email() {
   return {
     name: EMAIL_MODULE,
+    httpApi: mailHttpApi,
     accountApi: mailAccountApi,
     bootstrap: mailBootstrap,
     permissions: emailPermissions,

@@ -1,19 +1,20 @@
 import { expect, test } from "playwright/test";
 
+import { attachFiles, openDemoMail } from "./demo.ts";
+
 test("reopens and sends a forward with only its selected files", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
   const send = composer.getByRole("button", { name: "Send", exact: true });
-  const files = composer.locator('input[type="file"]:not([accept])');
   await to.fill("first@example.test");
   await to.press("Enter");
   await composer.getByPlaceholder("Subject").fill("Contract");
-  await files.setInputFiles(
+  await attachFiles(
+    composer,
     ["offer.txt", "internal-costs.txt"].map((name) => ({
       name,
       mimeType: "text/plain",
@@ -40,7 +41,7 @@ test("reopens and sends a forward with only its selected files", async ({
   const { conversationId } = await (await original).json();
   await page.goto(`/mail/${mailboxId}/sent/${conversationId}`);
   await page.getByRole("button", { name: "More actions" }).last().click();
-  await page.getByRole("menuitem", { name: "Forward this message" }).click();
+  await page.getByRole("menuitem", { name: "Forward", exact: true }).click();
 
   await expect(
     composer.getByText("30-day link", { exact: true })
@@ -70,7 +71,7 @@ test("reopens and sends a forward with only its selected files", async ({
   ).toHaveCount(0);
   await to.fill("client@example.test");
   await to.press("Enter");
-  await files.setInputFiles({
+  await attachFiles(composer, {
     name: "terms.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Terms"),

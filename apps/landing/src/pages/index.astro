@@ -1,14 +1,16 @@
 ---
+import AccountHub from "../components/account-hub.astro";
 import GetStarted from "../components/get-started.astro";
 import Hero from "../components/hero.astro";
+import HubSheets from "../components/hub-sheets.astro";
+import Icons from "../components/icons.astro";
 import Pricing from "../components/pricing.astro";
 import Safety from "../components/safety.astro";
 import Security from "../components/security.astro";
 import Setup from "../components/setup.astro";
-import Showcase from "../components/showcase.astro";
+import Showroom from "../components/showroom.astro";
 import SiteFooter from "../components/site-footer.astro";
 import SiteHeader from "../components/site-header.astro";
-import Sso from "../components/sso.astro";
 
 import "../styles/site.css";
 import Layout from "../layouts/layout.astro";
@@ -38,22 +40,24 @@ const structuredData = {
       set:html={JSON.stringify(structuredData)}
     /></Fragment>
 
+  <Icons />
   <a class="skip" href="#main">Skip to content</a>
 
   <SiteHeader />
 
   <main id="main">
     <Hero />
-    <Showcase />
-    <Sso />
-    <Security />
+    <Showroom />
+    <AccountHub />
     <Safety />
+    <Security />
     <Setup />
     <Pricing />
     <GetStarted />
   </main>
 
   <SiteFooter />
+  <HubSheets />
 
   <script>
     import "../scripts/landing.mjs";

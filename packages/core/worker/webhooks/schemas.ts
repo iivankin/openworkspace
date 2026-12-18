@@ -61,15 +61,6 @@ const webhookFields = {
   enabled: z.boolean(),
 };
 
-export const webhookChangesSchema = z
-  .object(webhookFields)
-  .partial()
-  .strict()
-  .refine(
-    (changes) => Object.keys(changes).length > 0,
-    "Choose a setting to update"
-  );
-
 export const webhookEndpointInputSchema = z
   .object({
     ...webhookFields,

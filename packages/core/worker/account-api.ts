@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 
 import { adminRoutes } from "./admin/routes";
+import { mountHttpApi } from "./api/mount";
 import type { AppEnv } from "./env";
 import { workspaceModules } from "./modules";
 
@@ -15,9 +16,22 @@ let composed: Hono<AppEnv> | undefined;
  */
 export function accountApi() {
   if (!composed) {
-    const app = new Hono<AppEnv>().route("/", coreAccountApi);
+    // Endpoints the HttpApi serves come first, as on the browser's /api.
+    const app = new Hono<AppEnv>()
+      .route("/", mountHttpApi(new Hono<AppEnv>(), { under: "/api" }))
+      .route("/", coreAccountApi);
 
     for (const module of workspaceModules()) {
+      if (module.httpApi) {
+        app.route(
+          "/",
+          mountHttpApi(new Hono<AppEnv>(), {
+            under: "/api",
+            mounted: module.httpApi,
+          })
+        );
+      }
+
       if (module.accountApi) app.route("/", module.accountApi);
     }
 

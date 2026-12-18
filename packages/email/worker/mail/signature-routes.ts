@@ -3,20 +3,15 @@ import {
   can,
   createDb,
   oauthScope,
-  requirePermission,
-  zValidator,
 } from "@open-workspace/core/module";
 import type { AppEnv } from "@open-workspace/core/module";
+import { apiFailure } from "@open-workspace/core/shared/api";
 import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import type { z } from "zod";
 
-import {
-  MAIL_ORGANIZE_SCOPE,
-  MAIL_READ_SCOPE,
-  MAIL_SEND_SCOPE,
-} from "../../shared/permissions";
+import type { SignatureInput } from "../../shared/api/groups/mail-settings";
+import { MAIL_READ_SCOPE } from "../../shared/permissions";
 import { mailboxes, signatures } from "../db/schema";
 import { accessibleMailbox } from "./access";
 import {
@@ -24,7 +19,6 @@ import {
   isEmptyRichContent,
   storeRichImages,
 } from "./rich-content";
-import { signatureSchema } from "./schemas";
 import {
   loadSignature,
   ownerColumn,
@@ -34,7 +28,10 @@ import {
 import type { Signature, SignatureOwner } from "./signatures";
 import { UploadValidationError } from "./uploads";
 
-function signatureView(owner: SignatureOwner, signature: Signature | null) {
+export function signatureView(
+  owner: SignatureOwner,
+  signature: Signature | null
+) {
   return {
     ok: true as const,
     signature: signature && {
@@ -55,7 +52,7 @@ function signatureView(owner: SignatureOwner, signature: Signature | null) {
 async function saveSignature(
   c: Context<AppEnv>,
   owner: SignatureOwner,
-  input: z.infer<typeof signatureSchema>
+  input: SignatureInput
 ) {
   const prefix = signatureImagePrefix(ownerId(owner));
   const db = createDb(c.env.DB);
@@ -102,20 +99,28 @@ async function saveSignature(
   return signature;
 }
 
-async function saveResponse(
+/** Saves the signature and answers with it, or BAD_REQUEST for an image that can't be used. */
+export async function saveSignatureView(
   c: Context<AppEnv>,
   owner: SignatureOwner,
-  input: z.infer<typeof signatureSchema>
+  input: SignatureInput
 ) {
   try {
-    return c.json(signatureView(owner, await saveSignature(c, owner, input)));
+    return signatureView(owner, await saveSignature(c, owner, input));
   } catch (error) {
     if (error instanceof UploadValidationError) {
-      return apiError(c, 400, "BAD_REQUEST", error.message);
+      return apiFailure("BAD_REQUEST", error.message);
     }
 
     throw error;
   }
+}
+
+/** The team address's signature owner, or NOT_FOUND when it isn't a team address. */
+export async function teamSignatureOwner(env: Env, mailboxId: string) {
+  return (await isTeamAddress(env, mailboxId))
+    ? { mailboxId }
+    : apiFailure("NOT_FOUND", "Team address not found");
 }
 
 async function isTeamAddress(env: Env, mailboxId: string) {
@@ -129,77 +134,38 @@ async function isTeamAddress(env: Env, mailboxId: string) {
 }
 
 /**
- * The signed-in person's own signature, and team addresses' signatures for
- * people who manage teams (Administration → Teams). Mounted under /mail.
+ * Signature images (the JSON endpoints are on the HttpApi, api/handlers):
+ * the person's own, a mailbox's they can read, and team addresses' for
+ * people who manage teams. Mounted under /mail.
  */
-export const signatureRoutes = new Hono<AppEnv>()
-  .get("/signature", oauthScope(MAIL_READ_SCOPE), async (c) => {
-    const owner = { userId: c.get("user").id };
+export const signatureRoutes = new Hono<AppEnv>().get(
+  "/signature-images/:ownerId/:contentId",
+  oauthScope(MAIL_READ_SCOPE),
+  async (c) => {
+    const { ownerId: owner, contentId } = c.req.param();
 
-    return c.json(signatureView(owner, await loadSignature(c.env, owner)));
-  })
-  // It rides on every message sent, so an app sets it only if it may send.
-  .put(
-    "/signature",
-    oauthScope(MAIL_ORGANIZE_SCOPE, MAIL_SEND_SCOPE),
-    zValidator("json", signatureSchema),
-    (c) => saveResponse(c, { userId: c.get("user").id }, c.req.valid("json"))
-  )
-  .get(
-    "/team-signatures/:mailboxId",
-    requirePermission("manage_teams"),
-    async (c) => {
-      const owner = { mailboxId: c.req.param("mailboxId") };
+    // The person's own, a mailbox they can read (a team's), or any team
+    // address's for people who edit them.
+    const allowed =
+      owner === c.get("user").id ||
+      Boolean(await accessibleMailbox(c, owner, "read")) ||
+      (can(c, "manage_teams") && (await isTeamAddress(c.env, owner)));
 
-      if (!(await isTeamAddress(c.env, owner.mailboxId))) {
-        return apiError(c, 404, "NOT_FOUND", "Team address not found");
-      }
+    const object = allowed
+      ? await c.env.MAIL_STORAGE.get(
+          `${signatureImagePrefix(owner)}${contentId}`
+        )
+      : null;
 
-      return c.json(signatureView(owner, await loadSignature(c.env, owner)));
-    }
-  )
-  .put(
-    "/team-signatures/:mailboxId",
-    requirePermission("manage_teams"),
-    zValidator("json", signatureSchema),
-    async (c) => {
-      const owner = { mailboxId: c.req.param("mailboxId") };
+    if (!object) return apiError(c, 404, "NOT_FOUND", "Image not found");
 
-      if (!(await isTeamAddress(c.env, owner.mailboxId))) {
-        return apiError(c, 404, "NOT_FOUND", "Team address not found");
-      }
-
-      return saveResponse(c, owner, c.req.valid("json"));
-    }
-  )
-  .get(
-    "/signature-images/:ownerId/:contentId",
-    oauthScope(MAIL_READ_SCOPE),
-    async (c) => {
-      const { ownerId: owner, contentId } = c.req.param();
-
-      // The person's own, a mailbox they can read (a team's), or any team
-      // address's for people who edit them.
-      const allowed =
-        owner === c.get("user").id ||
-        Boolean(await accessibleMailbox(c, owner, "read")) ||
-        (can(c, "manage_teams") && (await isTeamAddress(c.env, owner)));
-
-      const object = allowed
-        ? await c.env.MAIL_STORAGE.get(
-            `${signatureImagePrefix(owner)}${contentId}`
-          )
-        : null;
-
-      if (!object) return apiError(c, 404, "NOT_FOUND", "Image not found");
-
-      return new Response(object.body, {
-        headers: {
-          "content-type":
-            object.httpMetadata?.contentType ?? "application/octet-stream",
-          "cache-control": "private, max-age=300",
-          "x-content-type-options": "nosniff",
-        },
-      });
-    }
-  );
+    return new Response(object.body, {
+      headers: {
+        "content-type":
+          object.httpMetadata?.contentType ?? "application/octet-stream",
+        "cache-control": "private, max-age=300",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+);

@@ -1,0 +1,35 @@
+---
+// The app, shown on the landing page: the laptop in the hero and the big
+// visual in the Mail sheet. For now it is a static, clickable mock of the new
+// app (public/app-preview.html). When the app ships, swap this one component
+// for real screenshots; nothing else on the page knows what is inside.
+//
+// The mock renders at a fixed virtual size (1120 x 700, or 390 x 844 on a
+// phone) and is scaled to fit the box, so the UI stays readable. The box sets
+// its size; landing.mjs keeps --k (the scale) in step with the box's width.
+
+type Props = {
+  /** Which screen: a hash and query for the mock, such as "#mail" or "?s=apps#settings". */
+  screen: string;
+  title: string;
+  /** In a sheet: not focusable and not clickable, loaded on demand. */
+  still?: boolean;
+  class?: string;
+};
+
+const { screen, title, still = false, class: className } = Astro.props;
+---
+
+<div
+  class:list={["app-preview", still && "is-still", className]}
+  aria-hidden={still ? "true" : undefined}
+  data-app-preview
+>
+  <iframe
+    src={`/app-preview.html${screen}`}
+    title={title}
+    loading={still ? "lazy" : "eager"}
+    tabindex={still ? -1 : undefined}
+    data-app-frame
+  ></iframe>
+</div>

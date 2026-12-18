@@ -1,0 +1,235 @@
+/* Notes' screens, on core's tokens (packages/core/app/styles/app.css). */
+
+.notes {
+  max-width: 720px;
+  display: grid;
+  gap: 22px;
+}
+.notes .ph {
+  margin-bottom: 0;
+}
+.notes-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A sheet of ruled paper: the one place the app shows some character. */
+.notes-composer {
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 10px 30px -24px rgb(22 28 43 / 0.4);
+  overflow: hidden;
+}
+.notes-title,
+.notes-body {
+  display: block;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  padding: 0 16px;
+}
+.notes-title {
+  height: 48px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.notes-body {
+  resize: vertical;
+  line-height: 28px;
+  padding-bottom: 8px;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    var(--line) 27px 28px
+  );
+  background-attachment: local;
+}
+.notes-title::placeholder,
+.notes-body::placeholder {
+  color: var(--ink-3);
+}
+.notes-composer footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--tint);
+}
+.notes-composer footer .err {
+  flex: 1;
+  min-width: 0;
+  color: var(--warn);
+  font-size: 13px;
+}
+.notes-hint {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.notes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 8px;
+}
+.notes-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.notes-rows {
+  list-style: none;
+  padding: 0;
+}
+.notes-list .row {
+  align-items: flex-start;
+}
+.notes-text {
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.notes-list small {
+  color: var(--ink-3);
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+/* Settings → Notes: the order as two cards. */
+.notes-orders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.notes-order {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.notes-order small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.notes-order:hover {
+  background: var(--tint);
+}
+.notes-order[data-checked] {
+  box-shadow: 0 0 0 2px var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+/* Home panel. */
+.notes-recent {
+  display: grid;
+  gap: 8px;
+}
+.notes-recent-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notes-recent-head b {
+  flex: 1;
+}
+.notes-recent ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.notes-recent a:hover {
+  color: var(--cobalt-ink);
+}
+
+/* In mail's reader: the attached-note card and the sender panel's list */
+.notes-mail-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--tint);
+}
+.notes-mail-card > .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+.notes-mail-card p {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notes-mail-card small {
+  display: block;
+  color: var(--danger, #b42318);
+}
+.notes-mentions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.notes-mentions li {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tint);
+}
+.notes-mentions b {
+  display: block;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-mentions p {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Mail's composer: pick a note to attach or link */
+.notes-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.notes-pick button {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  text-align: left;
+  font-weight: 550;
+}
+.notes-pick button:hover {
+  background: var(--tint);
+}

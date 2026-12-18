@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>Editor harness</title>
+    <style>
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        margin: 24px;
+        background: #eef1f6;
+      }
+      #app {
+        background: #fff;
+        border-radius: 12px;
+        height: 420px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #app > * {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .controls {
+        margin: 12px 0;
+        display: flex;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="controls">
+      <button id="add-image" type="button">Add image</button>
+      <button id="add-file" type="button">Add file</button>
+      <button id="link-file" type="button">Link file</button>
+      <input id="outside" aria-label="Outside field" />
+    </div>
+    <div id="app"></div>
+    <output id="changed" aria-label="Last change"></output>
+    <output id="sent" aria-label="Sends">0</output>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

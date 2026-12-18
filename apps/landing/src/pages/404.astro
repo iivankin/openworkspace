@@ -21,12 +21,18 @@ import Layout from "../layouts/layout.astro";
         OpenWorkspace is on the home page.
       </p>
       <div class="cta">
-        <a class="button button-primary" href="/">Go to the home page</a>
-        <a class="button" href="https://github.com/iivankin/openworkspace"
+        <a class="btn" href="/">Go to the home page</a>
+        <a
+          class="btn btn-quiet"
+          href="https://github.com/iivankin/openworkspace"
           >View on GitHub</a
         >
       </div>
     </div>
   </main>
   <SiteFooter />
+
+  <script>
+    import "../scripts/landing.mjs";
+  </script>
 </Layout>

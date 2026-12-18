@@ -1,0 +1,51 @@
+/* Calm Island: the site's tokens, shared by the landing page (site.css) and
+   the docs (docs.css). Light only. The header and the footer are built on
+   these, so they look the same on both. */
+:root {
+  /* surfaces */
+  --canvas: #eef1f6;
+  --surface: #ffffff;
+  --tint: #f4f6f9;
+  --hover: #eef0f4;
+  --line: #e6e8ee;
+  --field-line: #dfe2e8;
+  /* ink */
+  --ink: #161c2b;
+  --ink-2: #5d6577;
+  --ink-3: #8b92a1;
+  /* brand and meaning */
+  --cobalt: #355cd4;
+  --cobalt-ink: #2b4bb8;
+  --cobalt-soft: #e9eefc;
+  --amber: #ffb547;
+  --amber-ink: #3b2400;
+  --ok: #2c6e45;
+  --ok-bg: #e6f4ea;
+  --warn: #b5481d;
+  --warn-bg: #fff3eb;
+  /* code panels */
+  --code-bg: #151a27;
+  --code-ink: #d8deea;
+  --code-dim: #6f7a90;
+  /* type */
+  --ui:
+    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+    Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* the floating island */
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 1px rgb(22 28 43 / 0.06),
+    0 12px 30px -18px rgb(22 28 43 / 0.35);
+  --card-shadow: 0 0 0 1px var(--line), 0 18px 36px -24px rgb(22 28 43 / 0.4);
+  /* the page column */
+  --wrap: 1180px;
+  --gutter: 24px;
+
+  color-scheme: light;
+}
+@media (max-width: 640px) {
+  :root {
+    --gutter: 16px;
+  }
+}

@@ -16,8 +16,7 @@ afterAll(() => {
   window.close();
 });
 
-const { sanitizeEmailHtml } =
-  await import("../../src/mail/sanitize-email-html.ts");
+const { sanitizeEmailHtml } = await import("../../app/mail/sanitize.ts");
 
 const TOKENS = {
   "https://img.example.net/a.png": "tok_a",

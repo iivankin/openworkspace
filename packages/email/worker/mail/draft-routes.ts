@@ -17,16 +17,10 @@ import { MAIL_SEND_SCOPE } from "../../shared/permissions";
 import type { StoredImageRef } from "../../shared/rich-content";
 import { mailboxStub } from "../mailbox";
 import type { Draft, DraftAttachment } from "../mailbox/schema";
-import { MAX_DRAFTS_PER_USER } from "../mailbox/support";
 import type { SaveDraftResult } from "../mailbox/support";
 import { accessibleMailbox } from "./access";
-import { draftSenderResolver } from "./draft-sender";
-import {
-  draftIdSchema,
-  mailboxQuerySchema,
-  saveDraftSchema,
-  uploadIdSchema,
-} from "./schemas";
+import { mailboxQuerySchema, uploadIdSchema } from "./schemas";
+import type { saveDraftSchema } from "./schemas";
 import { signatureImagePrefix, withSignature } from "./signatures";
 import {
   copyDraftFile,
@@ -35,8 +29,6 @@ import {
   readDraftFile,
   UploadValidationError,
 } from "./uploads";
-
-const draftParamSchema = z.object({ id: draftIdSchema });
 
 /** A draft as the API returns it; the owner is always the caller. */
 export function draftView(
@@ -273,201 +265,39 @@ function forbidden(c: Context<AppEnv>) {
 }
 
 /**
- * Autosaved drafts, private to their author in any mailbox. Saving one needs
- * send access, like the message it becomes.
+ * The draft files the composer shows (inline images), private to their
+ * author. The drafts themselves are on the HttpApi (ComposeGroup).
  */
-export const mailDraftRoutes = new Hono<AppEnv>()
-  .get(
-    "/",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("query", mailboxQuerySchema),
-    async (c) => {
-      const { mailboxId } = c.req.valid("query");
+export const mailDraftRoutes = new Hono<AppEnv>().get(
+  "/files/:uploadId",
+  oauthScope(MAIL_SEND_SCOPE),
+  zValidator("param", z.object({ uploadId: uploadIdSchema })),
+  zValidator("query", mailboxQuerySchema),
+  async (c) => {
+    const { mailboxId } = c.req.valid("query");
 
-      if (!(await accessibleMailbox(c, mailboxId, "send"))) {
-        return forbidden(c);
-      }
-
-      const { drafts, version } = await mailboxStub(
-        c.env,
-        mailboxId
-      ).versionedDrafts(c.get("user").id);
-
-      return c.json({
-        ok: true as const,
-        drafts: drafts.map((draft) => draftView(draft)),
-        version,
-      });
+    if (!(await accessibleMailbox(c, mailboxId, "send"))) {
+      return forbidden(c);
     }
-  )
-  .get(
-    "/files/:uploadId",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("param", z.object({ uploadId: uploadIdSchema })),
-    zValidator("query", mailboxQuerySchema),
-    async (c) => {
-      const { mailboxId } = c.req.valid("query");
 
-      if (!(await accessibleMailbox(c, mailboxId, "send"))) {
-        return forbidden(c);
-      }
+    const object = await readDraftFile({
+      env: c.env,
+      mailboxId,
+      userId: c.get("user").id,
+      uploadId: c.req.valid("param").uploadId,
+    });
 
-      const object = await readDraftFile({
-        env: c.env,
-        mailboxId,
-        userId: c.get("user").id,
-        uploadId: c.req.valid("param").uploadId,
-      });
+    const contentType = object?.httpMetadata?.contentType ?? "";
 
-      const contentType = object?.httpMetadata?.contentType ?? "";
-
-      // Only inline images are shown in the composer; nothing else is served.
-      if (!object || !isComposerInlineImageContentType(contentType)) {
-        return apiError(c, 404, "NOT_FOUND", "Draft file was not found");
-      }
-
-      return c.body(object.body, 200, {
-        "content-type": contentType,
-        "cache-control": "private, max-age=3600",
-        "x-content-type-options": "nosniff",
-      });
+    // Only inline images are shown in the composer; nothing else is served.
+    if (!object || !isComposerInlineImageContentType(contentType)) {
+      return apiError(c, 404, "NOT_FOUND", "Draft file was not found");
     }
-  )
-  .get(
-    "/:id",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("param", draftParamSchema),
-    zValidator("query", mailboxQuerySchema),
-    async (c) => {
-      const { mailboxId } = c.req.valid("query");
 
-      const access = await accessibleMailbox(c, mailboxId, "send");
-
-      if (!access) return forbidden(c);
-
-      const row = await mailboxStub(c.env, mailboxId).draftForEditor(
-        c.get("user").id,
-        c.req.valid("param").id
-      );
-
-      if (!row) return apiError(c, 404, "NOT_FOUND", "Draft was not found");
-
-      const sender = await draftSenderResolver(c.env, access)(row.parent);
-
-      return c.json({
-        ok: true as const,
-        draft: draftView(row.draft, sender.address),
-      });
-    }
-  )
-  .put(
-    "/:id",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("param", draftParamSchema),
-    zValidator("query", mailboxQuerySchema),
-    zValidator("json", saveDraftSchema),
-    async (c) => {
-      const { mailboxId } = c.req.valid("query");
-      const access = await accessibleMailbox(c, mailboxId, "send");
-
-      if (!access) return forbidden(c);
-
-      const result = await storeDraft(
-        { env: c.env, user: c.get("user"), mailbox: access },
-        c.req.valid("param").id,
-        c.req.valid("json")
-      );
-
-      if (result.status === "invalid") {
-        return apiError(c, 400, "BAD_REQUEST", result.message);
-      }
-
-      if (result.status === "limit") {
-        return apiError(
-          c,
-          409,
-          "CONFLICT",
-          "Too many drafts: send or discard some first"
-        );
-      }
-
-      if (result.status === "conflict") {
-        return c.json(
-          {
-            ok: false as const,
-            error: {
-              code: "DRAFT_CHANGED" as const,
-              message: "This draft was changed in another window",
-            },
-            draft: result.draft ? draftView(result.draft) : null,
-          },
-          409
-        );
-      }
-
-      return c.json({ ok: true as const, draft: draftView(result.draft) });
-    }
-  )
-  .post(
-    "/discard",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("query", mailboxQuerySchema),
-    zValidator(
-      "json",
-      z.object({
-        drafts: z
-          .array(
-            draftParamSchema.extend({ version: z.number().int().positive() })
-          )
-          .min(1)
-          .max(MAX_DRAFTS_PER_USER),
-      })
-    ),
-    async (c) => {
-      const { mailboxId } = c.req.valid("query");
-
-      if (!(await accessibleMailbox(c, mailboxId, "send"))) return forbidden(c);
-
-      const discarded = await mailboxStub(c.env, mailboxId).discardDrafts(
-        c.get("user").id,
-        c.req.valid("json").drafts
-      );
-
-      return c.json({ ok: true as const, discarded });
-    }
-  )
-  .delete(
-    "/:id",
-    oauthScope(MAIL_SEND_SCOPE),
-    zValidator("param", draftParamSchema),
-    zValidator(
-      "query",
-      mailboxQuerySchema.extend({
-        version: z.coerce.number().int().positive().optional(),
-      })
-    ),
-    async (c) => {
-      const { mailboxId, version } = c.req.valid("query");
-
-      if (!(await accessibleMailbox(c, mailboxId, "send"))) {
-        return forbidden(c);
-      }
-
-      const deleted = await mailboxStub(c.env, mailboxId).deleteDraft(
-        c.get("user").id,
-        c.req.valid("param").id,
-        version
-      );
-
-      if (!deleted && version !== undefined) {
-        return apiError(
-          c,
-          409,
-          "CONFLICT",
-          "This draft changed or was removed. Reopen it before discarding."
-        );
-      }
-
-      return c.json({ ok: true as const });
-    }
-  );
+    return c.body(object.body, 200, {
+      "content-type": contentType,
+      "cache-control": "private, max-age=3600",
+      "x-content-type-options": "nosniff",
+    });
+  }
+);

@@ -12,7 +12,7 @@ import {
 /**
  * The module's MCP tools. Each is registered through `tool(scope)`, so a
  * token sees only the tools its scopes allow, and each calls the module's
- * own routes in-process (`api`), which check the person's access again.
+ * own HttpApi in-process (`api`), which check the person's access again.
  */
 export const registerNotesTools: McpToolRegistrar = (tool, { api }) => {
   tool(NOTES_READ_SCOPE)(

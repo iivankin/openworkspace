@@ -1,112 +1,85 @@
 ---
-// Phishing warnings, AI sorting with plain-sentence rules, and MCP for agents.
+// Phishing warnings, AI sorting with plain-sentence rules, and MCP for
+// agents, built from the app's own pieces.
 ---
 
-<section class="band" aria-labelledby="safe-title">
-  <div class="wrap">
-    <div class="head">
-      <h2 id="safe-title">Phishing warnings and AI sorting in every inbox</h2>
-      <p>
-        OpenWorkspace warns you in plain words when a message looks forged,
-        comes from a lookalike domain or uses a colleague’s name. With AI on, it
-        also reads each message, so it catches phishing that passes every check.
-        It sorts mail into folders using rules you write and translates messages
-        when you ask.
-      </p>
-    </div>
-    <div class="safe">
-      <div class="warnings">
-        <picture>
-          <source
-            srcset="/images/warning-lookalike-dark.webp"
-            media="(prefers-color-scheme: dark)"
-          />
-          <img
-            src="/images/warning-lookalike-light.webp"
-            width="908"
-            height="278"
-            alt="Warning: The sender's domain demo-examp1e.com is on the Spamhaus Domain Blocklist as a phishing domain. demo-examp1e.com looks like demo.example, but it is a different domain."
-            loading="lazy"
-          />
-        </picture>
-        <picture>
-          <source
-            srcset="/images/ai-check-dark.webp"
-            media="(prefers-color-scheme: dark)"
-          />
-          <img
-            src="/images/ai-check-light.webp"
-            width="908"
-            height="398"
-            alt="AI check: Looks like spam, spam likelihood 97%. A genuine Paylane invoice (SPF, DKIM and DMARC pass), but its note was written by whoever sent the invoice: it claims a $899 charge you didn't make and asks you to call a phone number to cancel. This is callback phishing."
-            loading="lazy"
-          />
-        </picture>
+<section class="wrap section" id="mail" aria-labelledby="safe-title">
+  <h2 id="safe-title">Phishing warnings and AI sorting in every inbox</h2>
+  <p class="lede">
+    OpenWorkspace warns you in plain words when a message looks forged, comes
+    from a lookalike domain or uses a colleague’s name. With AI on, it also
+    reads each message, so it catches phishing that passes every check. It sorts
+    mail into folders using rules you write and translates messages when you
+    ask.
+  </p>
+  <div class="mailgrid">
+    <div class="panel">
+      <h3>Warnings in plain words</h3>
+      <div class="warnc">
+        <b>Warning</b>The sender's domain demo-examp1e.com is on the Spamhaus
+        Domain Blocklist as a phishing domain. demo-examp1e.com looks like
+        demo.example, but it is a different domain.
       </div>
-      <figure class="sorted">
-        <blockquote class="sorted-rule">
-          Partnership and integration requests go to Product. Investor updates
-          and anything with a deck attached go to Pitch Decks. Newsletters I
-          subscribed to are not spam.
-        </blockquote>
-        <ul class="sorted-mail" aria-label="Incoming mail, filed by the rules">
-          <li>
-            <span class="sorted-who">Lena Fischer</span>
-            <span class="sorted-subj"
-              >Integrating our helpdesk with your inbox</span
-            >
-            <span class="sorted-to"
-              ><svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-                />
-              </svg
-              >Product</span
-            >
-          </li>
-          <li>
-            <span class="sorted-who">Harbor Ventures</span>
-            <span class="sorted-subj">Q3 investor update, deck attached</span>
-            <span class="sorted-to"
-              ><svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-                />
-              </svg
-              >Pitch Decks</span
-            >
-          </li>
-          <li>
-            <span class="sorted-who">Design Weekly</span>
-            <span class="sorted-subj">Issue 212: type on small screens</span>
-            <span class="sorted-to"
-              ><svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M22 12h-6l-2 3h-4l-2-3H2" />
-                <path
-                  d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
-                />
-              </svg
-              >Inbox</span
-            >
-          </li>
-        </ul>
-        <figcaption>
-          Rules are plain sentences. Mail that matches none stays in Inbox.
-        </figcaption>
-      </figure>
-    </div>
-    <div class="agents">
-      <div>
-        <h3>Works with AI agents</h3>
+      <div class="aic">
+        <header>
+          <b>AI check: Looks like spam</b
+          ><span class="meter" aria-label="Spam likelihood 97%">97%</span>
+        </header>
         <p>
-          AI agents like Claude can read and send mail for you over MCP, with
-          only the permissions you approve.
+          A genuine Paylane invoice (SPF, DKIM and DMARC pass), but its note was
+          written by whoever sent the invoice: it claims a $899 charge you
+          didn't make and asks you to call a phone number to cancel. This is
+          callback phishing.
         </p>
       </div>
-      <pre
-        class="mcp"
-        tabindex="0"
-      ><code is:raw><span class="dim">$</span> claude mcp add --transport http openworkspace https://mail.acme.com/mcp</code></pre>
     </div>
+    <figure class="panel">
+      <h3>Sorted by your own words</h3>
+      <blockquote class="rulebox">
+        Partnership and integration requests go to Product. Investor updates and
+        anything with a deck attached go to Pitch Decks. Newsletters I
+        subscribed to are not spam.
+      </blockquote>
+      <ul class="sorted" aria-label="Incoming mail, filed by the rules">
+        <li>
+          <b>Lena Fischer</b
+          ><span>Integrating our helpdesk with your inbox</span
+          ><em
+            ><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg
+            >Product</em
+          >
+        </li>
+        <li>
+          <b>Harbor Ventures</b><span>Q3 investor update, deck attached</span
+          ><em
+            ><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg
+            >Pitch Decks</em
+          >
+        </li>
+        <li>
+          <b>Design Weekly</b><span>Issue 212: type on small screens</span
+          ><em class="in"
+            ><svg class="i" aria-hidden="true"><use href="#i-inbox"></use></svg
+            >Inbox</em
+          >
+        </li>
+      </ul>
+      <figcaption class="cap">
+        Rules are plain sentences. Mail that matches none stays in Inbox.
+      </figcaption>
+    </figure>
+  </div>
+  <div class="agents">
+    <div>
+      <h3>Works with AI agents</h3>
+      <p>
+        AI agents like Claude can read and send mail for you over MCP, with only
+        the permissions you approve.
+      </p>
+    </div>
+    <pre
+      class="mcp"
+      tabindex="0"
+    ><code is:raw><span class="dim">$</span> claude mcp add --transport http openworkspace https://mail.acme.com/mcp</code></pre>
   </div>
 </section>

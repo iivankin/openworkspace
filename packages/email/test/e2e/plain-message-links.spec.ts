@@ -1,11 +1,11 @@
 import { expect, test } from "playwright/test";
 
+import { openDemoMail } from "./demo.ts";
+
 test("opens web links in plain text and its quoted reply history", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
-  await expect(page).toHaveURL(/\/mail\/mbx_demo_personal$/u);
+  await openDemoMail(page);
 
   const meeting = "https://meet.example.org/room?a=1&b=2";
   const agenda = "http://example.org/agenda";

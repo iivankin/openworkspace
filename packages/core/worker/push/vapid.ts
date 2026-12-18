@@ -24,7 +24,9 @@ export type VapidBindings = Pick<
   | "IDENTITY_PROVIDER_ORIGIN"
 >;
 
-let cached: { source: string; status: Promise<VapidStatus> } | null = null;
+// The checked status, not the check under way: a promise belongs to the
+// request that made it, and one it leaves unsettled never settles in another.
+let cached: { source: string; status: VapidStatus } | null = null;
 
 export function pushFailureDetails(cause: unknown) {
   if (cause instanceof WebPushError) {
@@ -46,17 +48,14 @@ export function pushFailureDetails(cause: unknown) {
  * with them: a bad key or contact (push services take only mailto: or
  * https:) reports an error instead of failing every push.
  */
-export function vapidStatus(env: VapidBindings) {
+export async function vapidStatus(env: VapidBindings) {
   const publicKey = env.VAPID_PUBLIC_KEY;
   const privateKey = env.VAPID_PRIVATE_KEY;
   // Push services want a contact; the app's own URL is one.
   const subject = env.VAPID_SUBJECT ?? env.IDENTITY_PROVIDER_ORIGIN;
 
   if (!publicKey || !privateKey || !subject) {
-    return Promise.resolve({
-      configuration: null,
-      error: null,
-    } satisfies VapidStatus);
+    return { configuration: null, error: null } satisfies VapidStatus;
   }
 
   const source = `${publicKey}\0${privateKey}\0${subject}`;
@@ -65,7 +64,7 @@ export function vapidStatus(env: VapidBindings) {
 
   const configuration = { publicKey, privateKey, subject };
 
-  const status = createVapidJwt({
+  const status = await createVapidJwt({
     audience: "https://push.invalid",
     expiration: 60,
     ...configuration,

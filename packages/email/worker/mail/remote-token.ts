@@ -19,21 +19,24 @@ import {
  */
 export const REMOTE_TOKEN_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-const keys = new Map<string, Promise<CryptoKey>>();
+// Imported keys, not imports under way: a promise belongs to the request
+// that made it, and one it leaves unsettled never settles in another.
+const keys = new Map<string, CryptoKey>();
 
-function hmacKey(secret: string) {
-  let key = keys.get(secret);
+async function hmacKey(secret: string) {
+  const cached = keys.get(secret);
 
-  if (!key) {
-    key = crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign", "verify"]
-    );
-    keys.set(secret, key);
-  }
+  if (cached) return cached;
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+
+  keys.set(secret, key);
 
   return key;
 }

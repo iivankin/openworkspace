@@ -1,0 +1,56 @@
+---
+// Signing in to an app with the workspace, in three cards: the app's own
+// sign-in page, the passkey, and the workspace's consent screen (its real
+// wording). Used in the Grafana and Dashboards sheets.
+type Props = { app: string; mark: string; tint: string };
+
+const { app, mark, tint } = Astro.props;
+---
+
+<ol class="vflow">
+  <li>
+    <div class="vcard">
+      <i class:list={["mk", tint]}>{mark}</i>
+      <b>{app}</b>
+      <span class="vgo"
+        ><img src="/icons/app-icon.svg" alt="" width="16" height="16" />Sign in
+        with OpenWorkspace</span
+      >
+    </div>
+    <p class="vstep">Open the app</p>
+  </li>
+  <li>
+    <div class="vcard vcard-c">
+      <i class="key"
+        ><svg class="i"><use href="#i-key-round"></use></svg></i
+      >
+      <b>Sign in as Sam Brooks</b>
+      <span>sam@acme.com</span>
+      <span class="vgo vgo-p">Use passkey</span>
+    </div>
+    <p class="vstep">Use your passkey</p>
+  </li>
+  <li>
+    <div class="vcard">
+      <b>Continue to {app}</b>
+      <span class="vcheck"
+        ><svg class="i"><use href="#i-check"></use></svg>Confirm who you
+        are</span
+      >
+      <span class="vcheck"
+        ><svg class="i"><use href="#i-check"></use></svg>See your name and
+        profile picture</span
+      >
+      <span class="vcheck"
+        ><svg class="i"><use href="#i-check"></use></svg>See your email
+        address</span
+      >
+      <span class="vcheck"
+        ><svg class="i"><use href="#i-check"></use></svg>See your teams that can
+        use this app</span
+      >
+      <div class="vbtns"><i>Deny</i><i class="p">Continue</i></div>
+    </div>
+    <p class="vstep">Confirm with your workspace</p>
+  </li>
+</ol>

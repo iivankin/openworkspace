@@ -4,8 +4,6 @@
  * /mail/:mailboxId/:folder/:conversationId a conversation in one.
  * Each segment is URL-encoded, since folder ids may hold spaces.
  */
-export const MAIL_ROUTE = "/mail/:mailboxId/:folder?/:conversationId?";
-
 export function mailPath(
   mailboxId: string,
   folder = "inbox",

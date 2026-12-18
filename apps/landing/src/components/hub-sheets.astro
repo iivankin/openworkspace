@@ -1,0 +1,548 @@
+---
+// The detail sheets behind the account hub's cards: one <template> per card
+// and one <dialog> they open in. landing.mjs fills the dialog from the
+// template, grows it out of the card and shrinks it back on close.
+import AppPreview from "./app-preview.astro";
+import SignInFlow from "./sign-in-flow.astro";
+---
+
+<template id="sheet-mail">
+  <header class="phead">
+    <p class="tag">Available now</p>
+    <h3 id="sheet-title">Mail</h3>
+    <p class="plede">
+      Mail for every person and every team, with the checks done before you open
+      a message.
+    </p>
+  </header>
+  <div class="phero">
+    <AppPreview screen="#mail" title="The Mail app" still class="phero-app" />
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Shared inboxes, side by side</h4>
+      <p>
+        support@ and hello@ sit next to your own mail. Open them one at a time,
+        or read everything in one list with each message marked by the mailbox
+        it came to.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vfaces">
+        <span class="on"
+          ><i class="sq sq-ink"
+            ><svg class="i"><use href="#i-mail"></use></svg></i
+          ><b>All</b><em>10</em></span
+        >
+        <span><i class="sq me">SB</i><b>Me</b><em>7</em></span>
+        <span
+          ><i class="sq" style="background: #fde4d0">🛟</i><b>Customer care</b
+          ><em>2</em></span
+        >
+        <span
+          ><i class="sq" style="background: #fff0c4">💳</i><b>Billing</b
+          ><em>1</em></span
+        >
+        <span
+          ><i class="sq" style="background: #d9f0e0">🤝</i><b>Sales</b></span
+        >
+      </div>
+      <div class="vrow">
+        <i class="av c2">NW</i>
+        <div>
+          <b>Noah Williams <small>🛟 Customer care</small></b
+          ><span>Can we use our own sending domain?</span>
+        </div>
+        <time>9:05</time>
+      </div>
+      <div class="vrow">
+        <i class="av c4">IF</i>
+        <div>
+          <b>Ines Ford <small>🛟 Customer care</small></b
+          ><span>Refund for order 2291</span>
+        </div>
+        <time>Mon</time>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>Phishing warnings in plain words</h4>
+      <p>
+        OpenWorkspace warns you when a message looks forged, comes from a
+        lookalike domain or uses a colleague's name, and says what to do.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vwarn">
+        <b>Warning</b>The sender's domain demo-examp1e.com is on the Spamhaus
+        Domain Blocklist as a phishing domain. demo-examp1e.com looks like
+        demo.example, but it is a different domain.
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>AI that reads with you</h4>
+      <p>
+        With AI on, it also reads each message, so it catches phishing that
+        passes every check.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vai">
+        <header><b>AI check: Looks like spam</b><em>97%</em></header>
+        <p>
+          A genuine Paylane invoice (SPF, DKIM and DMARC pass), but its note
+          claims a $899 charge you didn't make and asks you to call a phone
+          number to cancel. This is callback phishing.
+        </p>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>Sorted by sentences you write</h4>
+      <p>
+        Each rule is a plain sentence that files mail into a folder. It
+        translates messages when you ask.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vrule">
+        Partnership and integration requests go to Product. Investor updates and
+        anything with a deck attached go to Pitch Decks.
+      </div>
+      <div class="vsort">
+        <b>Lena Fischer</b><span>Integrating our helpdesk with your inbox</span
+        ><em>Product</em>
+      </div>
+      <div class="vsort">
+        <b>Harbor Ventures</b><span>Q3 investor update, deck attached</span
+        ><em>Pitch Decks</em>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>Your agents and mail apps</h4>
+      <p>
+        Agents read and send mail over MCP with only the permissions you
+        approve. Mail apps connect over JMAP.
+      </p>
+    </div>
+    <div class="vx vx-dark">
+      <pre><span class="d">$</span> claude mcp add --transport http openworkspace https://mail.acme.com/mcp</pre>
+      <div class="vperm">
+        <span><i class="ok"></i>Read mail</span
+        ><span><i class="ok"></i>Write drafts</span
+        ><span><i></i>Send mail</span>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>Notifications</h4>
+      <p>New mail alerts on each device, for the mailboxes you choose.</p>
+    </div>
+    <div class="vx">
+      <div class="vlist">
+        <div>
+          <i class="sq me">SB</i><b>Sam Brooks</b><span class="tgv on"></span>
+        </div>
+        <div>
+          <i class="sq" style="background: #fde4d0">🛟</i><b>Customer care</b
+          ><span class="tgv on"></span>
+        </div>
+        <div>
+          <i class="sq" style="background: #fff0c4">💳</i><b>Billing</b
+          ><span class="tgv"></span>
+        </div>
+      </div>
+      <p class="vcap">New mail alerts on this Mac</p>
+    </div>
+  </section>
+  <p class="pmore">
+    <a class="more" href="/docs/mail">Read about mail</a>
+  </p>
+</template>
+
+<template id="sheet-calendar">
+  <header class="phead">
+    <p class="tag tag-quiet">Coming</p>
+    <h3 id="sheet-title">Calendar</h3>
+    <p class="plede">
+      Calendars on your own addresses, with the same people and teams.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx">
+      <div class="vweek">
+        <span>Mon</span><span class="t">Tue</span><span>Wed</span
+        ><span>Thu</span><span>Fri</span>
+        <i style="grid-column: 1; grid-row: 2" class="c1">Standup</i>
+        <i style="grid-column: 2; grid-row: 2" class="c1">Standup</i>
+        <i style="grid-column: 3; grid-row: 2" class="c1">Standup</i>
+        <i style="grid-column: 4; grid-row: 2" class="c1">Standup</i>
+        <i style="grid-column: 2; grid-row: 3" class="c6">Call with Noah</i>
+        <i style="grid-column: 3; grid-row: 3/5" class="c2">Focus time</i>
+        <i style="grid-column: 5; grid-row: 2/5" class="c4">Launch day</i>
+        <i style="grid-column: 2; grid-row: 4" class="c3">Design review</i>
+      </div>
+    </div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Invitations by email</h4>
+      <p>
+        Invite anyone, inside the company or out. Replies land back in your
+        calendar.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vcard">
+        <b>Design review</b><span>Tuesday, 16:00 to 17:00</span
+        ><span>Elena, Rafael, Maya and you</span>
+        <div class="vbtns">
+          <i class="p">Accept</i><i>Maybe</i><i>Decline</i>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>A page to book time</h4>
+      <p>
+        People outside the company pick a free slot without a back-and-forth.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vcard">
+        <b>Book 30 minutes with Sam</b><span>Wednesday, December 9</span>
+        <div class="vslots">
+          <i>10:00</i><i class="p">10:30</i><i>11:00</i><i>14:00</i><i>15:30</i
+          ><i>16:00</i>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<template id="sheet-drive">
+  <header class="phead">
+    <p class="tag tag-quiet">Coming</p>
+    <h3 id="sheet-title">Drive</h3>
+    <p class="plede">
+      Files for people and teams, shared the way your teams already are.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vfile">
+        <i class="ic" style="background: #e0533d">PDF</i><b>launch-plan.pdf</b
+        ><span>Product</span>
+      </div>
+      <div class="vfile">
+        <i class="ic" style="background: #2f8f5b">XLS</i><b>pricing-2027.xlsx</b
+        ><span>Only you</span>
+      </div>
+      <div class="vfile">
+        <i class="ic" style="background: #355cd4">DOC</i
+        ><b>customer-care-replies.docx</b><span>🛟 Customer care</span>
+      </div>
+    </div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Links to share outside</h4>
+      <p>A link for someone outside the company, which you can turn off.</p>
+    </div>
+    <div class="vx">
+      <div class="vcard">
+        <b>Share pricing-2027.xlsx</b><span>Anyone with the link can view</span>
+        <div class="vlink">https://workspace.acme.com/s/7Kq2<i>Copy</i></div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<template id="sheet-git">
+  <header class="phead">
+    <p class="tag tag-quiet">Coming</p>
+    <h3 id="sheet-title">Git</h3>
+    <p class="plede">Repositories that use your teams for access.</p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vfile">
+        <i class="ic ic-git"
+          ><svg class="i"><use href="#i-git-branch"></use></svg></i
+        ><b>acme/web</b><span>Engineering</span>
+      </div>
+      <div class="vfile">
+        <i class="ic ic-git"
+          ><svg class="i"><use href="#i-git-branch"></use></svg></i
+        ><b>acme/infra</b><span>Engineering, Ops</span>
+      </div>
+      <div class="vfile">
+        <i class="ic ic-git"
+          ><svg class="i"><use href="#i-git-branch"></use></svg></i
+        ><b>acme/handbook</b><span>Everyone</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="sheet-modules">
+  <header class="phead">
+    <p class="tag">Build one</p>
+    <h3 id="sheet-title">Your own modules</h3>
+    <p class="plede">
+      Add your own app to the workspace. It gets people, teams and sign-in
+      without building them.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vlist">
+        <div>
+          <i class="sq c1"
+            ><svg class="i"><use href="#i-user"></use></svg></i
+          ><b>Who is signed in</b><span class="vtag">From the workspace</span>
+        </div>
+        <div>
+          <i class="sq c3"
+            ><svg class="i"><use href="#i-users"></use></svg></i
+          ><b>People and teams</b><span class="vtag">From the workspace</span>
+        </div>
+        <div>
+          <i class="sq c6"
+            ><svg class="i"><use href="#i-blocks"></use></svg></i
+          ><b>Your tables, routes and screens</b
+          ><span class="vtag vtag-quiet">Yours</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Declared next to Email()</h4>
+      <p>
+        A module is one more entry in alchemy.run.ts. Deploy again and it's
+        there.
+      </p>
+    </div>
+    <div class="vx vx-dark">
+      <pre><code is:raw><span class="k">const</span> workspace = <span class="k">yield*</span> <span class="f">OpenWorkspace</span>({
+  hostname: <span class="s">"workspace.acme.com"</span>,
+  domains: [<span class="s">"acme.com"</span>],
+  modules: [<span class="f">Email</span>(), <span class="f">Invoices</span>()],
+});</code></pre>
+    </div>
+  </section>
+  <p class="pmore"><a class="more" href="/docs/modules">How modules work</a></p>
+</template>
+
+<template id="sheet-grafana">
+  <header class="phead">
+    <p class="tag">OpenID Connect and SCIM</p>
+    <h3 id="sheet-title">Grafana</h3>
+    <p class="plede">
+      Your team signs in to Grafana with the workspace, and SCIM creates and
+      removes their Grafana accounts.
+    </p>
+  </header>
+  <div class="phero phero-wide">
+    <div class="vx"><SignInFlow app="Grafana" mark="G" tint="c1" /></div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Accounts kept in step</h4>
+      <p>
+        Join Engineering and an account appears in Grafana. Turn someone off and
+        it goes.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vlog">
+        <span><i class="av c2">LM</i><b>Léa Martin</b> joined Engineering</span
+        ><em>Grafana account created</em>
+      </div>
+      <div class="vlog">
+        <span><i class="av c3">MC</i><b>Maya Chen</b> changed her name</span
+        ><em>Updated in Grafana</em>
+      </div>
+      <div class="vlog">
+        <span><i class="av c6">JL</i><b>Jessica Lee</b> was turned off</span
+        ><em class="w">Grafana account removed</em>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>In code, if you like</h4>
+      <p>The same app, declared in alchemy.run.ts.</p>
+    </div>
+    <div class="vx vx-dark">
+      <pre><code is:raw><span class="k">const</span> grafana = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"Grafana"</span>, {
+  redirectUris: [<span class="s">"https://grafana.acme.com/login/generic_oauth"</span>],
+  access: { teams: [<span class="s">"engineering"</span>] },
+  provisioning: { baseUrl: <span class="s">"https://grafana.acme.com/api/scim/v2"</span>, token },
+});</code></pre>
+    </div>
+  </section>
+  <p class="pmore">
+    <a class="more" href="/docs/sso#scim-provisioning"
+      >Read about SCIM provisioning</a
+    >
+  </p>
+</template>
+
+<template id="sheet-access">
+  <header class="phead">
+    <p class="tag">OpenID Connect</p>
+    <h3 id="sheet-title">Cloudflare Access</h3>
+    <p class="plede">
+      Use the workspace as the login method for everything you protect with
+      Cloudflare Access.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vcard vcard-c">
+        <b>Sign in to acme.cloudflareaccess.com</b
+        ><span>Choose how to sign in</span>
+        <span class="vgo vgo-p"
+          ><img
+            src="/icons/app-icon.svg"
+            alt=""
+            width="16"
+            height="16"
+          />OpenWorkspace</span
+        ><span class="vgo">One-time PIN</span>
+      </div>
+    </div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Declared with the rest of your Cloudflare setup</h4>
+      <p>
+        The identity provider sits in the same alchemy.run.ts as Access itself.
+      </p>
+    </div>
+    <div class="vx vx-dark">
+      <pre><code is:raw><span class="d">// Cloudflare Access: the workspace as a login method</span>
+<span class="k">yield*</span> Cloudflare.Access.<span class="f">IdentityProvider</span>(<span class="s">"Workspace"</span>, {
+  type: <span class="s">"oidc"</span>,
+  config: { clientId: access.clientId, authUrl: workspace.oidc.authorizationUrl },
+});</code></pre>
+    </div>
+  </section>
+  <p class="pmore">
+    <a class="more" href="/docs/sso#connecting-cloudflare-access"
+      >Read about connecting Cloudflare Access</a
+    >
+  </p>
+</template>
+
+<template id="sheet-dashboards">
+  <header class="phead">
+    <p class="tag">OpenID Connect</p>
+    <h3 id="sheet-title">Any web app</h3>
+    <p class="plede">
+      Most web apps have a Sign in with OpenID Connect option. Point it at the
+      workspace.
+    </p>
+  </header>
+  <div class="phero phero-wide">
+    <div class="vx"><SignInFlow app="Dashboards" mark="D" tint="c4" /></div>
+  </div>
+  <p class="pmore">
+    <a class="more" href="/docs/sso#openid-connect"
+      >Read about OpenID Connect</a
+    >
+  </p>
+</template>
+
+<template id="sheet-wiki">
+  <header class="phead">
+    <p class="tag">SAML</p>
+    <h3 id="sheet-title">Wiki</h3>
+    <p class="plede">
+      For apps that speak SAML, give them the workspace's metadata.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vcard">
+        <b>SAML for Wiki</b><span>Paste this into the wiki's admin</span>
+        <div class="vlink">
+          https://workspace.acme.com/saml/metadata<i>Copy</i>
+        </div>
+        <span>Who can sign in: Engineering, Support</span>
+      </div>
+    </div>
+  </div>
+  <p class="pmore"><a class="more" href="/docs/sso#saml">Read about SAML</a></p>
+</template>
+
+<template id="sheet-other">
+  <header class="phead">
+    <p class="tag">OpenID Connect, SAML and SCIM</p>
+    <h3 id="sheet-title">Your other apps</h3>
+    <p class="plede">
+      GitHub, GitLab, Notion, Linear, Figma, Atlassian, Zendesk, 1Password,
+      Sentry and more sign people in the same way.
+    </p>
+  </header>
+  <div class="phero">
+    <div class="vx vx-narrow">
+      <div class="vcard">
+        <b>Add an app</b>
+        <span class="vin">Metabase</span>
+        <span class="vseg"><i class="on">OpenID Connect</i><i>SAML</i></span>
+        <span class="vin">https://metabase.acme.com/auth/callback</span>
+        <span class="vin">Product</span>
+        <div class="vbtns"><i class="p">Add app</i></div>
+      </div>
+    </div>
+  </div>
+  <section class="psec">
+    <div>
+      <h4>Moving from another provider</h4>
+      <p>Imports bring people and teams, their apps, and mail.</p>
+    </div>
+    <div class="vx">
+      <div class="vlist">
+        <div>
+          <i class="sq c1">G</i><b>Google Workspace</b
+          ><span class="vtag">People, teams, SAML apps, mail</span>
+        </div>
+        <div>
+          <i class="sq c4">M</i><b>Microsoft 365</b
+          ><span class="vtag">People, teams, apps, mail</span>
+        </div>
+        <div>
+          <i class="sq c6">O</i><b>Okta</b
+          ><span class="vtag">People, teams, OIDC and SAML apps</span>
+        </div>
+        <div>
+          <i class="sq c3">K</i><b>Keycloak</b
+          ><span class="vtag">People, teams, OIDC and SAML clients</span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <p class="pmore">
+    <a class="more" href="/docs/migration"
+      >Read about moving to OpenWorkspace</a
+    >
+  </p>
+</template>
+
+<dialog class="sheet" aria-labelledby="sheet-title">
+  <button type="button" class="sheet-close" aria-label="Close">
+    <svg class="i"><use href="#i-x"></use></svg>
+  </button>
+  <div class="sheet-body"></div>
+</dialog>

@@ -5,15 +5,17 @@ import { expect, test } from "playwright/test";
 // offers a reload instead of leaving the page blank.
 test("a screen whose code is gone reloads once, then offers to reload", async ({
   page,
-}) => {
+}, testInfo) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await page
+    .getByRole("button", { name: "Open the demo as an administrator" })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "Hello, Sam Brooks" })
+    page.getByRole("heading", { name: /^Good \w+, Sam$/u })
   ).toBeVisible();
 
   // The profile settings screen's chunk, as a deploy removed it.
-  const profileChunk = /\/assets\/profile-page-[^/]+\.js$/u;
+  const profileChunk = /\/assets\/profile-section-[^/]+\.js$/u;
 
   await page.route(profileChunk, (route) =>
     route.fulfill({ status: 404, body: "Not found" })
@@ -23,7 +25,18 @@ test("a screen whose code is gone reloads once, then offers to reload", async ({
   page.on("load", () => {
     reloads += 1;
   });
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /Account and settings/u })
+    .click();
+
+  // A phone lists the sections first.
+  if (testInfo.project.name === "mobile") {
+    await page
+      .getByRole("navigation", { name: "Settings" })
+      .getByRole("link", { name: "Profile" })
+      .click();
+  }
 
   await expect(
     page.getByRole("heading", { name: "A new version is available" })

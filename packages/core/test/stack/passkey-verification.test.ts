@@ -54,7 +54,10 @@ const loginStart = z.object({
 type LoginStart = z.infer<typeof loginStart>;
 
 /** Each ceremony from its own address, so the setup and sign-in throttles never answer instead of the checks. */
-function post(path: string, body: CeremonyBody) {
+function post(
+  path: string,
+  body: CeremonyBody | { challengeId: string; response: unknown }
+) {
   const [a, b] = crypto.getRandomValues(new Uint8Array(2));
 
   return worker.fetch(
@@ -196,4 +199,43 @@ describe("passkey sign-in", () => {
   it("refuses a passkey the workspace does not know", async () => {
     await expectRefused((await signIn(await softwarePasskey())).response);
   });
+
+  // A body that isn't a passkey's answer is refused as it arrives: a
+  // readable 400 rather than a 500, and the challenge stays usable.
+  const malformed: [string, unknown][] = [
+    ["no answer", null],
+    ["an answer whose id isn't text", { id: {} }],
+  ];
+
+  for (const [name, response] of malformed) {
+    it(`refuses ${name} without spending the challenge`, async () => {
+      const options = await post("/api/auth/login/options", {});
+      const started = loginStart.parse(await options.json());
+
+      const refused = await post("/api/auth/login/verify", {
+        challengeId: started.challengeId,
+        response,
+      });
+
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({
+        ok: false,
+        error: { code: "BAD_REQUEST" },
+      });
+
+      const { response: signedIn } = await signIn(passkey, {}, started);
+      expect(signedIn.status).toBe(200);
+      await signedIn.body?.cancel();
+    });
+  }
+
+  for (const query of ["oidcRequestId=", "samlRequestId="]) {
+    it(`refuses an empty identity request to resume (${query})`, async () => {
+      const response = await post(`/api/auth/login/options?${query}`, {});
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: { code: "BAD_REQUEST" },
+      });
+    });
+  }
 });

@@ -121,17 +121,6 @@ export function requirePermission(permission: WorkspacePermission) {
   });
 }
 
-/** Admin area entry: administrators, and members given something to manage. */
-export const requireAnyPermission = createMiddleware<AppEnv>(
-  async (c, next) => {
-    if (requestPermissions(c).length === 0) {
-      return apiError(c, 403, "FORBIDDEN", "Administrator access is required");
-    }
-
-    await next();
-  }
-);
-
 /** The signed-in user as the app sees it: profile and what they may manage. */
 export function sessionUserDetails(user: SessionUser) {
   return { ...user, permissions: effectivePermissions(user) };

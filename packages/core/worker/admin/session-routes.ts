@@ -1,47 +1,48 @@
+/** A person's sessions, from Administration: the list, and signing one out. */
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
+import type { Context } from "hono";
 
 import { clearAuthCookies } from "../auth/session";
 import { revokeUserSession, sessionsForUser } from "../auth/session-records";
 import { createDb } from "../db/client";
 import { users } from "../db/schema";
 import type { AppEnv } from "../env";
-import { apiError } from "../lib/http";
+import { refused } from "./refusal";
 
-export const userSessionAdminRoutes = new Hono<AppEnv>()
-  .get("/users/:userId/sessions", async (c) => {
-    const db = createDb(c.env.DB);
-    const userId = c.req.param("userId");
+/** GET /api/admin/users/:userId/sessions */
+export async function personSessions(c: Context<AppEnv>, userId: string) {
+  const db = createDb(c.env.DB);
 
-    const [user] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
 
-    if (!user) return apiError(c, 404, "NOT_FOUND", "User not found");
+  if (!user) return refused("NOT_FOUND", "User not found");
 
-    const sessions = await sessionsForUser(db, userId, c.get("sessionId"));
+  const sessions = await sessionsForUser(db, userId, c.get("sessionId"));
 
-    return c.json({ ok: true as const, sessions });
-  })
-  .delete("/users/:userId/sessions/:sessionId", async (c) => {
-    const userId = c.req.param("userId");
-    const sessionId = c.req.param("sessionId");
+  return { ok: true as const, sessions };
+}
 
-    const revoked = await revokeUserSession(
-      createDb(c.env.DB),
-      userId,
-      sessionId
-    );
+/** DELETE /api/admin/users/:userId/sessions/:sessionId */
+export async function revokePersonSession(
+  c: Context<AppEnv>,
+  userId: string,
+  sessionId: string
+) {
+  const revoked = await revokeUserSession(
+    createDb(c.env.DB),
+    userId,
+    sessionId
+  );
 
-    if (!revoked) {
-      return apiError(c, 404, "NOT_FOUND", "Session not found");
-    }
+  if (!revoked) return refused("NOT_FOUND", "Session not found");
 
-    const current = sessionId === c.get("sessionId");
+  const current = sessionId === c.get("sessionId");
 
-    if (current) clearAuthCookies(c);
+  if (current) clearAuthCookies(c);
 
-    return c.json({ ok: true as const, revokedSessionId: sessionId, current });
-  });
+  return { ok: true as const, revokedSessionId: sessionId, current };
+}

@@ -1,0 +1,287 @@
+/*
+ * The finder (components/finder-panel.ts): a dialog 12vh from the top on a
+ * desktop; on a phone, the round glass button by the tab bar grows into a
+ * bottom field and the results fill the screen above it (iOS 26 search).
+ */
+.finder-circle,
+.finder-cancel {
+  display: none;
+}
+.finder-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(22 28 43 / 0.28);
+  transition: opacity 0.15s;
+}
+.finder-backdrop[data-starting-style],
+.finder-backdrop[data-ending-style] {
+  opacity: 0;
+}
+.finder {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding: 12vh 16px 16px;
+  overflow: auto;
+}
+.fbox {
+  width: min(620px, 100%);
+  background: var(--surface);
+  border-radius: 22px;
+  padding: 10px 10px 12px;
+  box-shadow: 0 30px 70px -20px rgb(22 28 43 / 0.5);
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+  overscroll-behavior: contain;
+}
+.fbox[data-starting-style],
+.fbox[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.99);
+}
+.fin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.fin-icon {
+  color: var(--ink-3);
+  display: grid;
+}
+.fin input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 17px;
+  color: var(--ink);
+  background: none;
+}
+.fin input::-webkit-search-cancel-button {
+  display: none;
+}
+.fin-clear {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+.fin-clear:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.fin-clear .icon {
+  width: 16px;
+  height: 16px;
+}
+.fin-hint {
+  font: 600 11px var(--ui);
+  color: var(--ink-3);
+  padding: 2px 6px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fscope {
+  display: flex;
+  gap: 6px;
+  padding: 12px 8px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.fscope button {
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: var(--tint);
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+.fscope button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+.fresults {
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fresults .fgroup {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 14px 10px 4px;
+}
+.fr {
+  border-radius: 12px;
+  min-width: 0;
+}
+/* The row's link fills it, so the whole row opens (and middle-clicks) as one. */
+.fr-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.fr[data-highlighted] {
+  background: var(--cobalt-soft);
+}
+.fr-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.fr-text {
+  min-width: 0;
+  display: grid;
+}
+.fr-text b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-text small {
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fempty,
+.fnote {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  padding: 18px 10px 10px;
+}
+.fempty span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fempty .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+}
+
+@media (max-width: 760px) {
+  /* Room for the search circle next to the floating tab bar. */
+  .rail {
+    right: 88px;
+  }
+  .glass-circle,
+  .finder-circle,
+  .finder-cancel {
+    position: fixed;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 21;
+    width: 66px;
+    height: 66px;
+    border-radius: 33px;
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(22 28 43 / 0.06),
+      0 16px 36px -14px rgb(22 28 43 / 0.4);
+  }
+  .finder-circle {
+    right: 12px;
+  }
+  .finder-circle .icon {
+    width: 22px;
+    height: 22px;
+  }
+  .finder-cancel {
+    left: 12px;
+  }
+  .finder-cancel.tab {
+    color: var(--cobalt);
+  }
+  .finder-backdrop {
+    display: none;
+  }
+  .finder {
+    padding: 0;
+    align-items: stretch;
+    background: var(--surface);
+  }
+  .fbox {
+    width: 100%;
+    min-height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 18px 10px 100px;
+    display: flex;
+    flex-direction: column;
+  }
+  .fbox[data-starting-style],
+  .fbox[data-ending-style] {
+    transform: none;
+  }
+  .fresults {
+    max-height: none;
+    flex: 1;
+  }
+  .fscope {
+    padding-top: 0;
+    order: -1;
+  }
+  /* The field sits where the circle was, grown to the width beside the cancel circle. */
+  .fin {
+    position: fixed;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 2;
+    width: calc(100% - 24px - 76px);
+    height: 66px;
+    padding: 0 8px 0 18px;
+    border: 0;
+    border-radius: 33px;
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(22 28 43 / 0.08),
+      0 16px 36px -14px rgb(22 28 43 / 0.4);
+    transition: width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .fbox[data-starting-style] .fin {
+    width: 66px;
+  }
+  .fin input {
+    font-size: 16px;
+  }
+  .fin-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fin,
+  .fbox,
+  .finder-backdrop {
+    transition: none;
+  }
+}

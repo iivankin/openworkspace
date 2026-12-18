@@ -3,6 +3,8 @@ import { expect, test } from "playwright/test";
 import type { Locator } from "playwright/test";
 import { z } from "zod";
 
+import { openDemoMail } from "./demo.ts";
+
 /** Older, already-read messages start collapsed to a one-line summary. */
 async function expandMessage(message: Locator) {
   await expect(message).toBeVisible();
@@ -56,6 +58,7 @@ test("translates PDF table text in place and restores the original on failure", 
           size: pdf.length,
           contentId: null,
           disposition: "attachment",
+          pdfPreviewStatus: null,
         },
       ];
     }
@@ -65,8 +68,7 @@ test("translates PDF table text in place and restores the original on failure", 
       json: { ...body, translationEnabled: true },
     });
   });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await openDemoMail(page);
   await page.route("**/api/mail/messages/*/attachments/*/preview?*", (route) =>
     route.fulfill({ contentType: "application/pdf", body: pdf })
   );
@@ -80,7 +82,16 @@ test("translates PDF table text in place and restores the original on failure", 
     source = request.segments;
     await route.fulfill(
       fail
-        ? { status: 503, json: { error: "Translation unavailable" } }
+        ? {
+            status: 503,
+            json: {
+              ok: false,
+              error: {
+                code: "UNAVAILABLE",
+                message: "Translation unavailable",
+              },
+            },
+          }
         : {
             json: {
               ok: true,
@@ -109,7 +120,7 @@ test("translates PDF table text in place and restores the original on failure", 
   await dialog
     .getByRole("button", { name: /^PDF translation language/u })
     .click();
-  await page.getByRole("menuitemradio", { name: "Russian" }).click();
+  await page.getByRole("menuitem", { name: "Russian", exact: true }).click();
   await dialog.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(overlay).toBeVisible();
   await expect(original).toBeHidden();
@@ -190,7 +201,7 @@ test("translates PDF table text in place and restores the original on failure", 
   await dialog
     .getByRole("button", { name: /^PDF translation language/u })
     .click();
-  await page.getByRole("menuitemradio", { name: "German" }).click();
+  await page.getByRole("menuitem", { name: "German", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(overlay).toHaveCount(0);
   await expect(original).toBeVisible();

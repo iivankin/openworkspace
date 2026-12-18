@@ -1,7 +1,7 @@
-import { apiError, createDb, requireAuth } from "@open-workspace/core/module";
+import { createDb } from "@open-workspace/core/module";
 import type { AppEnv } from "@open-workspace/core/module";
+import { apiFailure } from "@open-workspace/core/shared/api";
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
 import type { Context } from "hono";
 
 import { mayManageAddress } from "../admin/mailbox-routes";
@@ -60,51 +60,56 @@ const forbidden = "You do not have permission to manage this address";
  * Teams, which only people who manage that address see: whether each
  * confirmed Cloudflare's email, or is missing from Email Routing because
  * adding it failed. Saving the address in the editor adds missing ones
- * again (POST), so a failure shows there instead of only in the logs.
+ * again (`retryForwardDestinations`), so a failure shows there instead of
+ * only in the logs.
  */
-export const forwardDestinationRoutes = new Hono<AppEnv>()
-  .use("*", requireAuth)
-  .get("/:mailboxId", async (c) => {
-    const forwardTo = await managedForward(c, c.req.param("mailboxId"));
+export async function forwardDestinationView(
+  c: Context<AppEnv>,
+  mailboxId: string
+) {
+  const forwardTo = await managedForward(c, mailboxId);
 
-    if (forwardTo === null) return apiError(c, 404, "NOT_FOUND", notFound);
+  if (forwardTo === null) return apiFailure("NOT_FOUND", notFound);
 
-    if (forwardTo === false) return apiError(c, 403, "FORBIDDEN", forbidden);
+  if (forwardTo === false) return apiFailure("FORBIDDEN", forbidden);
 
-    const statuses = forwardTo.length ? await destinationStatuses(c.env) : null;
+  const statuses = forwardTo.length ? await destinationStatuses(c.env) : null;
 
-    return c.json({
-      ok: true as const,
-      /** False in local development, where there is no Email Routing. */
-      connected: statuses !== null || !forwardTo.length,
-      destinations: forwardTo.map((email) => ({
-        email,
-        /** Null when Email Routing isn't connected. */
-        status: statuses
-          ? (statuses.get(email.toLowerCase()) ?? ("missing" as const))
-          : null,
-      })),
-    });
-  })
-  .post("/:mailboxId", async (c) => {
-    const forwardTo = await managedForward(c, c.req.param("mailboxId"));
+  return {
+    ok: true as const,
+    /** False in local development, where there is no Email Routing. */
+    connected: statuses !== null || !forwardTo.length,
+    destinations: forwardTo.map((email) => ({
+      email,
+      /** Null when Email Routing isn't connected. */
+      status: statuses
+        ? (statuses.get(email.toLowerCase()) ?? ("missing" as const))
+        : null,
+    })),
+  };
+}
 
-    if (forwardTo === null) return apiError(c, 404, "NOT_FOUND", notFound);
+/** Adds the forward's destinations Email Routing doesn't know again. */
+export async function retryForwardDestinations(
+  c: Context<AppEnv>,
+  mailboxId: string
+) {
+  const forwardTo = await managedForward(c, mailboxId);
 
-    if (forwardTo === false) return apiError(c, 403, "FORBIDDEN", forbidden);
+  if (forwardTo === null) return apiFailure("NOT_FOUND", notFound);
 
-    try {
-      await createDestinations(c.env, forwardTo);
-    } catch (error) {
-      console.error("Could not add forward destinations", error);
+  if (forwardTo === false) return apiFailure("FORBIDDEN", forbidden);
 
-      return apiError(
-        c,
-        502,
-        "BAD_GATEWAY",
-        "Cloudflare didn't add the forward destinations; save again to retry"
-      );
-    }
+  try {
+    await createDestinations(c.env, forwardTo);
+  } catch (error) {
+    console.error("Could not add forward destinations", error);
 
-    return c.json({ ok: true as const });
-  });
+    return apiFailure(
+      "BAD_GATEWAY",
+      "Cloudflare didn't add the forward destinations; save again to retry"
+    );
+  }
+
+  return { ok: true as const };
+}

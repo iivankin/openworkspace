@@ -1,14 +1,5 @@
-import {
-  createDb,
-  oauthScope,
-  requireAdmin,
-  requireAuth,
-  workspaceDomains,
-} from "@open-workspace/core/module";
-import type { AppEnv } from "@open-workspace/core/module";
-import { WORKSPACE_SCOPE } from "@open-workspace/core/shared";
+import { createDb, workspaceDomains } from "@open-workspace/core/module";
 import { and, count, desc, eq, gte, lt, sum } from "drizzle-orm";
-import { Hono } from "hono";
 import { z } from "zod";
 
 import { deliveryReports } from "../db/schema";
@@ -194,60 +185,53 @@ function dmarcSummary(reports: Report[], totals: Totals) {
   });
 }
 
-/** Administration → Delivery reports, at /api/mail/reports: administrators only. */
-export const deliveryReportRoutes = new Hono<AppEnv>()
-  .use("*", requireAuth)
-  .use("*", oauthScope(WORKSPACE_SCOPE))
-  .use("*", requireAdmin)
-  .get("/", async (c) => {
-    const since = new Date(Date.now() - SHOWN_DAYS * DAY_MS);
+/** Administration → Delivery reports: the last SHOWN_DAYS of TLS and DMARC reports, per domain. */
+export async function deliveryReportSummary(env: Env) {
+  const since = new Date(Date.now() - SHOWN_DAYS * DAY_MS);
 
-    const db = createDb(c.env.DB);
+  const db = createDb(env.DB);
 
-    const ofKind = (kind: Report["kind"]) =>
-      db
-        .select()
-        .from(deliveryReports)
-        .where(
-          and(
-            eq(deliveryReports.kind, kind),
-            gte(deliveryReports.endsAt, since)
-          )
-        )
-        .orderBy(desc(deliveryReports.endsAt))
-        .limit(MAX_REPORTS);
-
-    const totals = await db
-      .select({
-        kind: deliveryReports.kind,
-        domain: deliveryReports.domain,
-        reports: count(),
-        passed: sum(deliveryReports.passed).mapWith(Number),
-        failed: sum(deliveryReports.failed).mapWith(Number),
-      })
+  const ofKind = (kind: Report["kind"]) =>
+    db
+      .select()
       .from(deliveryReports)
-      .where(gte(deliveryReports.endsAt, since))
-      .groupBy(deliveryReports.kind, deliveryReports.domain);
+      .where(
+        and(eq(deliveryReports.kind, kind), gte(deliveryReports.endsAt, since))
+      )
+      .orderBy(desc(deliveryReports.endsAt))
+      .limit(MAX_REPORTS);
 
-    const totalsOf = (kind: Report["kind"]) =>
-      new Map(
-        totals
-          .filter((row) => row.kind === kind)
-          .map(({ domain, reports, passed, failed }) => [
-            domain,
-            { reports, passed, failed },
-          ])
-      ) satisfies Totals;
+  const totals = await db
+    .select({
+      kind: deliveryReports.kind,
+      domain: deliveryReports.domain,
+      reports: count(),
+      passed: sum(deliveryReports.passed).mapWith(Number),
+      failed: sum(deliveryReports.failed).mapWith(Number),
+    })
+    .from(deliveryReports)
+    .where(gte(deliveryReports.endsAt, since))
+    .groupBy(deliveryReports.kind, deliveryReports.domain);
 
-    const [tls, dmarc] = await Promise.all([ofKind("tls"), ofKind("dmarc")]);
+  const totalsOf = (kind: Report["kind"]) =>
+    new Map(
+      totals
+        .filter((row) => row.kind === kind)
+        .map(({ domain, reports, passed, failed }) => [
+          domain,
+          { reports, passed, failed },
+        ])
+    ) satisfies Totals;
 
-    return c.json({
-      ok: true as const,
-      days: SHOWN_DAYS,
-      tls: tlsSummary(tls, totalsOf("tls")),
-      dmarc: dmarcSummary(dmarc, totalsOf("dmarc")),
-    });
-  });
+  const [tls, dmarc] = await Promise.all([ofKind("tls"), ofKind("dmarc")]);
+
+  return {
+    ok: true as const,
+    days: SHOWN_DAYS,
+    tls: tlsSummary(tls, totalsOf("tls")),
+    dmarc: dmarcSummary(dmarc, totalsOf("dmarc")),
+  };
+}
 
 /** Forgets reports older than they are kept; hourly, with the module's other upkeep. */
 export async function pruneDeliveryReports(binding: D1Database, now: Date) {

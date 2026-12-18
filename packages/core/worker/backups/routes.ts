@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { z } from "zod";
 
 import { coreBackupSchema } from "../../shared/backup-schema";
 import { changesTeams } from "../admin/access-changes";
+import { refused } from "../admin/refusal";
 import { holdsScope } from "../auth/permissions";
 import type { AppEnv } from "../env";
 import { apiError } from "../lib/http";
@@ -40,29 +42,34 @@ async function drain(body: ReadableStream<Uint8Array>) {
  * admin access guard keeps sections without a permission to them), and an
  * app needs `admin.workspace`.
  */
-export const backupAdminRoutes = new Hono<AppEnv>()
-  .get("/", async (c) =>
-    c.json({ ok: true as const, ...(await backupStatus(c.env)) })
-  )
-  .post("/run", async (c) => {
-    if (!(await backupStatus(c.env)).enabled) {
-      return apiError(
-        c,
-        409,
-        "NOT_READY",
-        "Backups are off: deploy with OpenWorkspace({ backups: {} })"
-      );
-    }
+/** GET /api/admin/backups */
+export async function backupOverview(c: Context<AppEnv>) {
+  return { ok: true as const, ...(await backupStatus(c.env)) };
+}
 
-    const id = await startBackupRun(c.env);
-
-    if (!id) return apiError(c, 409, "CONFLICT", "A backup is already running");
-    c.executionCtx.waitUntil(
-      runBackupTick(c.env, new Date(), RUN_NOW_BUDGET_MS)
+/** POST /api/admin/backups/run: starts a backup and works on it for a while; the hourly cron does the rest. */
+export async function runBackupNow(c: Context<AppEnv>) {
+  if (!(await backupStatus(c.env)).enabled) {
+    return refused(
+      "NOT_READY",
+      "Backups are off: deploy with OpenWorkspace({ backups: {} })"
     );
+  }
 
-    return c.json({ ok: true as const, id }, 202);
-  })
+  const id = await startBackupRun(c.env);
+
+  if (!id) return refused("CONFLICT", "A backup is already running");
+  c.executionCtx.waitUntil(runBackupTick(c.env, new Date(), RUN_NOW_BUDGET_MS));
+
+  return { ok: true as const, id };
+}
+
+/**
+ * Restores at /api/admin/backups/restore: administrators only (the admin
+ * access guard keeps sections without a permission to them), and an app
+ * needs `admin.workspace`. Status and Run now are on the HttpApi.
+ */
+export const backupAdminRoutes = new Hono<AppEnv>()
   /** `import backup`: core.json, before any module's lines. */
   .post(
     "/restore",

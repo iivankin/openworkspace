@@ -1,28 +1,15 @@
-import {
-  zValidator,
-  oauthScope,
-  createDb,
-  apiError,
-  requireAuth,
-  requirePermission,
-} from "@open-workspace/core/module";
-import type { AppEnv } from "@open-workspace/core/module";
+import { createDb } from "@open-workspace/core/module";
 import { users } from "@open-workspace/core/schema";
+import { apiFailure } from "@open-workspace/core/shared/api";
 import { desc, eq } from "drizzle-orm";
-import { Hono } from "hono";
 
 import { normalizeBlockPattern } from "../../shared/mail-feedback";
-import {
-  BLOCK_SENDERS_SCOPE,
-  MANAGE_BLOCKED_SENDERS,
-} from "../../shared/permissions";
 import { blockedSenders, mailboxes } from "../db/schema";
 import {
   blocksOwnMailDomain,
   forgetWorkspaceBlockPatterns,
 } from "../mail/workspace-safety";
 import { mailboxStub } from "../mailbox";
-import { workspaceBlockQuerySchema, workspaceBlockSchema } from "./schemas";
 
 const MAILBOX_FANOUT = 20;
 
@@ -63,103 +50,82 @@ async function moveBlockedMailToSpam(env: Env, pattern: string) {
   return { conversations, mailboxes: affectedMailboxes, failedMailboxes };
 }
 
-/** Workspace-wide sender blocks, managed by members allowed to block senders. */
-export const blockedSenderAdminRoutes = new Hono<AppEnv>()
-  // By path, not "*": these routes sit under /admin next to core's and the
-  // module's other sections.
-  .use(
-    "/blocked-senders",
-    requireAuth,
-    requirePermission(MANAGE_BLOCKED_SENDERS),
-    // An app's token needs this permission's scope.
-    oauthScope(BLOCK_SENDERS_SCOPE)
-  )
-  .get("/blocked-senders", async (c) => {
-    const rows = await createDb(c.env.DB)
-      .select({
-        pattern: blockedSenders.pattern,
-        createdAt: blockedSenders.createdAt,
-        createdByName: users.name,
-      })
-      .from(blockedSenders)
-      .leftJoin(users, eq(users.id, blockedSenders.createdByUserId))
-      .orderBy(desc(blockedSenders.createdAt));
+/** Workspace-wide sender blocks, newest first. */
+export async function listWorkspaceBlocks(env: Env) {
+  const rows = await createDb(env.DB)
+    .select({
+      pattern: blockedSenders.pattern,
+      createdAt: blockedSenders.createdAt,
+      createdByName: users.name,
+    })
+    .from(blockedSenders)
+    .leftJoin(users, eq(users.id, blockedSenders.createdByUserId))
+    .orderBy(desc(blockedSenders.createdAt));
 
-    return c.json({
-      ok: true as const,
-      blockedSenders: rows.map((row) => ({
-        pattern: row.pattern,
-        scope: row.pattern.startsWith("@")
-          ? ("domain" as const)
-          : ("address" as const),
-        createdByName: row.createdByName,
-        createdAt: row.createdAt,
-      })),
-    });
-  })
-  .post(
-    "/blocked-senders",
-    zValidator("json", workspaceBlockSchema),
-    async (c) => {
-      const input = c.req.valid("json");
-      const pattern = normalizeBlockPattern(input.pattern);
+  return {
+    ok: true as const,
+    blockedSenders: rows.map((row) => ({
+      pattern: row.pattern,
+      scope: row.pattern.startsWith("@")
+        ? ("domain" as const)
+        : ("address" as const),
+      createdByName: row.createdByName,
+      createdAt: row.createdAt,
+    })),
+  };
+}
 
-      if (!pattern) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "Enter an email address or a domain"
-        );
-      }
+/**
+ * Blocks a sender for the whole workspace, and with `moveExisting` moves
+ * mail already delivered from it to Spam in every mailbox.
+ */
+export async function blockForWorkspace(
+  env: Env,
+  userId: string,
+  input: { pattern: string; moveExisting: boolean }
+) {
+  const pattern = normalizeBlockPattern(input.pattern);
 
-      const db = createDb(c.env.DB);
+  if (!pattern) {
+    return apiFailure("BAD_REQUEST", "Enter an email address or a domain");
+  }
 
-      if (blocksOwnMailDomain(pattern)) {
-        return apiError(
-          c,
-          400,
-          "BAD_REQUEST",
-          "Workspace mail domains cannot be blocked"
-        );
-      }
+  if (blocksOwnMailDomain(pattern)) {
+    return apiFailure(
+      "BAD_REQUEST",
+      "Workspace mail domains cannot be blocked"
+    );
+  }
 
-      await db
-        .insert(blockedSenders)
-        .values({
-          pattern,
-          createdByUserId: c.get("user").id,
-          createdAt: new Date(),
-        })
-        .onConflictDoNothing();
-      forgetWorkspaceBlockPatterns();
+  await createDb(env.DB)
+    .insert(blockedSenders)
+    .values({ pattern, createdByUserId: userId, createdAt: new Date() })
+    .onConflictDoNothing();
+  forgetWorkspaceBlockPatterns();
 
-      const moved = input.moveExisting
-        ? await moveBlockedMailToSpam(c.env, pattern)
-        : null;
+  const moved = input.moveExisting
+    ? await moveBlockedMailToSpam(env, pattern)
+    : null;
 
-      return c.json({ ok: true as const, pattern, moved });
-    }
-  )
-  .delete(
-    "/blocked-senders",
-    zValidator("query", workspaceBlockQuerySchema),
-    async (c) => {
-      const pattern = normalizeBlockPattern(c.req.valid("query").pattern);
+  return { ok: true as const, pattern, moved };
+}
 
-      const deleted = pattern
-        ? await createDb(c.env.DB)
-            .delete(blockedSenders)
-            .where(eq(blockedSenders.pattern, pattern))
-            .returning()
-        : [];
+/** Lifts a workspace block. */
+export async function unblockForWorkspace(env: Env, input: string) {
+  const pattern = normalizeBlockPattern(input);
 
-      if (!deleted.length) {
-        return apiError(c, 404, "NOT_FOUND", "Blocked sender not found");
-      }
+  const deleted = pattern
+    ? await createDb(env.DB)
+        .delete(blockedSenders)
+        .where(eq(blockedSenders.pattern, pattern))
+        .returning()
+    : [];
 
-      forgetWorkspaceBlockPatterns();
+  if (!deleted.length) {
+    return apiFailure("NOT_FOUND", "Blocked sender not found");
+  }
 
-      return c.json({ ok: true as const });
-    }
-  );
+  forgetWorkspaceBlockPatterns();
+
+  return { ok: true as const };
+}

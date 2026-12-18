@@ -1,0 +1,523 @@
+/* The composer: the floating window and its dock, the inline reply, recipient fields. Tokens from core's app.css. */
+
+/* Dock: chips to the left, the open window in the corner */
+.cx-dock {
+  position: fixed;
+  right: 24px;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+  max-width: calc(100vw - 48px);
+}
+.cx-slot {
+  pointer-events: auto;
+  min-width: 0;
+}
+.cx-slot.is-min {
+  margin-bottom: 24px;
+}
+.cx-window {
+  width: min(560px, calc(100vw - 48px));
+  height: min(620px, calc(100dvh - 48px));
+  margin-bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 70px -30px rgb(22 28 43 / 0.5);
+  animation: cx-rise 0.18s ease-out;
+}
+@keyframes cx-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+.cx-chip-window {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(280px, calc(100vw - 48px));
+  height: 48px;
+  padding: 0 6px 0 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 18px 40px -18px rgb(22 28 43 / 0.45);
+}
+.cx-chip-title {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Window parts */
+.cx-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px 8px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.cx-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.cx-title b {
+  font-size: 15px;
+}
+.cx-from,
+.cx-from-text {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-from {
+  flex-direction: row-reverse;
+  padding: 1px 4px 1px 0;
+  border-radius: 6px;
+}
+.cx-from:hover {
+  color: var(--ink);
+}
+.cx-from svg {
+  width: 13px;
+  height: 13px;
+}
+.cx-fields {
+  display: grid;
+  border-bottom: 1px solid var(--line);
+}
+.cx-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.cx-row > .cx-field {
+  flex: 1;
+}
+.cx-row-actions {
+  display: flex;
+  gap: 2px;
+  padding: 9px 10px 0 0;
+}
+.cx-link {
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.cx-link:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.cx-field {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 16px 6px 18px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.cx-fields > :first-child .cx-field,
+.cx-fields > .cx-field:first-child {
+  border-top: 0;
+}
+.cx-label {
+  flex: none;
+  width: 58px;
+  padding-top: 6px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.cx-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  /* A long list scrolls in its field, so the message and Send stay in the window. */
+  max-height: 120px;
+  overflow-y: auto;
+}
+.cx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 2px 0 9px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--cobalt-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.cx-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.cx-chip-x {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: inherit;
+}
+.cx-chip-x:hover {
+  background: rgb(53 92 212 / 0.14);
+}
+.cx-chip-x svg {
+  width: 13px;
+  height: 13px;
+}
+.cx-input {
+  flex: 1;
+  min-width: 120px;
+  height: 30px;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+.cx-field.is-invalid .cx-input,
+.cx-input.is-invalid {
+  color: var(--warn);
+}
+.cx-subject .cx-input {
+  font-weight: 600;
+}
+.cx-subject .cx-input[readonly] {
+  color: var(--ink-2);
+}
+.cx-suggest {
+  position: absolute;
+  left: 76px;
+  right: 16px;
+  top: calc(100% - 2px);
+  z-index: 5;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 18px 40px -16px rgb(22 28 43 / 0.35);
+  max-height: 260px;
+  overflow: auto;
+}
+.cx-option {
+  display: grid;
+  padding: 7px 10px;
+  border-radius: 9px;
+  cursor: default;
+}
+.cx-option b {
+  font-weight: 600;
+}
+.cx-option span {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.cx-option.is-active {
+  background: var(--tint);
+}
+.cx-forwarding {
+  padding: 9px 18px;
+  font-size: 13px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+}
+.cx-forwarding-sub {
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 18px;
+  font-size: 13px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--line);
+}
+.cx-warning svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.cx-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cx-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  padding: 24px;
+}
+.cx-spin svg,
+.cx-send.is-sending svg {
+  animation: cx-spin 1s linear infinite;
+}
+@keyframes cx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cx-files {
+  list-style: none;
+  margin: 0;
+  padding: 6px 12px;
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.cx-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 12px;
+  background: var(--tint);
+}
+.cx-file.is-error {
+  background: var(--warn-bg);
+}
+.cx-file-icon svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-2);
+}
+.cx-file-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.cx-file-name {
+  font-size: 13.5px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-file-meta {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.cx-file.is-error .cx-file-meta {
+  color: var(--warn);
+}
+.cx-progress {
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.cx-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+.cx-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.cx-send {
+  margin-right: 4px;
+}
+.cx-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-status.is-error {
+  color: var(--warn);
+  white-space: normal;
+}
+.cx-grow {
+  flex: 1;
+}
+.cx-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.cx-window .ow-rich-text,
+.cx-reply .ow-rich-text {
+  flex: 1;
+}
+
+/* The reply in the reader */
+.cx-reply {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow 0.15s;
+}
+.cx-reply:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 4px #e3e9fb;
+}
+.cx-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.cx-mode {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cx-replying {
+  padding: 7px 16px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-replying b {
+  color: var(--ink);
+}
+.cx-reply .cx-field {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.cx-reply-body {
+  flex: none;
+  height: 240px;
+}
+
+/* Phone: the window covers the screen; chips sit above the tab bar */
+@media (max-width: 760px) {
+  .cx-dock {
+    right: 12px;
+    left: 12px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .cx-dock.has-open {
+    inset: 0;
+    z-index: 70;
+  }
+  .cx-dock.has-open .cx-slot.is-min {
+    display: none;
+  }
+  .cx-slot.is-min {
+    margin-bottom: 8px;
+  }
+  .cx-chip-window {
+    width: 100%;
+  }
+  .cx-dock.has-open .cx-slot:not(.is-min) {
+    flex: 1;
+    display: flex;
+  }
+  .cx-window {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cx-minimize {
+    display: none;
+  }
+  .cx-label {
+    width: 52px;
+  }
+  .cx-suggest {
+    left: 12px;
+    right: 12px;
+  }
+  .cx-reply-body {
+    height: 200px;
+  }
+}
+
+/* The From choice and the reply mode keep their words on a phone too. */
+.cx-from .mx-btn-text,
+.cx-mode .mx-btn-text {
+  display: inline;
+}
+.cx-from .mx-btn-text {
+  font-weight: 400;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Files dragged over the composer */
+.cx-window,
+.cx-reply {
+  position: relative;
+}
+.cx-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--accent, #3554d1);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}

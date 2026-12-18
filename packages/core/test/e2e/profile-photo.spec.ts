@@ -13,12 +13,15 @@ test("a profile photo is served by the workspace, resized, and removed", async (
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Desktop settings assertion");
   await page.goto("/");
-  await page.getByRole("button", { name: "Open seeded local demo" }).click();
+  await page
+    .getByRole("button", { name: "Open the demo as an administrator" })
+    .click();
   await page.goto("/settings/profile");
-  await expect(page.getByRole("button", { name: "Remove" })).toBeDisabled();
+  // Nothing to remove yet.
+  await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
 
   await page
-    .getByLabel("Profile photo image")
+    .getByLabel("Upload photo")
     .setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png });
   await expect(page.getByText("Photo updated")).toBeVisible();
 

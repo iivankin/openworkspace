@@ -1,0 +1,298 @@
+/* Attachment preview (mail/attachment-preview.ts) and the PDF viewer (mail/pdf-viewer.ts) */
+
+.ap-viewport {
+  padding: 24px;
+}
+.ap-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(80rem, 100%);
+  height: 90dvh;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: 24px;
+  box-shadow: 0 30px 80px -24px rgb(22 28 43 / 0.55);
+}
+.ap-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 14px 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.ap-title {
+  flex: 1;
+  min-width: 0;
+}
+.ap-title h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.ap-title p {
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+.ap-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ap-close {
+  flex-shrink: 0;
+}
+.ap-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--tint);
+}
+.ap-center {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.ap-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.ap-loading {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ap-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  object-fit: contain;
+}
+.ap-text {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* PDF viewer */
+.pdf-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pdf-toolbar,
+.pdf-translate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+}
+.pdf-translate-bar {
+  gap: 6px 10px;
+  padding: 4px 12px;
+}
+.pdf-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pdf-tool {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+}
+.pdf-page-input {
+  width: 46px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-muted {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pdf-zoom {
+  width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-find {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 22rem;
+  margin-left: auto;
+  color: var(--ink-3);
+}
+.pdf-find > svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+.pdf-find input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.pdf-find input:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.pdf-language {
+  height: 30px;
+  max-width: 12rem;
+  border: 1px solid var(--line);
+}
+.pdf-language .mx-btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-spin {
+  width: 14px;
+  height: 14px;
+}
+.pdf-translate-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--warn);
+  font-size: 12.5px;
+}
+.pdf-translate-note {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.pdf-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* pdf.js needs an absolutely positioned scrolling container. */
+.pdf-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color-scheme: light;
+}
+.pdf-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pdf-scroll .pdfViewer {
+  padding: 12px 0;
+}
+/*
+ * PDF.js page dimensions exclude its border: keep the canvas at full scale.
+ * Core's own `.page` (a screen's padding and width cap) doesn't apply here:
+ * it held the page at one width whatever the zoom.
+ */
+.pdf-scroll .pdfViewer .page {
+  box-sizing: content-box;
+  max-width: none;
+  padding: 0;
+}
+.pdf-scroll .textLayer {
+  caret-color: transparent;
+}
+.pdf-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--tint);
+  color: var(--ink-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+.pdf-translation-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  color: black;
+  color-scheme: light;
+}
+.pdf-translation-overlay > canvas {
+  width: 100%;
+  height: 100%;
+}
+.pdf-translated-text {
+  position: absolute;
+  inset: 0;
+  transform-origin: top left;
+}
+.pdf-translated-text > span {
+  position: absolute;
+  white-space: pre;
+}
+.pdf-page-translated > .canvasWrapper,
+.pdf-page-translated > .textLayer {
+  visibility: hidden;
+}
+
+@media (max-width: 760px) {
+  .ap-viewport {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .ap-dialog {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .ap-head {
+    padding: 10px 8px 10px 16px;
+  }
+  .ap-download span {
+    display: none;
+  }
+  .pdf-toolbar {
+    gap: 6px 10px;
+    padding: 6px 8px;
+  }
+  .pdf-find {
+    flex-basis: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+}

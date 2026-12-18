@@ -18,7 +18,7 @@ import {
 import type { VapidConfiguration } from "./vapid";
 
 /**
- * What a device shows for a push: the service worker (src/public/sw.js)
+ * What a device shows for a push: the service worker (app/public/sw.js)
  * opens `url` when it is clicked, and a notification with the same `tag`
  * replaces the last one, on the device and while it waits at the push
  * service.

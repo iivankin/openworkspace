@@ -1,8 +1,5 @@
-import { Hono } from "hono";
-
 // Bundling the manifest import pins the check to the deployed Worker's version.
 import { version as current } from "../../package.json" with { type: "json" };
-import type { AppEnv } from "../env";
 import { githubReleasesAnswer, newerReleases } from "./releases";
 import type { GithubRelease } from "./releases";
 
@@ -68,17 +65,17 @@ async function checkReleases() {
   }
 }
 
-// The parent admin guard reserves this section for workspace administrators.
-export const updateAdminRoutes = new Hono<AppEnv>().get("/", async (c) => {
+/** GET /api/admin/updates: releases newer than the running one (administrators only: the admin guard). */
+export async function availableUpdates() {
   const check = await checkReleases();
   const releases = check.failed ? [] : newerReleases(current, check.releases);
 
-  return c.json({
+  return {
     ok: true as const,
     // No newer release is known only because GitHub couldn't be asked.
     checkFailed: check.failed,
     current,
     latest: releases[0]?.version ?? current,
     releases,
-  });
-});
+  };
+}
