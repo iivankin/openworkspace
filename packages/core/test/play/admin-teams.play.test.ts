@@ -292,3 +292,37 @@ test("a link opens Edit team filled in, and Back closes it", () => {
       })
   );
 });
+
+test("Back after Edit team closes leaves the team, not into Edit again", () => {
+  const { api } = adminApi(sam);
+  const dialog = role("dialog", { name: "Edit Customer care" });
+  const heading = role("heading", { name: "Customer care" });
+
+  return playApp({ url: "/admin/teams", api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* goto("/admin/teams/team_demo_support");
+      yield* play.expect(heading).toExist();
+
+      // Saved: closing went Back to the page, so Back leaves it.
+      yield* play.click(role("button", { name: "Edit" }));
+      yield* play.type(
+        inside(dialog, HtmlLocator.label("Description")),
+        "Changed"
+      );
+      yield* play.click(inside(dialog, role("button", { name: "Save team" })));
+      yield* play.expect(dialog).toBeAbsent();
+      expect(browser.url()).toBe("/admin/teams/team_demo_support");
+      yield* back;
+      expect(browser.url()).toBe("/admin/teams");
+      yield* play.expect(dialog).toBeAbsent();
+
+      // Cancelled, the same.
+      yield* goto("/admin/teams/team_demo_support");
+      yield* play.click(role("button", { name: "Edit" }));
+      yield* play.click(inside(dialog, role("button", { name: "Cancel" })));
+      yield* play.expect(dialog).toBeAbsent();
+      yield* back;
+      expect(browser.url()).toBe("/admin/teams");
+    })
+  );
+});

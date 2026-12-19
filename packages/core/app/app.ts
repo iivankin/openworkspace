@@ -39,6 +39,7 @@ import { DeviceBackground } from "./settings/device-background.ts";
 import { SettingsArea } from "./settings/settings-area.ts";
 import { ShareArea } from "./share/share-area.ts";
 import { ShellRoute } from "./shell-routes.ts";
+import { StepFind } from "./ui/dialog-route.ts";
 import { preloadLazies } from "./ui/preloaded-lazy.ts";
 
 export const AppMessage = UiSchema.TaggedEnum({
@@ -291,14 +292,8 @@ function moduleSearchOf(route: AppRoute) {
   return params.toString();
 }
 
-/** Opens the finder with `text`, or closes it (undefined): an entry of its own. */
-const stepFind = (route: AppRoute, text: string | undefined) =>
-  Router.patchSearch(
-    ShellRoute,
-    route,
-    { find: text },
-    { history: "push" }
-  ).pipe(Command.asNoop);
+/** Opens the finder with `text`, or closes it (undefined): see `StepFind`. */
+const stepFind = (text: string | undefined) => StepFind.make({ text });
 
 /** Whether the finder is open: the URL has `?find=`. */
 const findOf = (route: AppRoute) => route.search.find;
@@ -313,11 +308,11 @@ export const AppNoDeps = AppDef.make({
   }),
   update: {
     ChangedRoute: ($, { route }) => $.evolve({ route }),
-    // The finder is the URL's `?find=`: opening and closing it are steps
-    // of their own, so Back undoes either; typing replaces the entry.
-    OpenedSearch: ($) => $.run(stepFind($.model.route, "")),
-    PressedSearchKey: ($, { seed }) => $.run(stepFind($.model.route, seed)),
-    ClosedSearch: ($) => $.run(stepFind($.model.route, undefined)),
+    // The finder is the URL's `?find=`: opening it is a step Back undoes,
+    // closing it goes Back to the page; typing replaces the entry.
+    OpenedSearch: ($) => $.run(stepFind("")),
+    PressedSearchKey: ($, { seed }) => $.run(stepFind(seed)),
+    ClosedSearch: ($) => $.run(stepFind(undefined)),
     TypedSearch: ($, { text }) =>
       $.run(
         Router.patchSearch(ShellRoute, $.model.route, { find: text }).pipe(
@@ -656,7 +651,8 @@ export const App = hostModules(
       Layer.mergeAll(
         GetBootstrap.layer.pipe(Layer.provide(BootstrapClientLayer)),
         GetLaunchableApps.layer.pipe(Layer.provide(CoreClient.layer)),
-        RecheckSession.layer
+        RecheckSession.layer,
+        StepFind.layer
       )
     )
   )

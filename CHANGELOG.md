@@ -5,6 +5,14 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Fixed
+
+- Closing a dialog (Edit, a new address, a signature) or search goes back
+  to the page under it, so Back (or iOS's swipe) afterwards leaves the
+  page instead of opening the dialog again.
+
 ## 0.10.3 — 2026-12-18
 
 ### Fixed
