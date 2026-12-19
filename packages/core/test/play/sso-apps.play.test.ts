@@ -6,7 +6,7 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { follow, playApp } from "../../testing/play/app.ts";
-import { maya } from "./demo.fixture.ts";
+import { kate } from "./demo.fixture.ts";
 import {
   importedWiki,
   oidcClient,
@@ -419,9 +419,9 @@ test("an app manager cannot let an app skip consent or reach mail", () => {
     allowedScopes: ["openid", "profile"],
   });
 
-  // Maya may manage apps but is no administrator.
+  // Kate may manage apps but is no administrator.
   const { api } = ssoApi({
-    user: { ...maya, permissions: ["manage_apps"] },
+    user: { ...kate, permissions: ["manage_apps"] },
     oidcClients: [delegated],
   });
 

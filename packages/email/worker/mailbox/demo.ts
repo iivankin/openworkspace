@@ -508,7 +508,7 @@ function demoInputs(mailboxId: string) {
         messageId: "<workers@edgeworks.example>",
         from: { address: "jessica@edgeworks.example", name: "Jessica Lee" },
         to: [sam],
-        cc: [{ address: "maya@demo.example", name: "Maya Chen" }],
+        cc: [{ address: "kate@demo.example", name: "Kate Morgan" }],
         subject: "Your Workers architecture review",
         preview:
           "The per-mailbox SQLite design looks solid. Keeping raw MIME in R2 leaves the mailbox database focused.",
@@ -553,9 +553,9 @@ function demoInputs(mailboxId: string) {
       },
       {
         id: "msg_demo_03",
-        conversationId: "conv_demo_maya",
-        messageId: "<maya-update@demo>",
-        from: { address: "maya@demo.example", name: "Maya Chen" },
+        conversationId: "conv_demo_kate",
+        messageId: "<kate-update@demo>",
+        from: { address: "kate@demo.example", name: "Kate Morgan" },
         to: [sam],
         subject: "Friday launch checklist",
         preview:
@@ -766,12 +766,15 @@ function demoInputs(mailboxId: string) {
         conversationId: "conv_demo_favour",
         messageId: "<favour-4471@freemail.example>",
         // An outsider borrowing a colleague's name from a freemail account.
-        from: { address: "maya.chen.desk@freemail.example", name: "Maya Chen" },
+        from: {
+          address: "kate.morgan.desk@freemail.example",
+          name: "Kate Morgan",
+        },
         to: [sam],
         subject: "Quick favour before my next meeting",
         preview:
           "Are you at your desk? I need you to handle a small purchase for a client today and I can't take calls.",
-        body: "Hi Sam,\n\nAre you at your desk? I need you to handle a small purchase for a client today and I can't take calls — I'm in back-to-back meetings.\n\nReply here as soon as you see this and I'll send the details.\n\nMaya",
+        body: "Hi Sam,\n\nAre you at your desk? I need you to handle a small purchase for a client today and I can't take calls — I'm in back-to-back meetings.\n\nReply here as soon as you see this and I'll send the details.\n\nKate",
         ageMs: 1_500_000,
         checks: {
           direct: true,
@@ -787,7 +790,7 @@ function demoInputs(mailboxId: string) {
           authentication: {
             ip: "198.51.100.177",
             helo: "smtp-out-3.freemail.example",
-            mailFrom: "maya.chen.desk@freemail.example",
+            mailFrom: "kate.morgan.desk@freemail.example",
             spf: "pass",
             spfHelo: "pass",
             dkim: [
@@ -1131,7 +1134,7 @@ function demoInputs(mailboxId: string) {
         subject: "Re: Shared inbox notifications",
         preview:
           "Yes — notification preferences are per person and per mailbox.",
-        body: "Hi Léa,\n\nYes — notification preferences are per person and per mailbox. You can stay in the shared inbox without receiving every browser notification.\n\nBest,\nMaya",
+        body: "Hi Léa,\n\nYes — notification preferences are per person and per mailbox. You can stay in the shared inbox without receiving every browser notification.\n\nBest,\nKate",
         ageMs: 90_000_000,
         references: ["<help3@customer.demo>"],
       },
@@ -1378,7 +1381,7 @@ export function demoMailboxConversationState(mailboxId: string) {
       { id: "conv_demo_hiring", ...inbox },
       { id: "conv_demo_receipt", ...inbox },
       { id: "conv_demo_callback", mailboxState: "spam" as const },
-      { id: "conv_demo_maya", folderId: "Product" },
+      { id: "conv_demo_kate", folderId: "Product" },
       { id: "conv_demo_vertex", folderId: "Pitch Decks" },
       { id: "conv_demo_invoice", mailboxState: "archive" as const },
     ];

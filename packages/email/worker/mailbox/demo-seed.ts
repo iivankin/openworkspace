@@ -86,9 +86,9 @@ async function seedDemoAddresses(env: Env) {
           10
         ),
         address(
-          "mbx_demo_maya",
-          "maya",
-          "Maya Chen",
+          "mbx_demo_kate",
+          "kate",
+          "Kate Morgan",
           { ownerUserId: "usr_demo_member" },
           7
         ),

@@ -214,18 +214,18 @@ test("changing reply mode keeps an added Cc in the saved reply", async ({
   await cc.press("Enter");
   await form.getByRole("button", { name: "Reply mode" }).click();
   await page.getByRole("menuitem", { name: /^Reply all/u }).click();
-  const maya = form.getByRole("button", { name: "Remove maya@demo.example" });
+  const kate = form.getByRole("button", { name: "Remove kate@demo.example" });
   const legal = form.getByRole("button", { name: "Remove legal@example.net" });
-  await expect(maya).toBeVisible();
+  await expect(kate).toBeVisible();
   await expect(legal).toBeVisible();
   await page.goBack();
   await expect(form).toHaveCount(0);
   await page.goForward();
   await expect(legal).toBeVisible();
-  await expect(maya).toBeVisible();
+  await expect(kate).toBeVisible();
   await form.getByRole("button", { name: "Reply mode" }).click();
   await page.getByRole("menuitem", { name: /^Reply: jessica@/u }).click();
-  await expect(maya).toHaveCount(0);
+  await expect(kate).toHaveCount(0);
   await expect(legal).toBeVisible();
   await form.getByRole("button", { name: "Discard reply" }).click();
   await page

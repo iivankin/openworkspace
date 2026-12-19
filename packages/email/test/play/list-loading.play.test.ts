@@ -233,20 +233,20 @@ test("the finder searches the open folder, and its scopes pick what it shows", (
     Effect.gen(function* () {
       yield* play.expect(role("heading", { name: "Sent" })).toExist();
       yield* play.press("/");
-      yield* play.type(finder, "maya");
+      yield* play.type(finder, "kate");
       // The mail rows wait for a pause in typing.
       yield* TestClock.adjust("200 millis");
 
-      const person = role("option", { name: /Maya Chen\s*maya@/u });
+      const person = role("option", { name: /Kate Morgan\s*kate@/u });
       const all = role("option", { name: /^Show all mail results/u });
       yield* play.expect(person).toExist();
-      yield* play.expect(all).toHaveAccessibleName(/“maya” in Sent/u);
+      yield* play.expect(all).toHaveAccessibleName(/“kate” in Sent/u);
       expect(
         api.sent.some(
           (request) =>
             listRead(request) &&
             param(request, "folder") === "sent" &&
-            param(request, "search") === "maya"
+            param(request, "search") === "kate"
         )
       ).toBe(true);
 
@@ -263,8 +263,8 @@ test("the finder searches the open folder, and its scopes pick what it shows", (
       yield* play.expect(person).toExist();
       yield* play.expect(all).toHaveAttribute("data-highlighted", "");
       yield* play.keydown(finder, "Enter");
-      expect(browser.history.current().url).toBe(`${sent}?q=maya`);
-      yield* play.expect(text("Results for “maya”")).toExist();
+      expect(browser.history.current().url).toBe(`${sent}?q=kate`);
+      yield* play.expect(text("Results for “kate”")).toExist();
     })
   );
 });

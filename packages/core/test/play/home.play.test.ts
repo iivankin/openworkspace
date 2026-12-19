@@ -5,7 +5,7 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { follow, goto, playApp } from "../../testing/play/app.ts";
-import { demoApi, maya, sam, upToDate } from "./demo.fixture.ts";
+import { demoApi, kate, sam, upToDate } from "./demo.fixture.ts";
 
 const { role } = HtmlLocator;
 const { inside } = Locator;
@@ -89,10 +89,10 @@ for (const phone of [false, true]) {
 }
 
 test("a member's home has no administration", () =>
-  playApp({ url: "/", api: demoApi(maya, fakes) }, (play) =>
+  playApp({ url: "/", api: demoApi(kate, fakes) }, (play) =>
     Effect.gen(function* () {
       yield* play
-        .expect(role("heading", { name: /^Good \w+, Maya$/u }))
+        .expect(role("heading", { name: /^Good \w+, Kate$/u }))
         .toExist();
       yield* follow(play, accountCard);
       yield* play

@@ -7,7 +7,7 @@ import { test } from "bun:test";
 
 import { goto, playApp } from "@open-workspace/core/testing/play/app";
 import type { AppPlay, Browser } from "@open-workspace/core/testing/play/app";
-import { maya, sam } from "@open-workspace/core/testing/play/demo";
+import { kate, sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -315,7 +315,7 @@ test("edits and toggles of a shared rule preserve each other", () => {
   );
 });
 
-/** Maya, a member of the support team, with the team's mailbox only. */
+/** Kate, a member of the support team, with the team's mailbox only. */
 function memberMail(options: { canSend: boolean }) {
   const mail = new FakeMail();
 
@@ -331,7 +331,7 @@ function memberMail(options: { canSend: boolean }) {
       }))
   );
 
-  return mailApi(maya, { ...mail.fakes(), ...noBlocks });
+  return mailApi(kate, { ...mail.fakes(), ...noBlocks });
 }
 
 test("a shared mailbox member can report mail and view blocks", () => {

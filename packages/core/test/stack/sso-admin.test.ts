@@ -137,7 +137,7 @@ beforeAll(async () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        name: "Maya Anne Chen",
+        name: "Kate Anne Morgan",
         email: "sso-admin@example.test",
       }),
     })
@@ -730,9 +730,9 @@ describe("SAML entity IDs and name attributes", () => {
     );
 
     expect(attributes).toMatchObject({
-      name: "Maya Anne Chen",
-      givenName: "Maya Anne",
-      familyName: "Chen",
+      name: "Kate Anne Morgan",
+      givenName: "Kate Anne",
+      familyName: "Morgan",
     });
 
     const state = await json(

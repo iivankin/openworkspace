@@ -6,7 +6,7 @@ import { Locator } from "effect/ui/testing";
 
 import { back, follow, goto, playApp } from "../../testing/play/app.ts";
 import { adminApi } from "./admin.fixture.ts";
-import { maya, sam } from "./demo.fixture.ts";
+import { kate, sam } from "./demo.fixture.ts";
 
 const { role } = HtmlLocator;
 const { attr, inside, text } = Locator;
@@ -41,7 +41,7 @@ test("admin can edit an existing user and create recovery", () => {
       yield* follow(play, role("link", { name: "People" }));
       yield* play.type(role("searchbox", { name: "Search people" }), "sam");
       yield* play
-        .expect(role("link", { name: "Manage Maya Chen" }))
+        .expect(role("link", { name: "Manage Kate Morgan" }))
         .toBeAbsent();
       // The search is the URL's: Back from a person shows it again.
       expect(browser.url()).toBe("/admin/people?q=sam");
@@ -53,7 +53,7 @@ test("admin can edit an existing user and create recovery", () => {
         .expect(role("searchbox", { name: "Search people" }))
         .toHaveValue("sam");
       yield* play
-        .expect(role("link", { name: "Manage Maya Chen" }))
+        .expect(role("link", { name: "Manage Kate Morgan" }))
         .toBeAbsent();
 
       // Invite person has an address of its own: Back closes it.
@@ -67,9 +67,11 @@ test("admin can edit an existing user and create recovery", () => {
       expect(browser.url()).toBe("/admin/people?q=sam");
       yield* follow(play, role("link", { name: "Manage Sam Brooks" }));
       yield* follow(play, role("link", { name: "Back to list" }));
-      yield* follow(play, role("link", { name: "Manage Maya Chen" }));
+      yield* follow(play, role("link", { name: "Manage Kate Morgan" }));
       yield* play.expect(role("heading", { name: "Person" })).toExist();
-      yield* play.expect(role("button", { name: "Edit Maya Chen" })).toExist();
+      yield* play
+        .expect(role("button", { name: "Edit Kate Morgan" }))
+        .toExist();
 
       // Saving teams refreshes the directory while a permission is changed and not saved.
       const grant = role("checkbox", { name: /Manage teams/u });
@@ -139,8 +141,8 @@ test("saving permissions keeps what another admin granted meanwhile", () => {
       yield* play.click(teams);
 
       // Saving her name leaves the unsaved permission as it is.
-      yield* play.click(role("button", { name: "Edit Maya Chen" }));
-      yield* play.type(role("textbox", { name: "Name" }), "Maya Chen-Ortiz");
+      yield* play.click(role("button", { name: "Edit Kate Morgan" }));
+      yield* play.type(role("textbox", { name: "Name" }), "Kate Morgan-Ortiz");
       yield* play.click(
         inside(role("dialog"), role("button", { name: "Save changes" }))
       );
@@ -161,7 +163,7 @@ test("saving permissions keeps what another admin granted meanwhile", () => {
       yield* play.click(role("button", { name: "Save permissions" }));
       yield* play.expect(text("Permissions updated")).toExist();
       expect(api.bodies("PATCH", "/api/admin/users/usr_demo_member")).toEqual([
-        { name: "Maya Chen-Ortiz" },
+        { name: "Kate Morgan-Ortiz" },
         { permissions: ["manage_people", "manage_teams"] },
       ]);
     })
@@ -269,7 +271,7 @@ test("a disabled person can be deleted after a confirmation", () => {
 });
 
 test("a people manager sees who only an administrator can manage", () => {
-  const manager = { ...maya, permissions: ["manage_people"] };
+  const manager = { ...kate, permissions: ["manage_people"] };
   const { api, directory } = adminApi(manager);
 
   directory.users = directory.users.map((user) =>

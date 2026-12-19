@@ -221,7 +221,7 @@
   ],
   [
     "paste: our Sent message",
-    "<p>Hello <strong>Maya</strong></p><p><span data-linked-attachment-card=\"\"><a href=\"https://example.com/files/up1\">report.pdf</a></span></p><section data-forwarded-message=\"\"><strong>Forwarded message</strong><div>From: Ann</div><pre style=\"white-space:pre-wrap\">Original text</pre></section>",
+    "<p>Hello <strong>Kate</strong></p><p><span data-linked-attachment-card=\"\"><a href=\"https://example.com/files/up1\">report.pdf</a></span></p><section data-forwarded-message=\"\"><strong>Forwarded message</strong><div>From: Ann</div><pre style=\"white-space:pre-wrap\">Original text</pre></section>",
     "paste"
   ],
   [

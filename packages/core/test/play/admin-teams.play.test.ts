@@ -130,9 +130,9 @@ test("a team's save sends only this admin's change and leaves the form clean", (
       const rows = inside(list, role("listitem"));
       yield* play.expect(rows).toHaveCount(2);
 
-      // This admin takes Maya off the team: that removal alone is sent.
+      // This admin takes Kate off the team: that removal alone is sent.
       yield* play.click(
-        inside(list, role("button", { name: "Remove Maya Chen" }))
+        inside(list, role("button", { name: "Remove Kate Morgan" }))
       );
       expect(api.bodies("PATCH", path)).toEqual([
         { members: { removed: ["usr_demo_member"] } },

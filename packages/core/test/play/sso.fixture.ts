@@ -12,7 +12,7 @@ import type { Updates } from "../../shared/api/groups/admin-workspace.ts";
 import { corePermissions } from "../../shared/workspace.ts";
 import { origin } from "../../testing/play/environment.ts";
 import type { Fakes } from "../../testing/play/fake-api.ts";
-import { demoApi, domain, maya, sam } from "./demo.fixture.ts";
+import { demoApi, domain, kate, sam } from "./demo.fixture.ts";
 
 const created = "2026-12-01T10:00:00.000Z";
 
@@ -201,11 +201,11 @@ export function ssoApi(
       teamPermissions: [],
       availableScopes,
       domains: [domain],
-      users: [adminUser(sam), adminUser(maya)],
+      users: [adminUser(sam), adminUser(kate)],
       teams: [
         team("team_demo_support", "Customer care", "Answers customer mail.", [
           sam.id,
-          maya.id,
+          kate.id,
         ]),
         team(
           "team_everyone",

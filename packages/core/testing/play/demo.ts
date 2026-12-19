@@ -20,9 +20,9 @@ export const sam: SessionUser = {
   permissions: corePermissions.map((permission) => permission.id),
 };
 
-export const maya: SessionUser = {
+export const kate: SessionUser = {
   id: "usr_demo_member",
-  name: "Maya Chen",
+  name: "Kate Morgan",
   avatarId: null,
   role: "member",
   status: "active",
@@ -31,7 +31,7 @@ export const maya: SessionUser = {
 
 export const domain = "demo.example";
 
-export const people = [sam, maya];
+export const people = [sam, kate];
 
 /** The workspace's settings the session check reports. */
 export type Workspace = {

@@ -30,13 +30,13 @@ export function demoUsers() {
     },
     {
       id: "usr_demo_member",
-      name: "Maya Chen",
+      name: "Kate Morgan",
       avatarId: null,
       role: "member",
       status: "active",
       permissions: [],
       createdAt: created,
-      email: `maya@${domain}`,
+      email: `kate@${domain}`,
     },
     {
       id: "usr_demo_invited",

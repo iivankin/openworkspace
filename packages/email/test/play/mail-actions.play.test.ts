@@ -725,7 +725,7 @@ test("the header says who sent it, and its details show every address", () => {
         subject: "Quarterly numbers",
         from: { name: "Dana Vance", address: "dana@partner.example" },
         to: ["sam@demo.example"],
-        cc: ["maya@demo.example"],
+        cc: ["kate@demo.example"],
         detail: {
           replyToAddresses: ["billing@partner.example"],
           security: {
@@ -760,7 +760,7 @@ test("the header says who sent it, and its details show every address", () => {
       yield* play
         .expect(inside(list, text("billing@partner.example")))
         .toExist();
-      yield* play.expect(inside(list, text("maya@demo.example"))).toExist();
+      yield* play.expect(inside(list, text("kate@demo.example"))).toExist();
       yield* play.expect(inside(list, text("Verified sender"))).toExist();
       yield* play
         .expect(inside(list, text(" · signed by partner.example")))

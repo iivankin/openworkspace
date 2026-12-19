@@ -812,19 +812,19 @@ describe("recipient suggestions", () => {
   it("keeps the name older mail gives an address the latest mail left bare", async () => {
     const box = mailbox(mailboxId);
     await box.insertEmail(
-      incoming("msg_named_maya", {
-        fromJson: [{ address: "maya@named.example", name: "Maya Chen" }],
+      incoming("msg_named_kate", {
+        fromJson: [{ address: "kate@named.example", name: "Kate Morgan" }],
         timelineAt: new Date(Date.now() - 60_000),
       })
     );
     await box.insertEmail(
-      incoming("msg_bare_maya", {
-        ccJson: [{ address: "maya@named.example", name: null }],
+      incoming("msg_bare_kate", {
+        ccJson: [{ address: "kate@named.example", name: null }],
       })
     );
 
     const suggested = await Promise.all(
-      ["maya@named", "chen"].map(async (query) => {
+      ["kate@named", "morgan"].map(async (query) => {
         const suggestions = await api(
           `/api/mail/mailboxes/${mailboxId}/recipient-suggestions?q=${query}&limit=5`
         );
@@ -833,8 +833,8 @@ describe("recipient suggestions", () => {
       })
     );
 
-    const maya = [{ address: "maya@named.example", name: "Maya Chen" }];
-    expect(suggested).toEqual([maya, maya]);
+    const kate = [{ address: "kate@named.example", name: "Kate Morgan" }];
+    expect(suggested).toEqual([kate, kate]);
   });
 });
 

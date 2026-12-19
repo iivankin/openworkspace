@@ -275,7 +275,7 @@ test("a conversation opens with its header where it stays", async ({
   });
 
   await page.route(
-    "**/api/mail/conversations/conv_demo_maya?*",
+    "**/api/mail/conversations/conv_demo_kate?*",
     async (route) => {
       await held;
       await route.continue();
@@ -300,7 +300,7 @@ test("a conversation opens with its header where it stays", async ({
     scope.getByRole("heading", { name: "Friday launch checklist" });
 
   const sender = (scope: Locator) =>
-    scope.getByText("Maya Chen", { exact: true });
+    scope.getByText("Kate Morgan", { exact: true });
 
   await row.click();
   await expect(sender(loading)).toBeVisible();
@@ -1407,7 +1407,7 @@ test("reopens a cached conversation while its saved reply refreshes", async ({
     data: {
       kind: "reply",
       sourceEmailId: "msg_demo_03",
-      conversationId: "conv_demo_maya",
+      conversationId: "conv_demo_kate",
       expectedVersion: 0,
       replyMode: "reply",
       bodyText: "My first reply",
@@ -1422,7 +1422,7 @@ test("reopens a cached conversation while its saved reply refreshes", async ({
       draftLists.push(request.url());
     }
   });
-  const path = "/mail/mbx_demo_personal/inbox/conv_demo_maya";
+  const path = "/mail/mbx_demo_personal/inbox/conv_demo_kate";
 
   const reply = (tab: Page) =>
     tab.getByRole("textbox", { name: "Reply", exact: true });
@@ -1451,7 +1451,7 @@ test("reopens a cached conversation while its saved reply refreshes", async ({
   });
 
   await page.route(
-    "**/api/mail/conversations/conv_demo_maya?*",
+    "**/api/mail/conversations/conv_demo_kate?*",
     async (route) => {
       await held;
       await route.continue();
@@ -1894,14 +1894,14 @@ test("shared mailbox reads only visible messages and shows every viewer", async 
     firstMessage.getByRole("button", { name: "Reply to this message" })
   ).toBeVisible();
 
-  const mayaContext = await browser.newContext({
+  const kateContext = await browser.newContext({
     baseURL: new URL(page.url()).origin,
   });
 
-  const mayaPage = await mayaContext.newPage();
-  await mayaPage.goto("/");
+  const katePage = await kateContext.newPage();
+  await katePage.goto("/");
 
-  const loginStatus = await mayaPage.evaluate(async () => {
+  const loginStatus = await katePage.evaluate(async () => {
     const response = await fetch("/api/auth/mock/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1912,17 +1912,19 @@ test("shared mailbox reads only visible messages and shows every viewer", async 
   });
 
   expect(loginStatus).toBe(200);
-  await mayaPage.goto("/mail/mbx_demo_support");
-  await mayaPage
+  await katePage.goto("/mail/mbx_demo_support");
+  await katePage
     .getByRole("button", { name: "Open Shared inbox notifications" })
     .click();
   await expect(
-    mayaPage.locator('[data-message-id="msg_demo_10"]').getByText(/Maya Chen/u)
+    katePage
+      .locator('[data-message-id="msg_demo_10"]')
+      .getByText(/Kate Morgan/u)
   ).toBeVisible();
-  await mayaContext.close();
+  await kateContext.close();
 
   await expect(
-    firstMessage.getByText("Viewed by Sam Brooks and Maya Chen")
+    firstMessage.getByText("Viewed by Sam Brooks and Kate Morgan")
   ).toBeVisible({ timeout: 10_000 });
 
   await page
@@ -3161,13 +3163,15 @@ test("offers Reply and Reply all on a group message", async ({ page }) => {
   await message.getByRole("button", { name: "Reply to this message" }).click();
   await replyForm.getByRole("button", { name: "Cc", exact: true }).click();
   const replyCc = replyForm.getByRole("combobox", { name: "Cc recipients" });
-  await replyCc.fill("maya");
-  // The demo also has an outsider using Maya's name; pick her real address.
+  await replyCc.fill("kate");
+  // The demo also has an outsider using Kate's name; pick her real address.
   await page
-    .getByRole("option", { name: /Maya Chen maya@demo\.example/u })
+    .getByRole("option", { name: /Kate Morgan kate@demo\.example/u })
     .click();
-  await expect(replyForm.getByText("Maya Chen", { exact: true })).toBeVisible();
-  await replyForm.getByRole("button", { name: /Remove maya@/u }).click();
+  await expect(
+    replyForm.getByText("Kate Morgan", { exact: true })
+  ).toBeVisible();
+  await replyForm.getByRole("button", { name: /Remove kate@/u }).click();
 
   const replyUploadCreated = page.waitForResponse(
     (response) =>

@@ -1051,9 +1051,9 @@
     {
       "name": "paste: our Sent message",
       "kind": "paste",
-      "input": "<p>Hello <strong>Maya</strong></p><p><span data-linked-attachment-card=\"\"><a href=\"https://example.com/files/up1\">report.pdf</a></span></p><section data-forwarded-message=\"\"><strong>Forwarded message</strong><div>From: Ann</div><pre style=\"white-space:pre-wrap\">Original text</pre></section>",
-      "html": "<p>Hello <strong>Maya</strong></p><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/files/up1\">report.pdf</a></p><p><strong>Forwarded message</strong></p><p>From: Ann</p><p>Original text</p>",
-      "plain": "Hello Maya\n\nreport.pdf (https://example.com/files/up1)\n\nForwarded message\n\nFrom: Ann\n\nOriginal text"
+      "input": "<p>Hello <strong>Kate</strong></p><p><span data-linked-attachment-card=\"\"><a href=\"https://example.com/files/up1\">report.pdf</a></span></p><section data-forwarded-message=\"\"><strong>Forwarded message</strong><div>From: Ann</div><pre style=\"white-space:pre-wrap\">Original text</pre></section>",
+      "html": "<p>Hello <strong>Kate</strong></p><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/files/up1\">report.pdf</a></p><p><strong>Forwarded message</strong></p><p>From: Ann</p><p>Original text</p>",
+      "plain": "Hello Kate\n\nreport.pdf (https://example.com/files/up1)\n\nForwarded message\n\nFrom: Ann\n\nOriginal text"
     },
     {
       "name": "paste: forged atoms",

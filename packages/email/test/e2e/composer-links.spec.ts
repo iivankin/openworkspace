@@ -9,7 +9,7 @@ test("sends a named link and a link inserted at the cursor in both mail formats"
   await page.getByRole("button", { name: "New message" }).click();
   const composer = page.getByRole("dialog", { name: "New message" });
   const to = composer.getByRole("combobox", { name: "To recipients" });
-  await to.fill("maya@demo.example");
+  await to.fill("kate@demo.example");
   await to.press("Enter");
   await composer
     .getByRole("textbox", { name: "Subject" })

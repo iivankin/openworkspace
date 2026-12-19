@@ -3,7 +3,7 @@ export {
   demoApi,
   demoWorkspace,
   domain,
-  maya,
+  kate,
   people,
   sam,
   scopes,

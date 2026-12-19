@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 
 import { follow, goto, playApp } from "@open-workspace/core/testing/play/app";
-import { maya, sam } from "@open-workspace/core/testing/play/demo";
+import { kate, sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -136,8 +136,8 @@ function setup(user = sam) {
 }
 
 test("a mail webhook names its mailboxes and says when one stops", () => {
-  // Maya manages webhooks and can open the hooks mailbox.
-  const { api, hooks } = setup({ ...maya, permissions: ["manage_webhooks"] });
+  // Kate manages webhooks and can open the hooks mailbox.
+  const { api, hooks } = setup({ ...kate, permissions: ["manage_webhooks"] });
 
   const resume = role("button", { name: "Resume delivery with my access" });
 
@@ -193,7 +193,7 @@ test("a mail webhook names its mailboxes and says when one stops", () => {
       yield* follow(play, role("link", { name: /Help desk/u }));
       expect(browser.path()).toBe("/admin/webhooks/whk_1");
 
-      // Maya saved it, then left the team: the administrator resumes it.
+      // Kate saved it, then left the team: the administrator resumes it.
       api.user = sam;
       hooks.lost.add(hooksMailbox.id);
       const page = yield* browser.reload();

@@ -171,7 +171,7 @@ export function demoConversations() {
     conversation({
       id: "conv_demo_offsite",
       subject: "Venue shortlist for the offsite",
-      from: { name: "Maya Chen", address: "maya@demo.example" },
+      from: { name: "Kate Morgan", address: "kate@demo.example" },
       body: "Here are the three venues we liked.",
       at: "2026-12-04T10:00:00.000Z",
       unread: true,
@@ -203,9 +203,9 @@ export function demoConversations() {
       state: "archive",
     }),
     conversation({
-      id: "conv_demo_maya",
+      id: "conv_demo_kate",
       subject: "Friday launch checklist",
-      from: { name: "Maya Chen", address: "maya@demo.example" },
+      from: { name: "Kate Morgan", address: "kate@demo.example" },
       at: "2026-11-25T10:00:00.000Z",
       folderId: "fld_product",
     }),
