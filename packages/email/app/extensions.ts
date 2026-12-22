@@ -21,6 +21,8 @@ import type { IconNode } from "lucide";
 export type {
   AttachmentAction,
   AttachmentActionContext,
+  EveryMessageCard,
+  EveryMessageCardProps,
   MailAction,
   MailAttachment,
   MessageAction,

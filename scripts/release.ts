@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Publishes @open-workspace/core, email and create to npm, in that order
- * (email takes core as a peer, create scaffolds both), for the release
+ * Publishes @open-workspace/core, email, calendar and create to npm, in that
+ * order (email takes core as a peer, calendar both, create scaffolds them
+ * all), for the release
  * workflow (.github/workflows/release.yml).
  *
  *   bun scripts/release.ts --tag v0.4.0 [--check | --dry-run | --notes]
@@ -25,6 +26,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import calendarManifest from "../packages/calendar/package.json" with { type: "json" };
 import coreManifest from "../packages/core/package.json" with { type: "json" };
 import createManifest from "../packages/create/package.json" with { type: "json" };
 import { versions } from "../packages/create/templates.ts";
@@ -61,6 +63,7 @@ type Manifest = {
 const manifests: { dir: string; manifest: Manifest }[] = [
   { dir: path.join(root, "packages/core"), manifest: coreManifest },
   { dir: path.join(root, "packages/email"), manifest: emailManifest },
+  { dir: path.join(root, "packages/calendar"), manifest: calendarManifest },
   { dir: path.join(root, "packages/create"), manifest: createManifest },
 ];
 
@@ -92,6 +95,16 @@ if (email.peerDependencies?.["@open-workspace/core"] !== version) {
   problems.push(
     `@open-workspace/email takes core ${email.peerDependencies?.["@open-workspace/core"]} as a peer, not ${version}`
   );
+}
+
+const calendar: Manifest = calendarManifest;
+
+for (const peer of ["@open-workspace/core", "@open-workspace/email"]) {
+  if (calendar.peerDependencies?.[peer] !== version) {
+    problems.push(
+      `@open-workspace/calendar takes ${peer} ${calendar.peerDependencies?.[peer]} as a peer, not ${version}`
+    );
+  }
 }
 
 if (versions.openWorkspace !== version) {

@@ -7,6 +7,7 @@ import type { IconNode } from "lucide";
 
 import type { WebhookEventDeclaration } from "../../shared/webhooks.ts";
 import type { D1Bookmark } from "../services/d1-bookmark.ts";
+import type { ModuleSeeds } from "../services/module-seeds.ts";
 
 /**
  * What a screen gets from the app: where it is, and who is looking.
@@ -64,8 +65,15 @@ export type HostedProvider = HostedProviders[keyof HostedProviders];
 /** What the modules' hosted providers share with every screen. */
 export type HostedShared = Component.Shared.Of<HostedProvider>;
 
-/** The services the app gives hosted providers and Layers: the HTTP client, the D1 bookmark, the Router. */
-export type HostServices = HttpClient.HttpClient | D1Bookmark | Router.Services;
+/**
+ * The services the app gives hosted providers and Layers: the HTTP client,
+ * the D1 bookmark, the Router, and the modules' parts of /api/bootstrap.
+ */
+export type HostServices =
+  | HttpClient.HttpClient
+  | D1Bookmark
+  | ModuleSeeds
+  | Router.Services;
 
 /**
  * What the host provides above every screen: the toast stack, the browser's

@@ -314,6 +314,16 @@ module offers a feature, the deploy fails. Mail (`email`) offers these:
 | `classification` | Catches spam and sorts incoming mail into folders     |
 | `translation`    | Translates messages and attachments when someone asks |
 
+Calendar (`calendar`) offers one:
+
+| Feature       | What it does                                                                                              |
+| ------------- | --------------------------------------------------------------------------------------------------------- |
+| `mail_events` | Finds the appointment an incoming message names (a booking, a visit, a flight) to offer "Add to calendar" |
+
+Messages with schema.org markup (most booking and ticket mail) get the card
+without it. The model reads every other incoming message, except spam and
+invitations.
+
 Each enabled feature sets `provider` (a name from `ai.providers`), `model`, and
 optionally `reasoning`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
 `max`, or `provider-default`.

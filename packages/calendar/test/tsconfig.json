@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "paths": {
+      "#backup-schema": ["../../core/shared/backup-schema.ts"]
+    }
+  },
+  "include": [
+    "./**/*.ts",
+    "../worker/bindings.d.ts",
+    "../../email/worker/bindings.d.ts"
+  ],
+  "exclude": ["play"]
+}

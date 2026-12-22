@@ -15,19 +15,23 @@ const WithSteps = Schema.Struct({
 });
 
 /**
- * The history entry each key's opening pushed, per Router: closing from that
- * entry goes Back to the page under it, so Back afterwards doesn't open it
- * again (iOS's swipe and the back button land on the page before).
+ * The history entry each key's opening pushed, per Router, by its index and
+ * URL: closing from that entry goes Back to the page under it, so Back
+ * afterwards doesn't open it again (iOS's swipe and the back button land on
+ * the page before). After Back and a new page, another entry has the same
+ * index; its URL tells it apart, and closing there stays put.
  */
-const openedAt = new WeakMap<object, Map<StepKey, number>>();
+type Pushed = { readonly index: number; readonly url: string };
+
+const openedAt = new WeakMap<object, Map<StepKey, Pushed>>();
 
 const step = (
   router: Router.Router,
   key: StepKey,
   value: string | undefined
 ) => {
-  const { route, index } = router.location();
-  const pushed = openedAt.get(router) ?? new Map<StepKey, number>();
+  const { route, index, url } = router.location();
+  const pushed = openedAt.get(router) ?? new Map<StepKey, Pushed>();
 
   openedAt.set(router, pushed);
 
@@ -38,7 +42,8 @@ const step = (
   if (open === value) return Effect.void;
 
   if (value === undefined) {
-    const back = pushed.get(key) === index;
+    const entry = pushed.get(key);
+    const back = entry?.index === index && entry.url === url;
 
     pushed.delete(key);
 
@@ -50,17 +55,33 @@ const step = (
           .pipe(Effect.asVoid);
   }
 
-  // Switching one dialog for another replaces it: closing still goes Back once.
+  // Switching one dialog for another (or typing in the finder) replaces
+  // the entry: closing still goes Back once.
   if (open !== undefined) {
+    const entry = pushed.get(key);
+
     return router
       .patchSearch(route, { [key]: value }, { history: "replace" })
-      .pipe(Effect.asVoid);
+      .pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (entry?.index === index && entry.url === url) {
+              pushed.set(key, { index, url: router.location().url });
+            }
+          })
+        ),
+        Effect.asVoid
+      );
   }
 
   return router.patchSearch(route, { [key]: value }, { history: "push" }).pipe(
     Effect.tap((outcome) =>
       Effect.sync(() => {
-        if (outcome === "navigated") pushed.set(key, router.location().index);
+        if (outcome === "navigated") {
+          const { index: at, url: where } = router.location();
+
+          pushed.set(key, { index: at, url: where });
+        }
       })
     ),
     Effect.asVoid

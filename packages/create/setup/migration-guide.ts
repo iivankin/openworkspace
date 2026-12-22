@@ -31,9 +31,16 @@ function shellWord(value: string) {
     : `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
-export async function migrationGuide(ui: Ui, url: string, primary: string) {
+export async function migrationGuide(
+  ui: Ui,
+  url: string,
+  primary: string,
+  mail: boolean
+) {
   const source = await ui.select({
-    message: "Bring people, single sign-on apps or mail from somewhere else?",
+    message: mail
+      ? "Bring people, single sign-on apps or mail from somewhere else?"
+      : "Bring people or single sign-on apps from somewhere else?",
     initialValue: "skip",
     options: [
       { value: "skip", label: "Skip for now" },
@@ -59,9 +66,13 @@ export async function migrationGuide(ui: Ui, url: string, primary: string) {
         label: "SAML app metadata",
         hint: "One service provider XML file",
       },
-      { value: "fastmail", label: "Fastmail mailbox" },
-      { value: "imap", label: "IMAP mailbox" },
-      { value: "mbox", label: "Mbox or Google Takeout" },
+      ...(mail
+        ? [
+            { value: "fastmail", label: "Fastmail mailbox" },
+            { value: "imap", label: "IMAP mailbox" },
+            { value: "mbox", label: "Mbox or Google Takeout" },
+          ]
+        : []),
       { value: "backup", label: "OpenWorkspace backup" },
     ],
   });

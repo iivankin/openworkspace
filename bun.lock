@@ -40,6 +40,42 @@
         "typescript": "7.0.2",
       },
     },
+    "packages/calendar": {
+      "name": "@open-workspace/calendar",
+      "version": "0.10.4",
+      "dependencies": {
+        "lucide": "1.89.0",
+        "postal-mime": "4.2.1",
+      },
+      "devDependencies": {
+        "@alchemy.run/cloudflare": "2.0.0-beta.88",
+        "@alchemy.run/test": "2.0.0-beta.88",
+        "@effect/platform-bun": "4.2.1",
+        "@effect/platform-node": "4.2.1",
+        "@open-workspace/core": "workspace:*",
+        "@open-workspace/email": "workspace:*",
+        "@types/bun": "1.4.5",
+        "@types/node": "26.6.11",
+        "alchemy": "2.0.0-beta.88",
+        "drizzle-kit": "0.31.11",
+        "drizzle-orm": "0.45.4",
+        "effect": "4.2.1",
+        "hono": "4.13.23",
+        "typescript": "7.0.2",
+        "vite": "8.4.1",
+        "zod": "4.6.7",
+      },
+      "peerDependencies": {
+        "@alchemy.run/cloudflare": "2.0.0-beta.88",
+        "@open-workspace/core": "0.10.4",
+        "@open-workspace/email": "0.10.4",
+        "alchemy": "2.0.0-beta.88",
+        "drizzle-orm": "^0.45.4",
+        "effect": "4.2.1",
+        "hono": "^4.13.23",
+        "zod": "^4.6.7",
+      },
+    },
     "packages/core": {
       "name": "@open-workspace/core",
       "version": "0.10.4",
@@ -540,6 +576,8 @@
     "@nodelib/fs.stat": ["@nodelib/fs.stat@2.0.5", "", {}, "sha512-RkhPPp2zrqDAQA/2jNhnztcPAlv64XdhIp7a7454A5ovI7Bukxgt7MX7udwAu3zg1DcpPU0rz3VV1SeaqvY4+A=="],
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
+
+    "@open-workspace/calendar": ["@open-workspace/calendar@workspace:packages/calendar"],
 
     "@open-workspace/core": ["@open-workspace/core@workspace:packages/core"],
 

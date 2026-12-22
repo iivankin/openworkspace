@@ -231,9 +231,11 @@ export default defineConfig({
       // declared by merging into one interface, which a type alias can't do.
       files: [
         "packages/core/app/modules/contract.ts",
+        "packages/core/worker/module-services.ts",
         "packages/email/app/client.ts",
         "packages/email/app/extensions.ts",
         "packages/email/app/slots.ts",
+        "packages/email/worker/module-services.ts",
       ],
       rules: {
         "typescript/consistent-type-definitions": "off",
@@ -255,8 +257,13 @@ export default defineConfig({
     },
     {
       // `import type {} from "@open-workspace/email/client"` brings in the
-      // slots' declaration merging without importing a name or any code.
-      files: ["packages/*/app/**", "examples/*/modules/*/app/**"],
+      // slots' declaration merging without importing a name or any code;
+      // mail's module API does the same for its `moduleServices`.
+      files: [
+        "packages/*/app/**",
+        "examples/*/modules/*/app/**",
+        "packages/email/worker/module-api.ts",
+      ],
       rules: {
         "import/no-empty-named-blocks": "off",
         "unicorn/require-module-specifiers": "off",
@@ -268,6 +275,7 @@ export default defineConfig({
       files: [
         "packages/*/app/**",
         "packages/*/shared/api/**",
+        "packages/*/shared/api.ts",
         "examples/*/modules/*/app/**",
         "examples/*/modules/*/shared/**",
       ],

@@ -545,6 +545,21 @@ textarea.input {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+.secret-details {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.secret-details dt,
+.secret-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.secret-details dd {
+  margin: 0;
+}
 .secret-dlg footer {
   display: flex;
   justify-content: flex-end;
@@ -582,6 +597,18 @@ textarea.input {
   padding: 0;
   display: grid;
   gap: 8px;
+  /* A fieldset is as wide as its longest line unless told otherwise. */
+  min-width: 0;
+}
+/* Checkboxes listed straight in a group, as an app password's resources. */
+.events > .group > .pick {
+  padding: 12px 14px;
+}
+.events > .group > .pick + .pick {
+  border-top: 1px solid var(--line);
+}
+.pick .grow small.code {
+  overflow-wrap: anywhere;
 }
 .events > legend {
   padding: 0;

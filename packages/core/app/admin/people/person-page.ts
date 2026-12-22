@@ -22,6 +22,7 @@ import {
   UsersRound,
 } from "lucide";
 
+import type { AppPassword } from "../../../shared/api/groups/account.ts";
 import type {
   AdminPermission,
   AdminSession,
@@ -59,7 +60,9 @@ import { addToast } from "../../ui/toast.ts";
 import {
   AdminStateTag,
   GetAdminState,
+  GetPersonAppPasswords,
   GetPersonSessions,
+  PersonAppPasswordsTag,
   PersonSessionsTag,
 } from "../admin-queries.ts";
 import {
@@ -78,7 +81,12 @@ export class UpdatePerson extends UiHttpApi.CommandService<UpdatePerson>()(
     client: CoreClient,
     group: "adminPeople",
     endpoint: "updateUser",
-    invalidates: () => [AdminStateTag, PersonSessionsTag],
+    // Disabling someone ends their sessions and app passwords.
+    invalidates: () => [
+      AdminStateTag,
+      PersonSessionsTag,
+      PersonAppPasswordsTag,
+    ],
   }
 ) {}
 
@@ -129,6 +137,18 @@ export class SignOutPersonSession extends UiHttpApi.CommandService<SignOutPerson
   }
 ) {}
 
+/** DELETE /api/admin/users/:userId/app-passwords/:id */
+export class RevokePersonAppPassword extends UiHttpApi.CommandService<RevokePersonAppPassword>()(
+  "admin/RevokePersonAppPassword",
+  {
+    api: CoreApi,
+    client: CoreClient,
+    group: "adminPeople",
+    endpoint: "revokeUserAppPassword",
+    invalidates: () => [PersonAppPasswordsTag],
+  }
+) {}
+
 /** Loads the directory again after its refresh failed. */
 const RetryDirectory = RefetchQuery("admin/RetryDirectory", GetAdminState);
 
@@ -158,6 +178,11 @@ const Confirm = Schema.Union([
     _tag: Schema.Literal("SignOut"),
     sessionId: Schema.String,
     label: Schema.String,
+  }),
+  Schema.Struct({
+    _tag: Schema.Literal("RevokeAppPassword"),
+    id: Schema.String,
+    name: Schema.String,
   }),
 ]);
 
@@ -189,6 +214,8 @@ export const PersonMessage = UiSchema.TaggedEnum({
   ClickedRevokeInvitation: {},
   ClickedDelete: {},
   ClickedSignOut: { sessionId: Schema.String, label: Schema.String },
+  ClickedRevokeAppPassword: { id: Schema.String, name: Schema.String },
+  SucceededRevokeAppPassword: { name: Schema.String },
   RequestedCloseConfirmDialog: {},
   ClickedConfirm: {},
   SucceededDeletePerson: {},
@@ -314,6 +341,10 @@ export const PersonPageNoDeps = Html.component({
     },
     sessions: {
       query: GetPersonSessions,
+      args: ({ props }) => ({ params: { userId: props.personId } }),
+    },
+    appPasswords: {
+      query: GetPersonAppPasswords,
       args: ({ props }) => ({ params: { userId: props.personId } }),
     },
   },
@@ -485,6 +516,13 @@ export const PersonPageNoDeps = Html.component({
     ClickedDelete: ($) => $.evolve({ confirming: { _tag: "Delete" } }),
     ClickedSignOut: ($, { sessionId, label }) =>
       $.evolve({ confirming: { _tag: "SignOut", sessionId, label } }),
+    ClickedRevokeAppPassword: ($, { id, name }) =>
+      $.evolve({ confirming: { _tag: "RevokeAppPassword", id, name } }),
+    SucceededRevokeAppPassword: ($, { name }) =>
+      $.send(
+        ToastProvider,
+        addToast("app-password-revoked", `${name} signed out`)
+      ),
     RequestedCloseConfirmDialog: ($) => $.evolve({ confirming: null }),
     ClickedConfirm: ($) => {
       const { confirming } = $.model;
@@ -536,6 +574,25 @@ export const PersonPageNoDeps = Html.component({
               Command.match({
                 onSuccess: ({ current }) =>
                   PersonMessage.SucceededSignOutSession({ current }),
+                onFailure: (error) =>
+                  PersonMessage.FailedSignOutSession({
+                    message: failureMessage(error),
+                  }),
+              })
+            )
+          );
+        }
+
+        case "RevokeAppPassword": {
+          const { name } = confirming;
+
+          return $.evolve({ confirming: null, error: null }).run(
+            RevokePersonAppPassword.make({
+              params: { userId: id, id: confirming.id },
+            }).pipe(
+              Command.match({
+                onSuccess: () =>
+                  PersonMessage.SucceededRevokeAppPassword({ name }),
                 onFailure: (error) =>
                   PersonMessage.FailedSignOutSession({
                     message: failureMessage(error),
@@ -682,6 +739,7 @@ export const PersonPageNoDeps = Html.component({
             person,
             h.props,
             h.queries.sessions,
+            h.queries.appPasswords,
             RefreshFailed(h, {
               message: "Couldn’t refresh the directory.",
               busy: h.isRunning(RetryDirectory),
@@ -723,7 +781,15 @@ export const PersonPageNoDeps = Html.component({
           );
         }
 
-        return personView(h, model, state, person, h.props, h.queries.sessions);
+        return personView(
+          h,
+          model,
+          state,
+          person,
+          h.props,
+          h.queries.sessions,
+          h.queries.appPasswords
+        );
       },
     }),
 });
@@ -752,6 +818,11 @@ type Sessions = AsyncResult.AsyncResult<
   unknown
 >;
 
+type AppPasswordsResult = AsyncResult.AsyncResult<
+  { readonly passwords: readonly AppPassword[] },
+  unknown
+>;
+
 function personView(
   h: Html.H<Msg>,
   model: Model,
@@ -759,6 +830,7 @@ function personView(
   person: AdminUser,
   props: Props,
   sessions: Sessions,
+  appPasswords: AppPasswordsResult,
   refreshFailed: ReturnType<typeof RefreshFailed<Msg>> | null = null
 ) {
   const actor = props.user;
@@ -850,6 +922,7 @@ function personView(
       busy
     ),
     manageable && sessionsCard(h, sessions),
+    manageable && appPasswordsCard(h, appPasswords),
     editDialog(h, model, editing(props), person, self),
     ConfirmDialog(h, {
       key: "confirm",
@@ -859,19 +932,25 @@ function personView(
           ? `Revoke the invitation for ${person.name}?`
           : model.confirming?._tag === "Delete"
             ? `Delete ${person.name} for good?`
-            : `Sign out ${model.confirming?._tag === "SignOut" ? model.confirming.label : "this session"}?`,
+            : model.confirming?._tag === "RevokeAppPassword"
+              ? `Revoke the app password “${model.confirming.name}”?`
+              : `Sign out ${model.confirming?._tag === "SignOut" ? model.confirming.label : "this session"}?`,
       detail:
         model.confirming?._tag === "RevokeInvitation"
           ? "This disables the account and the invitation link stops working."
           : model.confirming?._tag === "Delete"
             ? erasureCopy()
-            : `${person.name} is signed out on that device and has to sign in again.`,
+            : model.confirming?._tag === "RevokeAppPassword"
+              ? `The app that uses it is signed out. ${person.name} needs a new app password to sign it in again.`
+              : `${person.name} is signed out on that device and has to sign in again.`,
       confirm:
         model.confirming?._tag === "RevokeInvitation"
           ? "Revoke invitation"
           : model.confirming?._tag === "Delete"
             ? "Delete person"
-            : "Sign out",
+            : model.confirming?._tag === "RevokeAppPassword"
+              ? "Revoke"
+              : "Sign out",
       danger: true,
       busy,
       onConfirm: PersonMessage.ClickedConfirm(),
@@ -1210,6 +1289,60 @@ function sessionsCard(
     );
 }
 
+/** The person's app passwords, when they have any: what each reaches, and revoking one. */
+function appPasswordsCard(h: Html.H<Msg>, passwords: AppPasswordsResult) {
+  return AsyncResult.match(passwords, {
+    onInitial: () => null,
+    onFailure: () =>
+      h.section
+        .class("person-sessions")
+        .attr("aria-label", "App passwords")
+        .children(h.h5("App passwords"), LoadFailed(h, "their app passwords")),
+    onSuccess: ({ value }) =>
+      value.passwords.length === 0
+        ? null
+        : h.section
+            .class("person-sessions")
+            .attr("aria-label", "App passwords")
+            .children(
+              h.h5("App passwords"),
+              Group(h).children(
+                value.passwords.map((password) =>
+                  Row(h, {
+                    key: password.id,
+                    lead: h.span.class("ic2").children(Icon(h, KeyRound)),
+                    title: password.name,
+                    detail: [
+                      password.resources
+                        .map((resource) => resource.name)
+                        .join(", "),
+                      password.lastUsedAt === null
+                        ? "Never used"
+                        : `Last used ${formatDateTime(password.lastUsedAt)}`,
+                    ]
+                      .filter((part) => part !== "")
+                      .join(". "),
+                    trail: h.button
+                      .class("link link-danger")
+                      .attrs({
+                        type: "button",
+                        "aria-label": `Revoke ${password.name}`,
+                      })
+                      .on(
+                        "click",
+                        PersonMessage.ClickedRevokeAppPassword({
+                          id: password.id,
+                          name: password.name,
+                        })
+                      )
+                      .children("Revoke"),
+                  })
+                )
+              )
+            ),
+  });
+}
+
 /** Whether Edit is open: the URL's `?dialog=edit`. */
 const editing = (props: { readonly context: AdminContext }) =>
   dialogOf(props.context.route) === "edit";
@@ -1277,11 +1410,13 @@ export const PersonPage = PersonPageNoDeps.pipe(
     Layer.mergeAll(
       GetAdminState.layer,
       GetPersonSessions.layer,
+      GetPersonAppPasswords.layer,
       UpdatePerson.layer,
       CreateAccessLink.layer,
       DeletePerson.layer,
       ChangePersonTeams.layer,
-      SignOutPersonSession.layer
+      SignOutPersonSession.layer,
+      RevokePersonAppPassword.layer
     ).pipe(Layer.provide(CoreClient.layer), Layer.merge(StepDialog.layer))
   )
 );

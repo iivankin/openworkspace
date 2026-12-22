@@ -304,6 +304,8 @@ on: {
   `data`.
 - A failed handler is retried with backoff, up to five attempts. It may also
   run twice for one event, so use `event.id` to do the work once.
+- A handler for the events of a module the workspace doesn't install never
+  runs, and doesn't fail the deploy.
 
 ### MCP events
 
@@ -414,6 +416,42 @@ const { messageId } = await sendMail(env, {
   message's raw MIME, with every part (an invitation's `text/calendar`, say),
   or null for a sent or deleted one.
 
+### Without needing mail
+
+A module that works without mail, like the calendar, doesn't import
+`@open-workspace/email/module`. It reads mail's functions from core when mail
+is installed, and lists `@open-workspace/email` as an optional peer
+dependency (`peerDependenciesMeta`):
+
+```ts
+import { moduleServices } from "@open-workspace/core/module";
+// Types only: declares mail's services, and bundles no mail code.
+import type {} from "@open-workspace/email/module";
+
+const mail = moduleServices("email"); // undefined without mail
+
+if (mail) {
+  try {
+    await mail.sendMail(env, message);
+  } catch (error) {
+    if (!mail.isMailSendError(error)) throw error;
+  }
+}
+```
+
+`mail` has `sendMail`, `sendingMailboxes`, `mailboxAccessOf`,
+`readReceivedMessage`, `mailEventData` and `isMailSendError`. A module offers
+its own the same way: `services` in its `WorkspaceModule`, with the type
+declared in core's `ModuleServices` interface:
+
+```ts
+declare module "@open-workspace/core/module" {
+  interface ModuleServices {
+    email: MailServices;
+  }
+}
+```
+
 ## Push notifications
 
 People turn notifications on per browser under **Settings → Notifications**.
@@ -482,6 +520,44 @@ const davRoutes = new Hono<AppEnv>().use("/dav/*", async (c, next) => {
   start if a path isn't lowercase segments, overlaps core's (`/api`, `/mcp`,
   `/oauth`, `/.well-known`, …) or another resource, has no route in the
   module's `routes`, or the module has no `oauthScopes`.
+
+### App passwords
+
+Some apps can't sign in with OAuth: Apple Calendar and Contacts send a user
+name and password with Basic auth. A resource takes app passwords with
+`appPasswords: true`:
+
+```ts
+protectedResources: [
+  { path: "/dav", name: "Acme calendar (CalDAV)", appPasswords: true },
+],
+```
+
+```ts
+const identity = await resourceAccessToken(c, "/dav");
+
+if (!identity) {
+  const headers = new Headers();
+
+  for (const challenge of resourceChallenges(c, "/dav")) {
+    headers.append("www-authenticate", challenge);
+  }
+
+  return new Response("Sign in", { status: 401, headers });
+}
+```
+
+- The person makes a password in Settings → App passwords and chooses the
+  resources it may use. They sign in with their address as the user name.
+- `resourceAccessToken` then accepts Basic auth with such a password, as well
+  as Bearer tokens. The identity carries every module scope the person may
+  use, and `appPasswordId` names the password.
+- `resourceChallenges` adds a Basic challenge to the Bearer one. Apps only
+  send a password when they are offered Basic.
+- Only a hash of each password is kept, and the password is shown once.
+  Revoking it, disabling the person or recovering their account signs the
+  app out. An administrator who manages the person can revoke one from
+  their page in People.
 
 ## Backups
 
@@ -672,8 +748,8 @@ SubmittedNoteForm: ($) =>
   over the module's own `Route.union`.
 - `home` replaces core's Home (the first module with one wins), and
   `homePanels` add panels under the account card on core's Home. Core's
-  Home is shown only with three widgets or more (every module's panels,
-  and "Your apps" when the person has any; the account card doesn't count); with fewer,
+  Home is shown only with two panels or more (from every module; the account
+  card and "Your apps" don't count); with fewer,
   "/" opens the first module's `app.path` and the rail has no Home.
 - `finderSources` add a scope to the finder, the app's one search (the
   rail's Search, `/`, a phone's search circle). A source's `search(text,
@@ -736,7 +812,13 @@ declare module "@open-workspace/core/ui" {
 ```
 
 - To save a request when the app opens, `bootstrap.load` on `WorkspaceModule`
-  returns what the first screen needs; the screen gets it as `seed`.
+  returns what the first screen needs, read with the session check. The
+  module's query fetchers take it from `ModuleSeeds`
+  (`@open-workspace/core/ui`): `take(module, key)` gives the module's part
+  the first time `key` asks, within 20 seconds of the check, and nothing
+  after, so a later fetch or a refetch after a change asks the server. Mail
+  starts its mailbox list, folders and first page this way. The screen also
+  gets it as `seed`.
 
 ## Settings and Administration
 
@@ -870,6 +952,7 @@ own dialogs, cards and panels.
 | `email.messageActions`    | In a message's **More actions**.                                          |
 | `email.attachmentActions` | In an attachment's menu.                                                  |
 | `email.messageCards`      | Above a message's text when it has a part of a given content type.        |
+| `email.everyMessageCards` | Above every message's text; hides itself with nothing to say.             |
 | `email.composerSources`   | In the composer's attach menu, opened in a dialog; picks files to attach. |
 | `email.composerInserts`   | In the composer's toolbar; inserts text or a link at the cursor.          |
 | `email.recipientSources`  | In the recipient fields' suggestions, after mail's own.                   |

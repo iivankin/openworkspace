@@ -32,6 +32,8 @@ export type Ui = {
     message: string;
     options: Choice<T>[];
     initialValues?: T[];
+    /** Whether at least one must be chosen: yes unless said otherwise. */
+    required?: boolean;
   }): Promise<T[]>;
   info(message: string): void;
   success(message: string): void;
@@ -105,7 +107,7 @@ export const clackUi: Ui = {
         message: prompt.message,
         options: prompt.options,
         initialValues: prompt.initialValues,
-        required: true,
+        required: prompt.required ?? true,
       })
     );
 

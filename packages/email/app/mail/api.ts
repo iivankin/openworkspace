@@ -1,3 +1,6 @@
+// Not the `ui` barrel: it brings the app's module list, which unit tests of
+// mail's client code don't have.
+import { ModuleSeeds } from "@open-workspace/core/ui/module-seeds";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -154,6 +157,57 @@ function makeVersionStore() {
 /** Every mail query carries it; a change with no optimistic form invalidates it. */
 export const MailTag = Query.Tag("mail");
 
+/** A mailbox's folders, with the mailbox version they reflect. */
+const FolderList = Schema.Struct({
+  version: Schema.Number,
+  folders: Schema.Array(MailFolder),
+});
+
+/**
+ * Mail's part of /api/bootstrap (worker/mail/bootstrap.ts), as the API
+ * sends it: the mailbox list, and for a mail screen its mailbox's folders
+ * and its folder's first page.
+ */
+const MailStartup = Schema.Struct({
+  mailboxes: Schema.Array(Mailbox),
+  mailbox: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      folder: Schema.String,
+      folders: FolderList,
+      /** The list's answer without the `ok` every answer carries. */
+      conversations: Schema.NullOr(
+        Schema.Record(Schema.String, Schema.Unknown)
+      ),
+    })
+  ),
+});
+
+const decodeStartup = Schema.decodeUnknownOption(MailStartup);
+
+const decodePage = Schema.decodeUnknownOption(ConversationListPage);
+
+/**
+ * What `read` finds in mail's startup data, the first time `key` asks while
+ * it's fresh (`ModuleSeeds`); otherwise `fetch`, from the server.
+ */
+const orStartup = <A, E, R>(
+  seeds: ModuleSeeds["Service"],
+  key: string,
+  read: (startup: typeof MailStartup.Type) => A | null | undefined,
+  fetch: Effect.Effect<A, E, R>
+) =>
+  seeds.take("email", key).pipe(
+    Effect.map((seed) =>
+      Option.flatMap(Option.flatMap(seed, decodeStartup), (startup) =>
+        Option.fromNullishOr(read(startup))
+      )
+    ),
+    Effect.flatMap(
+      Option.match({ onNone: () => fetch, onSome: Effect.succeed })
+    )
+  );
+
 /** GET /api/mail/mailboxes: the mailboxes the person may open, with unread counts. */
 export class ListMailboxes extends Query.Service<ListMailboxes>()(
   "mail/ListMailboxes",
@@ -168,11 +222,19 @@ export class ListMailboxes extends Query.Service<ListMailboxes>()(
     Effect.gen(function* () {
       const client = yield* MailClient;
       const versions = yield* MailVersions;
+      const seeds = yield* ModuleSeeds;
 
       return () =>
-        client.mailboxes.list().pipe(
-          mailError,
-          Effect.map(({ mailboxes }) => {
+        orStartup(
+          seeds,
+          "mailboxes",
+          (startup) => startup.mailboxes,
+          client.mailboxes.list().pipe(
+            mailError,
+            Effect.map(({ mailboxes }) => mailboxes)
+          )
+        ).pipe(
+          Effect.map((mailboxes) => {
             for (const mailbox of mailboxes) {
               versions.record(
                 mailbox.id,
@@ -192,10 +254,7 @@ export class ListMailboxes extends Query.Service<ListMailboxes>()(
 /** GET /api/mail/mailboxes/:id/folders, with the version it reflects. */
 export class GetFolders extends Query.Service<GetFolders>()("mail/GetFolders", {
   args: { mailboxId: Schema.String },
-  success: Schema.Struct({
-    version: Schema.Number,
-    folders: Schema.Array(MailFolder),
-  }),
+  success: FolderList,
   error: MailError,
   staleTime: "5 minutes",
   tags: [MailTag],
@@ -204,10 +263,18 @@ export class GetFolders extends Query.Service<GetFolders>()("mail/GetFolders", {
     Effect.gen(function* () {
       const client = yield* MailClient;
       const versions = yield* MailVersions;
+      const seeds = yield* ModuleSeeds;
 
       return ({ mailboxId }) =>
-        client.mailboxes.folders({ params: { id: mailboxId } }).pipe(
-          mailError,
+        orStartup(
+          seeds,
+          `folders\0${mailboxId}`,
+          ({ mailbox }) => (mailbox?.id === mailboxId ? mailbox.folders : null),
+          client.mailboxes.folders({ params: { id: mailboxId } }).pipe(
+            mailError,
+            Effect.map(({ version, folders }) => ({ version, folders }))
+          )
+        ).pipe(
           Effect.map(({ version, folders }) => {
             versions.record(
               mailboxId,
@@ -267,6 +334,7 @@ export class ListConversations extends Query.InfiniteService<ListConversations>(
     Effect.gen(function* () {
       const client = yield* MailClient;
       const versions = yield* MailVersions;
+      const seeds = yield* ModuleSeeds;
 
       return (args, cursor) => {
         const query: ListQuery = {
@@ -281,8 +349,27 @@ export class ListConversations extends Query.InfiniteService<ListConversations>(
 
         if (args.unreadOnly) query.unreadOnly = "true";
 
-        return client.conversations.list({ query }).pipe(
-          mailError,
+        const fetched = client.conversations.list({ query }).pipe(mailError);
+
+        // The folder's first page, unfiltered, may be the one startup read.
+        const first =
+          Option.isNone(cursor) && args.search === "" && !args.unreadOnly
+            ? orStartup(
+                seeds,
+                `list\0${args.mailboxId}\0${args.folder}`,
+                ({ mailbox }) =>
+                  mailbox?.id === args.mailboxId &&
+                  mailbox.folder === args.folder &&
+                  mailbox.conversations !== null
+                    ? Option.getOrNull(
+                        decodePage({ ok: true, ...mailbox.conversations })
+                      )
+                    : null,
+                fetched
+              )
+            : fetched;
+
+        return first.pipe(
           Effect.tap((page) =>
             Effect.sync(() => {
               if (Option.isNone(cursor)) {

@@ -68,7 +68,7 @@ function notFound(c: Context<AppEnv>) {
   if (
     (c.req.method === "GET" || c.req.method === "HEAD") &&
     !pathname.startsWith("/assets/") &&
-    c.req.header("accept")?.includes("text/html")
+    (pathname === "/" || c.req.header("accept")?.includes("text/html"))
   ) {
     return c.env.ASSETS.fetch(new Request(new URL("/", c.req.url), c.req.raw));
   }
@@ -82,9 +82,9 @@ function notFound(c: Context<AppEnv>) {
 /**
  * A request to a host a module attached besides the workspace's own, such
  * as `mta-sts.<domain>`, for anything but `/.well-known/`: that host serves
- * only what it was attached for, not a second copy of the workspace. The
- * static files (`/`, `/assets/`) are served before the Worker runs, so the
- * app's page loads there, but nothing it asks the Worker for answers.
+ * only what it was attached for, not a second copy of the workspace. `/`
+ * runs the Worker first (shared/paths.ts), so the app's page doesn't load
+ * there either; only its files under /assets/ do.
  */
 function offHost(request: Request, env: AppEnv["Bindings"]) {
   const { hostname, pathname } = new URL(request.url);
@@ -226,8 +226,39 @@ export function createWorkspace(options: WorkspaceOptions) {
 
   const mailHandler = modules.find((module) => module.email);
 
+  // Hosts modules serve alone, each with its own 404 and error answer.
+  const ownHosts = modules.flatMap(({ host }) =>
+    host
+      ? [
+          {
+            name: host.name,
+            app: new Hono<AppEnv>()
+              .route("/", host.routes)
+              .notFound((c) => c.text("Not found", 404))
+              .onError((error, c) => {
+                console.error(error);
+
+                return c.text("Something went wrong", 500);
+              }),
+          },
+        ]
+      : []
+  );
+
   return {
     async fetch(request, env, ctx) {
+      const { hostname } = new URL(request.url);
+      const own = ownHosts.find((host) => host.name(env) === hostname);
+
+      if (own) {
+        const session = requestD1Session(env.DB, request);
+
+        return withBookmark(
+          await own.app.fetch(request, withD1Session(env, session), ctx),
+          session
+        );
+      }
+
       if (offHost(request, env)) {
         return Response.json(
           {

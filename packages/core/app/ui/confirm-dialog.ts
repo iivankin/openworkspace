@@ -4,7 +4,8 @@ import { AlertDialog } from "effect/ui/kit";
 /**
  * Asks before something that can't be undone. The caller owns `open` and
  * gets `onConfirm`/`onCancel` messages. Destructive actions say what they
- * do on the button ("Remove passkey"), never "OK".
+ * do on the button ("Remove passkey"), never "OK". A refusal (the server's
+ * reason) goes in `error`, shown above the buttons.
  */
 export const ConfirmDialog = <M>(
   h: Html.H<M>,
@@ -16,6 +17,7 @@ export const ConfirmDialog = <M>(
     readonly confirm: string;
     readonly danger?: boolean;
     readonly busy?: boolean;
+    readonly error?: string | null;
     readonly onConfirm: M;
     readonly onCancel: M;
   }
@@ -37,6 +39,11 @@ export const ConfirmDialog = <M>(
               dialog.title(h.h3).children(options.title),
               options.detail !== undefined &&
                 dialog.description(h.p.class("sub2")).children(options.detail),
+              options.error != null &&
+                h.div
+                  .class("banner banner-warn")
+                  .attr("role", "alert")
+                  .children(h.div.children(h.small(options.error))),
               h.footer.children(
                 dialog
                   .close(h.button.class("btn btn-quiet"))

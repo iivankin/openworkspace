@@ -27,6 +27,10 @@ export type {
   WorkspaceModule,
 } from "./modules";
 
+export { moduleServices } from "./modules";
+
+export type { ModuleServices } from "./module-services";
+
 export type { AppEnv, SessionUser } from "./env";
 
 // A module's events as MCP clients subscribe to them (`mcpEvents`).
@@ -68,6 +72,7 @@ export {
 export {
   resourceAccessToken,
   resourceChallenge,
+  resourceChallenges,
 } from "./auth/protected-resource";
 
 export { oidcIssuer } from "./oidc/keys";
@@ -114,6 +119,7 @@ export {
 export { emailSchema } from "./auth/schemas";
 
 export {
+  clientAddress,
   overRateLimit,
   rateLimitedResponse,
   withinRateLimit,

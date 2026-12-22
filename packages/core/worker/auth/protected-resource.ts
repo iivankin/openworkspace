@@ -9,6 +9,8 @@ import {
   authenticateAccessToken,
   moduleResourceMetadataUrl,
 } from "../oidc/mcp-clients";
+import { coveredScopes } from "../oidc/scopes";
+import { appPasswordIdentity } from "./app-passwords";
 import { bearerToken, resourceUris } from "./middleware";
 
 /** The installed resource at `path`; a module asking for one it didn't declare is a bug. */
@@ -29,6 +31,10 @@ function declaredResource(path: string) {
  * don't already reach. A token for another module's resource is refused,
  * and a module's token never reaches the MCP endpoint. Its scopes come back
  * narrowed to the module's that the person may still use.
+ *
+ * Where the resource takes app passwords (`appPasswords`), Basic auth with
+ * the person's address and an app password made for it signs them in too,
+ * with every scope of the module they may use; `appPasswordId` says which.
  */
 export async function resourceAccessToken<E extends AppEnv>(
   c: Context<E>,
@@ -36,6 +42,23 @@ export async function resourceAccessToken<E extends AppEnv>(
 ) {
   const resource = declaredResource(path);
   const token = bearerToken(c.req.raw);
+
+  if (!token && resource.appPasswords) {
+    const signedIn = await appPasswordIdentity(
+      createDb(c.env.DB),
+      c.req.raw,
+      resource.path
+    );
+
+    return signedIn
+      ? {
+          user: signedIn.user,
+          clientId: "app-password",
+          appPasswordId: signedIn.appPasswordId,
+          scopes: coveredScopes(signedIn.user, resource.scopes),
+        }
+      : null;
+  }
 
   if (!token) return null;
 
@@ -69,4 +92,21 @@ export function resourceChallenge<E extends AppEnv>(
     `scope="${resource.scopes.join(" ")}"`,
     ...(bearerToken(c.req.raw) ? ['error="invalid_token"'] : []),
   ].join(", ");
+}
+
+/**
+ * Every `WWW-Authenticate` of a 401 from the resource at `path`, one header
+ * each: Bearer (`resourceChallenge`), and Basic where it takes app
+ * passwords, which apps such as Apple Calendar need to send theirs.
+ */
+export function resourceChallenges<E extends AppEnv>(
+  c: Context<E>,
+  path: string
+) {
+  return [
+    resourceChallenge(c, path),
+    ...(declaredResource(path).appPasswords
+      ? ['Basic realm="OpenWorkspace", charset="UTF-8"']
+      : []),
+  ];
 }

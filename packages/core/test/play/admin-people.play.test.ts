@@ -295,3 +295,84 @@ test("a people manager sees who only an administrator can manage", () => {
     })
   );
 });
+
+test("an administrator revokes the app password of a member's lost phone", () => {
+  const { api } = adminApi(sam);
+
+  let passwords = [
+    {
+      id: "apw_phone",
+      name: "Kate's iPhone",
+      resources: [{ path: "/caldav", name: "Calendar (CalDAV)" }],
+      createdAt: "2026-12-01T10:00:00.000Z",
+      lastUsedAt: null,
+    },
+  ];
+
+  api.answer({
+    adminPeople: {
+      userAppPasswords: ({ params }) => ({
+        ok: true,
+        passwords: params.userId === kate.id ? passwords : [],
+      }),
+      revokeUserAppPassword: ({ params }) => {
+        passwords = passwords.filter((item) => item.id !== params.id);
+
+        return { ok: true };
+      },
+    },
+  });
+
+  return playApp({ url: `/admin/people/${kate.id}`, api }, (play) =>
+    Effect.gen(function* () {
+      const card = role("region", { name: "App passwords" });
+      yield* play.expect(inside(card, text("Kate's iPhone"))).toExist();
+      yield* play
+        .expect(inside(card, text("Calendar (CalDAV). Never used")))
+        .toExist();
+
+      yield* play.click(role("button", { name: "Revoke Kate's iPhone" }));
+      const confirmation = role("alertdialog");
+      yield* play.expect(confirmation).toHaveText(/needs a new app password/u);
+      yield* play.click(
+        inside(confirmation, role("button", { name: "Revoke" }))
+      );
+
+      yield* play.expect(text("Kate's iPhone signed out")).toExist();
+      // None left: the card goes.
+      yield* play.expect(card).toBeAbsent();
+      expect(
+        api.requests(
+          "DELETE",
+          `/api/admin/users/${kate.id}/app-passwords/apw_phone`
+        )
+      ).toHaveLength(1);
+    })
+  );
+});
+
+test("closing a dialog a link opened stays on its page, after Back closed another one", () => {
+  const { api } = adminApi(sam);
+
+  return playApp({ url: `/admin/people/${kate.id}`, api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* play.click(role("button", { name: "Edit Kate Morgan" }));
+      yield* play
+        .expect(role("dialog", { name: "Edit Kate Morgan" }))
+        .toExist();
+      yield* back;
+      yield* play
+        .expect(role("dialog", { name: "Edit Kate Morgan" }))
+        .toBeAbsent();
+
+      // A link to another person's Edit takes the entry Edit had.
+      yield* goto(`/admin/people/${sam.id}?dialog=edit`);
+      const dialog = role("dialog", { name: "Edit Sam Brooks" });
+      yield* play.expect(dialog).toExist();
+      yield* play.click(inside(dialog, role("button", { name: "Cancel" })));
+      yield* play.expect(dialog).toBeAbsent();
+      expect(browser.url()).toBe(`/admin/people/${sam.id}`);
+      yield* play.expect(role("button", { name: "Edit Sam Brooks" })).toExist();
+    })
+  );
+});

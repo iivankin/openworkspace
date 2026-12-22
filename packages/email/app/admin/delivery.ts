@@ -183,8 +183,11 @@ export function addressFormErrors(form: AddressForm) {
       forwardDestinations(form.forwardTo).length === 0
         ? "Add an address to forward to"
         : null,
+    // Only a team inbox shows its icon: delivering elsewhere, it's hidden and not saved.
     icon:
-      form.icon.trim() !== "" && !isMailboxIcon(form.icon.trim())
+      form.delivery === "inbox" &&
+      form.icon.trim() !== "" &&
+      !isMailboxIcon(form.icon.trim())
         ? "Use one emoji"
         : null,
   };

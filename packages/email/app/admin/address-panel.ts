@@ -318,8 +318,11 @@ function saveCommand(
         listPosting: form.listPosting,
       }),
       ...(deliveryChanged && delivery),
-      ...(form.icon !== opened.icon && { icon: face.icon }),
-      ...(form.color !== opened.color && { color: face.color }),
+      // The face is a team inbox's: delivering elsewhere, it isn't shown or sent.
+      ...(hasFace(props, form) &&
+        form.icon !== opened.icon && { icon: face.icon }),
+      ...(hasFace(props, form) &&
+        form.color !== opened.color && { color: face.color }),
     },
   }).pipe(
     Command.match({
@@ -734,16 +737,22 @@ function faceFields(
 ) {
   const { form, iconError, busy } = options;
   const icon = form.icon.trim();
+  // Auto's colour comes from the id, which a new address gets once saved.
+  const unknownColor = options.id === null && form.color === null;
 
   return h.div.class("f mbx-face-fields").children(
     h.div.class("mbx-face-preview").children(
       MailboxFace(h, {
-        id: options.id ?? form.displayName,
+        id: options.id ?? "",
         displayName: form.displayName || "?",
         icon: icon === "" || iconError !== null ? null : icon,
-        color: form.color,
+        color: unknownColor ? "slate" : form.color,
       }),
-      h.small("How the mailbox shows in Mail")
+      h.small(
+        unknownColor
+          ? "How the mailbox shows in Mail. Auto picks its colour when it's saved."
+          : "How the mailbox shows in Mail"
+      )
     ),
     h.div.class("mbx-face-pick").children(
       h.span.class("l").id(h.id("icon")).children("Icon"),

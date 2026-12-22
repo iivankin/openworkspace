@@ -29,6 +29,7 @@ import { GetLaunchableApps } from "./pages/home-apps.ts";
 import { HomePage } from "./pages/home-page.ts";
 import type { AppRoute } from "./routes.ts";
 import { CoreClient } from "./services/core-client.ts";
+import { ModuleSeeds } from "./services/module-seeds.ts";
 import {
   AppEntry,
   BootstrapClientLayer,
@@ -101,40 +102,21 @@ export const shellProps = (origin: string) =>
 /** The first module's app: where "/" leads when Home isn't shown. */
 const firstApp = clientModules.find((module) => module.app !== undefined)?.app;
 
-/** Home's widgets besides "Your apps": the modules' panels. The account card doesn't count. */
-const homeWidgets = clientModules.reduce(
+/** Home's panels from the modules. The account card and "Your apps" don't count. */
+const homePanels = clientModules.reduce(
   (count, module) => count + (module.homePanels?.length ?? 0),
   0
 );
 
 /**
- * Whether Home is worth a place: three widgets or more (the modules' panels,
- * "Your apps" when there are any; the account card isn't one). A module's own Home
- * is always shown, and so is core's when there is no app to go to instead.
- * "pending" while the apps are still loading and they would decide it.
+ * Whether Home has a place: two panels or more (as Mail and Today), or a
+ * module's own Home, or no app to open instead. With one panel "/" opens the
+ * first app: a Home of mail and a few apps is mostly the account card.
  */
-function homeShown(
-  apps: AsyncResult.AsyncResult<{ readonly apps: readonly unknown[] }, unknown>
-) {
-  if (firstApp === undefined || homeWidgets >= 3) return true;
-
-  if (clientModules.some((module) => module.home !== undefined)) return true;
-
-  // "Your apps" adds one at most: with fewer than two panels it can't tip it.
-  if (homeWidgets < 2) return false;
-
-  if (AsyncResult.isSuccess(apps)) {
-    return homeWidgets + (apps.value.apps.length > 0 ? 1 : 0) >= 3;
-  }
-
-  return AsyncResult.isFailure(apps) ? false : ("pending" as const);
-}
-
-/** Only "Your apps" can tip the count: otherwise the apps aren't asked for here. */
-const homeDependsOnApps =
-  firstApp !== undefined &&
-  homeWidgets === 2 &&
-  !clientModules.some((module) => module.home !== undefined);
+const homeShown =
+  firstApp === undefined ||
+  homePanels >= 2 ||
+  clientModules.some((module) => module.home !== undefined);
 
 const signedInBoot = (bootstrap: AsyncResult.AsyncResult<Bootstrap, unknown>) =>
   AsyncResult.isSuccess(bootstrap) && bootstrap.value.user !== null;
@@ -213,7 +195,8 @@ const AppDef = Html.component({
     /** Each module's unread count, by module name. */
     unread: Schema.Record(Schema.String, Schema.Number),
     /**
-     * Whether `preloadLazies` settled. Until then the signed-in app shows
+     * Whether `preloadLazies` settled, or gave up after a few seconds.
+     * Until then the signed-in app shows
      * the boot screen, so no screen opens on a placeholder it then pushes
      * aside.
      */
@@ -225,12 +208,6 @@ const AppDef = Html.component({
     bootstrap: {
       query: GetBootstrap,
       args: ({ model }) => ({ query: model.entry }),
-    },
-    // Whether Home has enough to show; HomeApps reads the same cached answer.
-    apps: {
-      query: GetLaunchableApps,
-      args: ({ queries }) =>
-        homeDependsOnApps && signedInBoot(queries.bootstrap) ? {} : undefined,
     },
   },
 });
@@ -348,7 +325,10 @@ export const AppNoDeps = AppDef.make({
       signedInBoot(queries.bootstrap) &&
       Subscription.make("preload-code", null, () =>
         Stream.fromEffect(
+          // A chunk that hangs on a poor connection doesn't hold the app:
+          // after a few seconds it shows, and that screen loads when opened.
           Effect.tryPromise(preloadLazies).pipe(
+            Effect.timeout("4 seconds"),
             Effect.ignore,
             Effect.as(AppMessage.LoadedCode())
           )
@@ -375,12 +355,14 @@ export const AppNoDeps = AppDef.make({
     model.route._tag === "Home" &&
       firstApp !== undefined &&
       signedInBoot(queries.bootstrap) &&
-      homeShown(queries.apps) === false &&
+      !homeShown &&
       Subscription.make("home-empty", firstApp.path, () =>
         Stream.make(AppMessage.FoundHomeEmpty({ path: firstApp.path }))
       ),
-    // Signed in: "/" or typing a letter or digit anywhere but a field opens the finder.
+    // Signed in: "/" or typing a letter or digit anywhere but a field opens
+    // the finder; not over a dialog, whose Back would then reopen it.
     findOf(model.route) === undefined &&
+      model.route.search.dialog === undefined &&
       AsyncResult.isSuccess(queries.bootstrap) &&
       queries.bootstrap.value.user !== null &&
       HtmlSubscription.onDocument(
@@ -484,14 +466,7 @@ export const AppNoDeps = AppDef.make({
           return h.div.class("boot").attr("aria-busy", "true");
         }
 
-        return signedIn(
-          h,
-          model,
-          boot,
-          boot.user,
-          h.props.origin,
-          homeShown(h.queries.apps)
-        );
+        return signedIn(h, model, boot, boot.user, h.props.origin);
       },
     }),
 });
@@ -501,8 +476,7 @@ function signedIn(
   model: typeof AppDef.model.Type,
   boot: Bootstrap,
   user: SessionUser,
-  origin: string,
-  home: ReturnType<typeof homeShown>
+  origin: string
 ) {
   const { route } = model;
 
@@ -556,8 +530,8 @@ function signedIn(
       }
 
       case "Home": {
-        // On the way to the first app, or waiting for the apps to decide.
-        if (home !== true) return h.div.class("boot").attr("aria-busy", "true");
+        // On the way to the first app.
+        if (!homeShown) return h.div.class("boot").attr("aria-busy", "true");
         const owner = clientModules.find((module) => module.home !== undefined);
 
         return owner?.home
@@ -588,7 +562,7 @@ function signedIn(
       logoUrl: boot.workspaceLogoUrl,
       admin: user.role === "admin" || user.permissions.length > 0,
       home:
-        home === true || firstApp === undefined
+        homeShown || firstApp === undefined
           ? { shown: true, href: "/" }
           : { shown: false, href: firstApp.path },
       items: clientModules.flatMap((module) =>
@@ -642,6 +616,29 @@ function signedIn(
 }
 
 /**
+ * The session check, which also hands the modules their parts of it
+ * (`ModuleSeeds`), before any screen it lets open fetches.
+ */
+const SeedingBootstrap = Layer.effect(
+  GetBootstrap,
+  Effect.gen(function* () {
+    const fetch = yield* GetBootstrap;
+    const seeds = yield* ModuleSeeds;
+
+    return (args: Parameters<typeof fetch>[0]) =>
+      fetch(args).pipe(
+        Effect.tap((boot) =>
+          boot.user === null
+            ? Effect.void
+            : seeds.offer(boot.user.id, boot.modules)
+        )
+      );
+  })
+).pipe(
+  Layer.provide(GetBootstrap.layer.pipe(Layer.provide(BootstrapClientLayer)))
+);
+
+/**
  * The app, with the modules' hosted providers and Layers: below the toasts
  * (so they can post), above every screen, kept for as long as the app runs.
  */
@@ -649,7 +646,7 @@ export const App = hostModules(
   AppNoDeps.pipe(
     Component.provide(
       Layer.mergeAll(
-        GetBootstrap.layer.pipe(Layer.provide(BootstrapClientLayer)),
+        SeedingBootstrap,
         GetLaunchableApps.layer.pipe(Layer.provide(CoreClient.layer)),
         RecheckSession.layer,
         StepFind.layer
@@ -700,4 +697,4 @@ export const Shell = Html.component({
           ),
       }),
   })
-  .pipe(Component.provide(Toaster.layer));
+  .pipe(Component.provide(Layer.mergeAll(Toaster.layer, ModuleSeeds.layer)));

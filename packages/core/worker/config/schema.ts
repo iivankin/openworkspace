@@ -116,10 +116,13 @@ const featureSchema = z.discriminatedUnion("enabled", [
 
 export type AiProvider = z.infer<typeof providerSchema>;
 
+/** What an AI feature may be named, by a module and so in `ai.features`. */
+export const AI_FEATURE_NAME = /^[a-z][a-z0-9_]*$/u;
+
 /** A feature's name, as a module declares it (`WorkspaceModuleInfra.aiFeatures`), e.g. "translation". */
 const aiFeatureName = z
   .string()
-  .regex(/^[a-z][a-z0-9_]*$/u, "Use lowercase letters, digits and underscores");
+  .regex(AI_FEATURE_NAME, "Use lowercase letters, digits and underscores");
 
 /** A feature as the Worker asks for it: the module's name, a dot, and the feature's, e.g. "email.translation". */
 export type AiFeature = `${string}.${string}`;

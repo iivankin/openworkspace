@@ -166,6 +166,12 @@ test("a team inbox takes an emoji and a colour, and saves only those", () => {
       },
       // An open team inbox shows its signature too.
       teamSignature: () => ({ ok: true, signature: null }),
+      // And, once it forwards, where to.
+      forwardDestinations: () => ({
+        ok: true,
+        connected: false,
+        destinations: [],
+      }),
     },
   });
 
@@ -199,6 +205,27 @@ test("a team inbox takes an emoji and a colour, and saves only those", () => {
       ]);
       // The list shows the inbox's face as Mail will.
       yield* play.expect(inside(row, text("🛟"))).toExist();
+
+      // An icon left wrong doesn't stop the inbox becoming a forward,
+      // which shows no face: it isn't checked or sent.
+      yield* play.click(role("button", { name: "Edit address" }));
+      yield* play.type(inside(editor, label("Or type an emoji")), "FD");
+      yield* play.click(inside(editor, role("radio", { name: /Forward/u })));
+      yield* play.type(
+        inside(editor, label("Forward to")),
+        "desk@partner.example"
+      );
+      yield* play.click(
+        inside(editor, role("button", { name: "Save address" }))
+      );
+      yield* play.expect(inside(editor, text("Use one emoji"))).toBeAbsent();
+      yield* play.click(
+        inside(role("alertdialog"), role("button", { name: "Change delivery" }))
+      );
+      const sent = api.bodies("PATCH", "/api/admin/mailboxes/mbx_front").at(-1);
+
+      expect(sent).toMatchObject({ delivery: "forward" });
+      expect(sent).not.toHaveProperty("icon");
     })
   );
 });

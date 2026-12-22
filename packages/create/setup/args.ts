@@ -1,5 +1,7 @@
 // `bun create @open-workspace [name] [options]`.
 import { parseCliArgs } from "../import/args.ts";
+import { MODULES } from "../templates.ts";
+import type { WorkspaceModule } from "../templates.ts";
 import { parseDomainList } from "./domains.ts";
 
 export const AI_CHOICES = [
@@ -21,6 +23,10 @@ export type CreateOptions = {
   domains?: string[];
   hostname?: string;
   ai?: AiChoice;
+  /** The modules to install; asked when missing. */
+  modules?: WorkspaceModule[];
+  /** Calendar's AI search of incoming mail for appointments; asked when missing. */
+  mailEvents?: boolean;
   deploy: boolean;
   /** Start a git repository with the project as its first commit. */
   git: boolean;
@@ -43,6 +49,10 @@ Options:
   --hostname <host>        Where the app is served (default: workspace.<primary>)
   --ai <provider>          cloudflare (default), openai, anthropic or none;
                            keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY
+  --modules <list>         Modules, comma-separated: email, calendar, or none
+                           (default: all of them)
+  --no-mail-events         Don't let AI look for appointments in incoming mail
+                           to offer adding them to the calendar
   --no-deploy              Write and install the project, but don't deploy
   --no-git                 Don't start a git repository in the project
   -y, --yes                Ask nothing; fail where a choice is needed
@@ -58,11 +68,38 @@ const options = {
   domains: { type: "string" },
   hostname: { type: "string" },
   ai: { type: "string" },
+  modules: { type: "string" },
+  "no-mail-events": { type: "boolean" },
   "no-deploy": { type: "boolean" },
   "no-git": { type: "boolean" },
   yes: { type: "boolean", short: "y" },
   help: { type: "boolean", short: "h" },
 } as const;
+
+function isModule(value: string): value is WorkspaceModule {
+  return MODULES.some((module) => module === value);
+}
+
+/** `--modules email,calendar` or `--modules none`: the modules, or what's wrong with them. */
+function parseModules(value: string) {
+  const names = value
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "");
+
+  if (names.length === 1 && names[0] === "none") return { modules: [] };
+
+  const unknown = names.find((name) => !isModule(name));
+
+  if (unknown !== undefined || names.length === 0) {
+    return {
+      error: `--modules takes ${MODULES.join(", ")} or none${unknown === undefined ? "" : `, not ${unknown}`}`,
+    };
+  }
+
+  // In the order alchemy.run.ts lists them.
+  return { modules: MODULES.filter((module) => names.includes(module)) };
+}
 
 function isAiChoice(value: string): value is AiChoice {
   return AI_CHOICES.some((choice) => choice === value);
@@ -92,6 +129,20 @@ export function parseCreateArgs(args: readonly string[]) {
     return { error: `--ai must be one of ${AI_CHOICES.join(", ")}` };
   }
 
+  const modules =
+    values.modules === undefined ? undefined : parseModules(values.modules);
+
+  if (modules && "error" in modules) return { error: modules.error };
+
+  if (
+    ai !== undefined &&
+    ai !== "none" &&
+    modules &&
+    !modules.modules.includes("email")
+  ) {
+    return { error: `--ai ${ai} needs the email module: AI works on mail` };
+  }
+
   const domains =
     values.domains === undefined ? undefined : parseDomainList(values.domains);
 
@@ -106,6 +157,8 @@ export function parseCreateArgs(args: readonly string[]) {
     domains,
     hostname: values.hostname?.trim().toLowerCase(),
     ai,
+    modules: modules?.modules,
+    mailEvents: values["no-mail-events"] ? false : undefined,
     deploy: !values["no-deploy"],
     git: !values["no-git"],
     yes: values.yes ?? false,

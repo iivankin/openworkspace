@@ -17,11 +17,12 @@ import {
   alchemyRunTs,
   envFile,
   gitignore,
+  MODULES,
   packageJson,
   readme,
   tsconfigJson,
 } from "../templates.ts";
-import type { ProjectAnswers } from "../templates.ts";
+import type { ProjectAnswers, WorkspaceModule } from "../templates.ts";
 import type { CredentialsReply, CloudflareAuth } from "./alchemy-protocol.ts";
 import type { ProjectAlchemy } from "./alchemy.ts";
 import type { AiChoice, CreateOptions } from "./args.ts";
@@ -138,12 +139,13 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
 
     const api = deps.cloudflare(credentials.auth);
 
+    const modules = await chooseModules(options, deps);
+
     const mail = await chooseDomains(
       zones,
       api,
-      options.domains,
-      [],
-      options.deploy,
+      { requested: options.domains, previous: [] },
+      { deploying: options.deploy, mail: modules.includes("email") },
       deps
     );
 
@@ -154,7 +156,7 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
       deps
     );
 
-    const ai = await chooseAi(options, deps);
+    const ai = await chooseAi(options, modules, deps);
 
     const pinnedProfile =
       credentials.source === "profile" &&
@@ -167,6 +169,8 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
       hostname,
       domains: mail.domains,
       ai: ai.choice,
+      modules,
+      mailEvents: ai.mailEvents,
       cloudflare: {
         account,
         profile:
@@ -175,6 +179,11 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
     };
 
     writeProject(staging, answers, ai.key, pinnedProfile);
+
+    // The first install was core's alone: the modules weren't chosen yet.
+    if (modules.length > 0) {
+      await installed(staging, "Installing the modules with bun", deps);
+    }
 
     if (existsSync(directory)) {
       if (readdirSync(directory).length) {
@@ -211,6 +220,7 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
         hostname,
         account,
         primary: mail.domains[0] ?? "",
+        mail: modules.includes("email"),
         alchemy,
         profile: credentials.profile,
       },
@@ -276,17 +286,28 @@ function projectName(options: CreateOptions, deps: CreateDeps) {
 
 /** Writes package.json and installs it: signing in uses the project's own Alchemy. */
 async function install(name: string, directory: string, deps: CreateDeps) {
-  const answers = { name, hostname: "", domains: [], ai: "none" as const };
+  const answers: ProjectAnswers = {
+    name,
+    hostname: "",
+    domains: [],
+    ai: "none",
+    modules: [],
+    mailEvents: false,
+  };
 
   writeFileSync(join(directory, "package.json"), packageJson(answers));
   writeFileSync(join(directory, "tsconfig.json"), tsconfigJson);
   writeFileSync(join(directory, ".gitignore"), gitignore);
 
+  await installed(directory, "Installing dependencies with bun", deps);
+}
+
+/** `bun install`, or a stop with what it said. */
+async function installed(directory: string, title: string, deps: CreateDeps) {
   const result = await deps.ui.progress(
-    "Installing dependencies with bun",
+    title,
     () => deps.install(directory),
-    (installed) =>
-      installed.ok ? "Dependencies installed" : "bun install failed"
+    (done) => (done.ok ? "Dependencies installed" : "bun install failed")
   );
 
   if (!result.ok) {
@@ -653,16 +674,35 @@ async function uniqueProfileName(name: string, alchemy: ProjectAlchemy) {
   return candidate;
 }
 
-/** Mail domains, primary first, chosen from the account's zones; warns about another provider's MX records. */
+/**
+ * The workspace's domains, primary first, chosen from the account's zones;
+ * with the mail module, warns about another provider's MX records and the
+ * Email Routing rules the deploy changes.
+ */
 async function chooseDomains(
   zones: Zone[],
   api: CloudflareApi,
-  requested: string[] | undefined,
-  previous: string[],
-  deploying: boolean,
+  picked: { requested: string[] | undefined; previous: string[] },
+  setup: { deploying: boolean; mail: boolean },
   deps: CreateDeps
 ) {
-  const chosen = await pickMailZones(zones, requested, previous, deps);
+  const { deploying, mail } = setup;
+
+  const chosen = await pickMailZones(
+    zones,
+    picked.requested,
+    picked.previous,
+    mail,
+    deps
+  );
+
+  if (!mail) {
+    return {
+      domains: chosen.map((zone) => zone.name),
+      mxBlocked: false,
+      removeMx: undefined,
+    };
+  }
 
   const outcome = await settleMx(
     chosen,
@@ -679,9 +719,8 @@ async function chooseDomains(
     return chooseDomains(
       zones,
       api,
-      undefined,
-      chosen.map((zone) => zone.name),
-      deploying,
+      { requested: undefined, previous: chosen.map((zone) => zone.name) },
+      setup,
       deps
     );
   }
@@ -886,9 +925,11 @@ async function pickMailZones(
   zones: Zone[],
   requested: string[] | undefined,
   previous: string[],
+  mail: boolean,
   deps: CreateDeps
 ) {
   const { ui } = deps;
+  const kind = mail ? "mail domain" : "workspace domain";
 
   if (requested) {
     const { found, missing } = zonesNamed(requested, zones);
@@ -905,20 +946,22 @@ async function pickMailZones(
   const [only] = zones;
 
   if (zones.length === 1 && only && !requested && previous.length === 0) {
-    ui.info(`Mail domain: ${only.name}, the account's only zone.`);
+    ui.info(
+      `${mail ? "Mail" : "Workspace"} domain: ${only.name}, the account's only zone.`
+    );
 
     return [only];
   }
 
   if (!deps.interactive) {
     throw new Stop(
-      "Say which zones are mail domains with --domains, primary first.",
+      `Say which zones are ${kind}s with --domains, primary first.`,
       `Zones: ${zones.map((zone) => zone.name).join(", ")}`
     );
   }
 
   const ids = await ui.multiselect({
-    message: "Mail domains (space to select, enter to confirm)",
+    message: `${mail ? "Mail" : "Workspace"} domains (space to select, enter to confirm)`,
     options: zones.map((zone) => ({
       value: zone.id,
       label: zone.name,
@@ -935,7 +978,7 @@ async function pickMailZones(
   if (chosen.length < 2 || !first) return chosen;
 
   const primaryId = await ui.select({
-    message: "Primary mail domain (the first administrator's address is on it)",
+    message: `Primary ${kind} (the first administrator's address is on it)`,
     options: chosen.map((zone) => ({ value: zone.id, label: zone.name })),
     initialValue: first.id,
   });
@@ -1022,8 +1065,51 @@ const AI_KEYS = {
   anthropic: "ANTHROPIC_API_KEY",
 } as const;
 
-async function chooseAi(options: CreateOptions, deps: CreateDeps) {
+const MODULE_CHOICES: Record<WorkspaceModule, { label: string; hint: string }> =
+  {
+    email: {
+      label: "Mail",
+      hint: "mailboxes and team inboxes on your domains",
+    },
+    calendar: {
+      label: "Calendar",
+      hint: "events, booking pages, CalDAV; guests are invited with Mail",
+    },
+  };
+
+/** The modules to install: all of them unless asked otherwise. */
+async function chooseModules(options: CreateOptions, deps: CreateDeps) {
+  if (options.modules) return options.modules;
+
+  if (!deps.interactive) return [...MODULES];
+
+  const chosen = await deps.ui.multiselect<WorkspaceModule>({
+    message: "Choose modules (space toggles, enter confirms)",
+    options: MODULES.map((value) => ({ value, ...MODULE_CHOICES[value] })),
+    initialValues: [...MODULES],
+    // None is an answer too: core alone.
+    required: false,
+  });
+
+  // In the order alchemy.run.ts lists them.
+  return MODULES.filter((module) => chosen.includes(module));
+}
+
+async function chooseAi(
+  options: CreateOptions,
+  modules: readonly WorkspaceModule[],
+  deps: CreateDeps
+) {
   const { ui } = deps;
+
+  // Every AI feature is mail's or reads mail.
+  if (!modules.includes("email")) {
+    if (options.ai !== undefined && options.ai !== "none") {
+      ui.warn(`--ai ${options.ai} does nothing without Mail, so AI stays off.`);
+    }
+
+    return { choice: "none" as const, mailEvents: false, key: undefined };
+  }
 
   const choice: AiChoice =
     options.ai ??
@@ -1047,8 +1133,19 @@ async function chooseAi(options: CreateOptions, deps: CreateDeps) {
         })
       : "cloudflare");
 
+  const mailEvents =
+    choice !== "none" &&
+    modules.includes("calendar") &&
+    (options.mailEvents ??
+      (!deps.interactive ||
+        (await ui.confirm({
+          message:
+            "Also let AI find appointments in incoming mail (bookings, visits, flights) and offer adding them to the calendar?",
+          initialValue: true,
+        }))));
+
   if (choice !== "openai" && choice !== "anthropic") {
-    return { choice, key: undefined };
+    return { choice, mailEvents, key: undefined };
   }
 
   const name = AI_KEYS[choice];
@@ -1057,7 +1154,7 @@ async function chooseAi(options: CreateOptions, deps: CreateDeps) {
   if (fromEnv) {
     ui.info(`Using ${name} from the environment.`);
 
-    return { choice, key: { name, value: fromEnv } };
+    return { choice, mailEvents, key: { name, value: fromEnv } };
   }
 
   const value = deps.interactive
@@ -1066,7 +1163,7 @@ async function chooseAi(options: CreateOptions, deps: CreateDeps) {
       })
     : "";
 
-  return { choice, key: { name, value } };
+  return { choice, mailEvents, key: { name, value } };
 }
 
 function writeProject(
@@ -1090,7 +1187,15 @@ function writeProject(
   // It may hold the AI provider's key: for its owner only, like every
   // secret the CLI writes (one already there keeps no wider mode).
   const env = join(directory, ".env");
-  writeFileSync(env, envFile({ aiKey, alchemyProfile }), { mode: 0o600 });
+  writeFileSync(
+    env,
+    envFile({
+      aiKey,
+      alchemyProfile,
+      modules: answers.modules,
+    }),
+    { mode: 0o600 }
+  );
   chmodSync(env, 0o600);
 }
 
@@ -1100,6 +1205,8 @@ async function deploy(
     hostname: string;
     account: Account;
     primary: string;
+    /** The mail module is installed: mail can be brought over. */
+    mail: boolean;
     profile: string;
     alchemy: ProjectAlchemy;
   },
@@ -1219,7 +1326,7 @@ Then invite your team in Administration → People.`,
 
   if (deps.interactive) {
     try {
-      await migrationGuide(ui, url, target.primary);
+      await migrationGuide(ui, url, target.primary, target.mail);
     } catch (error) {
       if (!(error instanceof Cancelled)) throw error;
     }

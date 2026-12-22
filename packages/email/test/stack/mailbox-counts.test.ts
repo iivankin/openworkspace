@@ -216,4 +216,34 @@ describe("mailbox inbox counts in D1", () => {
     await mailbox(mailboxId).getFolderCounts(userId, "inbox");
     await expectListedUnread(1);
   });
+  it("move with a demo login's reset, which clients hear of", async () => {
+    const folderVersion = async () =>
+      (
+        await readJson(
+          await api(`/api/mail/mailboxes/${mailboxId}/folders`),
+          z.looseObject({ version: z.number() })
+        )
+      ).version;
+
+    const before = await folderVersion();
+
+    await mailbox(mailboxId).resetDemoSafetyState({
+      emailIds: ["msg_count_b1"],
+      blockedPatterns: [],
+    });
+
+    // Its writes are a change like any other: the version moves, and the
+    // mailbox list has it, or every client refetches on every start.
+    const after = await folderVersion();
+
+    expect(after).toBeGreaterThan(before);
+
+    const listed = await poll(
+      listedUnread,
+      (entry) => entry.version === after,
+      { timeout: 5000, interval: 50 }
+    );
+
+    expect(listed.version).toBe(after);
+  });
 });

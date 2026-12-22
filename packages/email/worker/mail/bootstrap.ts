@@ -18,10 +18,12 @@ import {
 
 /**
  * The mailbox and folder the mail screen at `pathname` opens: the ones in a
- * /mail/... path, or the first mailbox's Inbox at "/". Other screens show none.
+ * /mail/... path, or the first mailbox's Inbox at /mail. Other screens,
+ * Home among them, show none: Home lists every mailbox's unread mail, which
+ * the mailbox list starts.
  */
 function startupLocation(pathname: string, rows: MailboxListRow[]) {
-  if (pathname === "/") {
+  if (pathname === "/mail" || pathname === "/mail/") {
     return { mailboxId: rows[0]?.id ?? null, folder: "inbox" };
   }
 

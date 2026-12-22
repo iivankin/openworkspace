@@ -3,14 +3,29 @@ export type ProjectAnswers = {
   name: string;
   /** Hostname the app is served on, e.g. "workspace.acme.com". */
   hostname: string;
-  /** Mail domains, primary first. */
+  /** The workspace's domains, primary first: mail domains with the mail module. */
   domains: string[];
   ai: "none" | "cloudflare" | "openai" | "anthropic";
+  /** The modules installed, in the order `modules` lists them. */
+  modules: readonly WorkspaceModule[];
+  /** Calendar's `mail_events` AI feature: the model looks for appointments in incoming mail. */
+  mailEvents: boolean;
   /** Where it deploys: the Cloudflare account, and the Alchemy profile signed in to it (none with environment credentials). */
   cloudflare?: {
     account: { id: string; name: string };
     profile: string | undefined;
   };
+};
+
+/** The modules a project can install, in the order `modules` lists them. */
+export const MODULES = ["email", "calendar"] as const;
+
+export type WorkspaceModule = (typeof MODULES)[number];
+
+/** What `alchemy.run.ts` imports and calls for each module. */
+const MODULE_SOURCE: Record<WorkspaceModule, { name: string; from: string }> = {
+  email: { name: "Email", from: "@open-workspace/email/alchemy" },
+  calendar: { name: "Calendar", from: "@open-workspace/calendar/alchemy" },
 };
 
 export const versions = {
@@ -51,7 +66,12 @@ export function packageJson(answers: ProjectAnswers) {
       },
       dependencies: {
         "@open-workspace/core": versions.openWorkspace,
-        "@open-workspace/email": versions.openWorkspace,
+        ...Object.fromEntries(
+          answers.modules.map((module) => [
+            `@open-workspace/${module}`,
+            versions.openWorkspace,
+          ])
+        ),
       },
       devDependencies: {
         "@alchemy.run/cloudflare": versions.alchemy,
@@ -68,71 +88,86 @@ export function packageJson(answers: ProjectAnswers) {
   )}\n`;
 }
 
-function aiOption(ai: ProjectAnswers["ai"]) {
-  switch (ai) {
-    case "none": {
-      return "";
-    }
+const AI_PROVIDERS = {
+  cloudflare: {
+    comment:
+      "// AI runs through AI Gateway, billed to your Cloudflare account's credits.",
+    provider: '{ cloudflare: { type: "cloudflare" } }',
+    model: "openai/gpt-6-luna",
+    reasoning: true,
+  },
+  openai: {
+    comment:
+      "// The key is the OPENAI_API_KEY secret, read from .env when you deploy (required).",
+    provider: '{ openai: { type: "openai", apiKeyEnv: "OPENAI_API_KEY" } }',
+    model: "gpt-6-luna",
+    reasoning: true,
+  },
+  anthropic: {
+    comment:
+      "// The key is the ANTHROPIC_API_KEY secret, read from .env when you deploy (required).",
+    provider:
+      '{ anthropic: { type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" } }',
+    model: "claude-haiku-5-5",
+    reasoning: false,
+  },
+} as const;
 
-    case "cloudflare": {
-      return `
-    // AI runs through AI Gateway, billed to your Cloudflare account's credits.
+function aiOption(answers: ProjectAnswers) {
+  const { ai } = answers;
+
+  // Mail's features are the AI a workspace without mail has none of.
+  if (ai === "none" || !answers.modules.includes("email")) return "";
+
+  const { comment, provider, model, reasoning } = AI_PROVIDERS[ai];
+
+  const feature = (effort: string) =>
+    `{ enabled: true, provider: "${ai}", model: "${model}"${reasoning ? `, reasoning: "${effort}"` : ""} }`;
+
+  const calendar =
+    answers.mailEvents && answers.modules.includes("calendar")
+      ? `
+        // Finds the appointment an incoming message names, to offer "Add to calendar".
+        calendar: {
+          mail_events: ${feature("low")},
+        },`
+      : "";
+
+  return `
+    ${comment}
     ai: {
-      providers: { cloudflare: { type: "cloudflare" } },
+      providers: ${provider},
       features: {
         email: {
-          classification: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "medium" },
-          translation: { enabled: true, provider: "cloudflare", model: "openai/gpt-6-luna", reasoning: "none" },
-        },
+          classification: ${feature("medium")},
+          translation: ${feature("none")},
+        },${calendar}
       },
     },`;
-    }
-
-    case "openai": {
-      return `
-    // The key is the OPENAI_API_KEY secret, read from .env when you deploy (required).
-    ai: {
-      providers: { openai: { type: "openai", apiKeyEnv: "OPENAI_API_KEY" } },
-      features: {
-        email: {
-          classification: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "medium" },
-          translation: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "none" },
-        },
-      },
-    },`;
-    }
-
-    case "anthropic": {
-      return `
-    // The key is the ANTHROPIC_API_KEY secret, read from .env when you deploy (required).
-    ai: {
-      providers: { anthropic: { type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" } },
-      features: {
-        email: {
-          classification: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
-          translation: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" },
-        },
-      },
-    },`;
-    }
-
-    default: {
-      const unexpected: never = ai;
-      throw new Error(`Unknown AI choice: ${String(unexpected)}`);
-    }
-  }
 }
 
 export function alchemyRunTs(answers: ProjectAnswers) {
   // The options sit one level deeper here, inside Effect.gen.
-  const ai = aiOption(answers.ai).replaceAll("\n", "\n  ");
+  const ai = aiOption(answers).replaceAll("\n", "\n  ");
+
+  const imports = answers.modules
+    .map(
+      (module) =>
+        `import { ${MODULE_SOURCE[module].name} } from "${MODULE_SOURCE[module].from}";`
+    )
+    .join("\n");
+
+  const calls = answers.modules
+    .map((module) => `${MODULE_SOURCE[module].name}()`)
+    .join(", ");
+
+  const mail = answers.modules.includes("email");
 
   // The dash also keeps new stacks distinct from the old alphanumeric names.
   return `import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
-import { OpenWorkspace, providers } from "@open-workspace/core/alchemy";
-import { Email } from "@open-workspace/email/alchemy";
+import { OpenWorkspace, providers } from "@open-workspace/core/alchemy";${imports && `\n${imports}`}
 
 export default Alchemy.Stack(
   ${JSON.stringify(`ow-${answers.name}`)},
@@ -155,10 +190,15 @@ export default Alchemy.Stack(
       // Required. Where the app is served: a hostname in a zone of this account.
       // https://<hostname> is the OIDC issuer, the SAML IdP, and where passkeys work.
       hostname: ${JSON.stringify(answers.hostname)},
-      // Mail domains, primary first. Every address is on one of them.
-      // Email() turns on Email Routing and Email Sending for each.
+${
+  mail
+    ? `      // Mail domains, primary first. Every address is on one of them.
+      // Email() turns on Email Routing and Email Sending for each.`
+    : `      // The workspace's domains, primary first. Everyone signs in with an
+      // address on one of them.`
+}
       domains: ${JSON.stringify(answers.domains)},${ai}
-      modules: [Email()],
+      modules: [${calls}],
       // \`bun run dev\` serves the workspace at http://localhost:5173, where
       // passkeys work too; the hostname above is only for the deploy.
       dev: { port: 5173 },
@@ -227,7 +267,7 @@ export function readme(answers: ProjectAnswers) {
 
 An [OpenWorkspace](https://openworkspace.dev) deployment on your Cloudflare account.
 
-- \`alchemy.run.ts\` — the workspace (mail domains, AI, and modules) and its Cloudflare
+- \`alchemy.run.ts\` — the workspace (domains, AI, and modules) and its Cloudflare
   resources, managed by [Alchemy](https://alchemy.run). The Worker's code comes from the
   packages; Alchemy writes its entry from this file on every deploy.
 - \`.env\` — API keys for outside services, uploaded as Worker secrets on deploy. Keep it out of git. The OIDC and SAML signing keys and the push keys are minted by Alchemy on the first deploy and kept in its state.
@@ -246,17 +286,33 @@ deploys stage \`live_<your user>\`, a second, empty workspace on the same domain
 Open https://${answers.hostname} and create the first administrator with a passkey,
 using an address on ${answers.domains[0]}.
 
+${
+  answers.modules.includes("email")
+    ? `
 Alchemy turns on Email Routing for ${answers.domains.join(", ")}, sends every
 address to the Worker, onboards the mail domains to Email Sending, and subscribes
 the delivery events queue. Email Routing adds the zones' MX and SPF records and
 locks them; remove another mail provider's MX records from a zone first, or the
 deploy fails.
-
+`
+    : ""
+}
 Profile photos and the workspace logo need no setup: they are kept in an R2
 bucket the deploy creates and resized by the Worker's Images binding, without
 Cloudflare Images storage or an Images subscription. The first 5,000 unique
 transformations a month are free; each photo or logo size counts once a month.
-
+${
+  answers.modules.includes("calendar")
+    ? `
+The calendar (\`Calendar()\` in \`alchemy.run.ts\`) keeps its data in the
+workspace's database and sends reminders from a cron that runs every minute.
+Booking pages are at https://${answers.hostname}/book; phones and desktop
+calendar apps connect over CalDAV with an app password. Set
+\`TURNSTILE_SITE_KEY\` and \`TURNSTILE_SECRET_KEY\` in \`.env\` to protect the
+booking form with Cloudflare Turnstile.
+`
+    : ""
+}
 ## Develop
 
 \`bun run dev\` runs the workspace at http://localhost:5173 on Cloudflare's local
@@ -275,6 +331,8 @@ export function envFile(input: {
   aiKey?: { name: string; value: string };
   /** The Alchemy profile signed in to the chosen Cloudflare account, when it isn't "default". */
   alchemyProfile?: string;
+  /** The modules installed, for their optional secrets. */
+  modules?: readonly WorkspaceModule[];
 }) {
   return [
     "# Secrets for outside services, uploaded as Worker secrets by `alchemy deploy`.",
@@ -296,7 +354,14 @@ export function envFile(input: {
       : []),
     "",
     "# Optional:",
-    "# SPAMHAUS_DQS_KEY=",
+    ...(input.modules?.includes("email") ? ["# SPAMHAUS_DQS_KEY="] : []),
+    ...(input.modules?.includes("calendar")
+      ? [
+          "# Cloudflare Turnstile on the booking form:",
+          "# TURNSTILE_SITE_KEY=",
+          "# TURNSTILE_SECRET_KEY=",
+        ]
+      : []),
     "# SCIM tokens of single sign-on apps declared in alchemy.run.ts, e.g. GRAFANA_SCIM_TOKEN=",
     "",
   ].join("\n");

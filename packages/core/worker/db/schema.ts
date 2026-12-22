@@ -219,6 +219,33 @@ export const sessions = sqliteTable(
 );
 
 /**
+ * Passwords a person makes for an app that can't sign in with OAuth (Apple
+ * Calendar over CalDAV): sent with Basic auth, with their address, to the
+ * protected resources (`resources`, their paths) that take them. Only a
+ * hash is kept; the password is shown once.
+ */
+export const appPasswords = sqliteTable(
+  "app_passwords",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    resources: text("resources", { mode: "json" }).$type<string[]>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    uniqueIndex("app_passwords_hash_unique").on(table.passwordHash),
+    index("app_passwords_user_idx").on(table.userId, table.createdAt),
+  ]
+);
+
+/**
  * Browsers that get the person's push notifications (`sendPush`), one row
  * per device: a browser has one subscription for the app, which every
  * module's notifications share.

@@ -82,10 +82,15 @@ export type MessageAction = {
   readonly run: MailAction<MessageActionContext>;
 };
 
-/** What a message card gets: the message and the part it is for. */
-export type MessageCardProps = {
+/** What a card on every message gets. */
+export type EveryMessageCardProps = {
   readonly mailboxId: string;
   readonly messageId: string;
+};
+
+/** What a card for a kind of part gets: the message and the part it is for. */
+export type MessageCardProps = EveryMessageCardProps & {
+  /** The message's first part of the card's `contentTypes`. */
   readonly part: {
     readonly id: string;
     readonly contentType: string;
@@ -96,14 +101,23 @@ export type MessageCardProps = {
 };
 
 /**
- * A card above a message's text, shown when the message has a part of one
- * of `contentTypes` (compared without parameters, e.g. "text/calendar" for
- * an invitation), once for its first such part.
+ * A card above a message's text, shown when the message has a part of one of
+ * `contentTypes` (compared without parameters, e.g. "text/calendar" for an
+ * invitation), once for its first such part.
  */
 export type MessageCard = {
   readonly id: string;
   readonly contentTypes: readonly string[];
   readonly view: ReaderView<MessageCardProps>;
+};
+
+/**
+ * A card above every message's text, after those for its parts. It knows
+ * itself whether it has something to say, and renders hidden when not.
+ */
+export type EveryMessageCard = {
+  readonly id: string;
+  readonly view: ReaderView<EveryMessageCardProps>;
 };
 
 /** What a message panel gets: the open conversation's sender. */
@@ -132,6 +146,7 @@ declare module "@open-workspace/core/ui" {
     "email.attachmentActions": AttachmentAction;
     "email.messageActions": MessageAction;
     "email.messageCards": MessageCard;
+    "email.everyMessageCards": EveryMessageCard;
     "email.messagePanels": MessagePanel;
   }
 }

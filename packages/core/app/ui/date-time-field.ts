@@ -52,6 +52,8 @@ const DateTimeFieldProps = Schema.Struct({
   describedBy: Schema.optional(Schema.String),
   disabled: Schema.optional(Schema.Boolean),
   invalid: Schema.optional(Schema.Boolean),
+  /** Just the day (an all-day event's): the time input is left out and the time kept. */
+  dateOnly: Schema.optional(Schema.Boolean),
 });
 
 const DateTimeFieldMessage = UiSchema.TaggedEnum({
@@ -181,27 +183,27 @@ const DateTimeFieldComponent = Html.component({
                     picker.months.map((month) =>
                       h.div.key(month.title).children(
                         h.div
-                          .class("cal-head")
+                          .class("dt-head")
                           .children(
                             picker
                               .previous(
                                 h.button
-                                  .class("cal-step")
+                                  .class("dt-step")
                                   .attr("aria-label", "Previous month")
                               )
                               .children(Icon(h, ChevronLeft)),
                             month
-                              .heading(h.div.class("cal-title"))
+                              .heading(h.div.class("dt-title"))
                               .children(month.title),
                             picker
                               .next(
                                 h.button
-                                  .class("cal-step")
+                                  .class("dt-step")
                                   .attr("aria-label", "Next month")
                               )
                               .children(Icon(h, ChevronRight))
                           ),
-                        month.grid(h.table.class("cal-grid")).children(
+                        month.grid(h.table.class("dt-grid")).children(
                           h.thead.children(
                             h.tr.children(
                               picker.weekdays.map((day, index) =>
@@ -229,7 +231,7 @@ const DateTimeFieldComponent = Html.component({
                                     .children(
                                       month
                                         .day({
-                                          element: h.button.class("cal-day"),
+                                          element: h.button.class("dt-day"),
                                           date,
                                         })
                                         .children(
@@ -250,22 +252,25 @@ const DateTimeFieldComponent = Html.component({
             )
           ),
       }),
-      TimeField(h, {
-        props: {
-          value: parts === null ? null : TimeOfDay.make(parts.time),
-          // No day, no time: a time alone means nothing.
-          disabled: disabled || parts === null,
-        },
-        onEmit: {
-          Committed: ({ time }) => DateTimeFieldMessage.CommittedTime({ time }),
-        },
-        view: (field) =>
-          field.input(h.input.class("dt-time-input")).attrs({
-            "aria-label": `${props.label} time`,
-            placeholder: field.pattern,
-          }),
-      }),
+      props.dateOnly !== true &&
+        TimeField(h, {
+          props: {
+            value: parts === null ? null : TimeOfDay.make(parts.time),
+            // No day, no time: a time alone means nothing.
+            disabled: disabled || parts === null,
+          },
+          onEmit: {
+            Committed: ({ time }) =>
+              DateTimeFieldMessage.CommittedTime({ time }),
+          },
+          view: (field) =>
+            field.input(h.input.class("dt-time-input")).attrs({
+              "aria-label": `${props.label} time`,
+              placeholder: field.pattern,
+            }),
+        }),
       parts !== null &&
+        props.dateOnly !== true &&
         h.button
           .class("dt-clear")
           .attrs({ type: "button", "aria-label": `Clear the ${name}` })
@@ -296,6 +301,7 @@ export const DateTimeField = <M>(
     readonly describedBy?: string | undefined;
     readonly disabled?: boolean | undefined;
     readonly invalid?: boolean | undefined;
+    readonly dateOnly?: boolean | undefined;
   }
 ) =>
   DateTimeFieldComponent(h, {
@@ -309,6 +315,7 @@ export const DateTimeField = <M>(
       describedBy: options.describedBy,
       disabled: options.disabled,
       invalid: options.invalid,
+      dateOnly: options.dateOnly,
     },
     onEmit: {
       Changed: ({ value }) => options.onChange(value),

@@ -109,7 +109,7 @@ describe("GET /api/bootstrap", () => {
   });
 
   it("carries the session and, for the mail screen, its mailboxes, folders and first page", async () => {
-    const { body, timing } = await bootstrapBody("?path=/&search=");
+    const { body, timing } = await bootstrapBody("?path=/mail&search=");
     expect(body).toMatchObject({
       ok: true,
       authenticated: true,
@@ -196,6 +196,14 @@ describe("GET /api/bootstrap", () => {
 
     const settings = await bootstrapBody("?path=/settings/sessions");
     expect(mailOf(settings.body).mailbox).toBeNull();
+
+    // Home lists every mailbox's unread mail: the list, and no mailbox call.
+    const home = await bootstrapBody("?path=/&search=");
+    expect(mailOf(home.body)).toMatchObject({
+      mailboxes: [{ id: mailboxId }],
+      mailbox: null,
+    });
+    expect(home.timing).not.toContain("do;");
   });
 
   it("re-reads only the session without a path", async () => {

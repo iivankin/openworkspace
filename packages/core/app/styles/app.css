@@ -358,6 +358,26 @@ button {
   border-radius: 20px;
   background: var(--tint);
 }
+.panel-loading {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.panel-skel {
+  height: 24px;
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.4),
+    rgb(255 255 255 / 0.85),
+    rgb(255 255 255 / 0.4)
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite linear;
+}
+.panel-skel-tall {
+  height: 42px;
+}
 .home-apps {
   display: flex;
   flex-wrap: wrap;
@@ -1286,7 +1306,7 @@ button {
 }
 .dt-trigger,
 .dt-clear,
-.cal-step {
+.dt-step {
   display: grid;
   place-items: center;
   flex: none;
@@ -1308,20 +1328,20 @@ button {
 @media (hover: hover) {
   .dt-trigger:hover,
   .dt-clear:hover,
-  .cal-step:hover {
+  .dt-step:hover {
     background: var(--tint);
     color: var(--ink);
   }
 }
 .dt-trigger:focus-visible,
 .dt-clear:focus-visible,
-.cal-step:focus-visible {
+.dt-step:focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: -2px;
 }
 .dt-trigger .icon,
 .dt-clear .icon,
-.cal-step .icon {
+.dt-step .icon {
   width: 18px;
   height: 18px;
 }
@@ -1351,25 +1371,25 @@ button {
   min-width: 0;
   padding: 10px 10px 8px;
 }
-.cal-head {
+.dt-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 0 6px;
 }
-.cal-title {
+.dt-title {
   font-size: 14.5px;
   font-weight: 650;
 }
-.cal-step[data-disabled] {
+.dt-step[data-disabled] {
   opacity: 0.35;
   cursor: default;
 }
-.cal-grid {
+.dt-grid {
   border-collapse: collapse;
 }
-.cal-grid th {
+.dt-grid th {
   width: 38px;
   padding: 4px 0 6px;
   font-size: 12px;
@@ -1377,11 +1397,11 @@ button {
   color: var(--ink-2);
   text-align: center;
 }
-.cal-grid td {
+.dt-grid td {
   padding: 1px;
   text-align: center;
 }
-.cal-day {
+.dt-day {
   width: 36px;
   height: 36px;
   border: 0;
@@ -1393,28 +1413,28 @@ button {
   cursor: pointer;
 }
 @media (hover: hover) {
-  .cal-day:hover {
+  .dt-day:hover {
     background: var(--tint);
   }
 }
-.cal-day[data-outside-month] {
+.dt-day[data-outside-month] {
   color: #a9b0c0;
 }
-.cal-day[data-today] {
+.dt-day[data-today] {
   color: var(--cobalt);
   font-weight: 700;
 }
-.cal-day[data-selected] {
+.dt-day[data-selected] {
   background: var(--cobalt);
   color: #fff;
   font-weight: 600;
 }
-.cal-day:focus-visible {
+.dt-day:focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: 1px;
 }
-.cal-day[data-disabled],
-.cal-day[data-unavailable] {
+.dt-day[data-disabled],
+.dt-day[data-unavailable] {
   opacity: 0.35;
   cursor: default;
 }

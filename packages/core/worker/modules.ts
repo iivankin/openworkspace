@@ -30,6 +30,7 @@ import type { McpEventDefinition } from "./events/definition";
 import type { BatchStatement } from "./lib/batch";
 import type { JsonValue } from "./lib/json";
 import type { AccountApiClient } from "./mcp/account-client";
+import type { ModuleServices } from "./module-services";
 import { coreScopeIds } from "./oidc/scopes";
 
 /**
@@ -95,9 +96,17 @@ export type WorkspaceModule = {
    * "email.received"), run from the webhook queue after the change is
    * stored, with the payload a webhook gets. A failed handler is retried a
    * few times with backoff, and may also run twice: use `event.id` to do
-   * the work once.
+   * the work once. A handler for the events of a module this workspace
+   * doesn't install never runs.
    */
   on?: Record<string, ModuleEventHandler>;
+  /**
+   * What the module lets other modules' Worker code do, such as mail's
+   * sending on someone's behalf. They read it with `moduleServices(name)`,
+   * which is undefined when the module isn't installed; the module declares
+   * its type by merging into `ModuleServices`.
+   */
+  services?: ModuleServices[keyof ModuleServices];
   /**
    * The module's part of GET /api/bootstrap, the browser app's first request:
    * what it shows first for the URL the app opens at, so the browser does not
@@ -117,6 +126,17 @@ export type WorkspaceModule = {
   };
   /** Other routes, mounted at the Worker root (e.g. /api/downloads). */
   routes?: Hono<AppEnv>;
+  /**
+   * A hostname of the module's own, such as booking pages on
+   * `cal.example.com`: `name` reads it from the module's bindings (empty
+   * when not set up), and a request to it goes to `routes` alone, never to
+   * the workspace's. The module's `WorkspaceModuleInfra.onDomains` attaches
+   * the hostname to the Worker.
+   */
+  host?: {
+    name: (env: Env) => string | undefined;
+    routes: Hono<AppEnv>;
+  };
   /**
    * OAuth protected resources (RFC 9728) the module serves in `routes`,
    * such as mail's JMAP at "/jmap": an app may ask for a token for one
@@ -264,7 +284,17 @@ export type ModuleOauthScopes = {
  * named `name`. Without a resource in the request, an administrator's app
  * that asks only for the module's scopes gets a token for its first one.
  */
-export type ModuleProtectedResource = { path: string; name: string };
+export type ModuleProtectedResource = {
+  path: string;
+  name: string;
+  /**
+   * Whether apps that can't do OAuth (Apple Calendar over CalDAV) may sign
+   * in here with an app password the person made in Settings, sent with
+   * Basic auth and their address. `resourceAccessToken` then takes one,
+   * and `resourceChallenges` offers Basic.
+   */
+  appPasswords?: boolean;
+};
 
 /**
  * A module's backups. `export` writes one batch through `snapshot` and
@@ -455,6 +485,7 @@ let webhookEvents: Readonly<Record<string, WebhookEventDeclaration>> =
 
 /** An installed module's protected resource, with the scopes a token for it may carry. */
 export type InstalledProtectedResource = ModuleProtectedResource & {
+  appPasswords: boolean;
   scopes: readonly string[];
 };
 
@@ -488,7 +519,7 @@ function moduleProtectedResources(
   const served = (module.routes?.routes ?? []).map((route) => route.path);
   const paths = [...taken];
 
-  return resources.map(({ path, name }) => {
+  return resources.map(({ path, name, appPasswords = false }) => {
     if (!protectedResourcePathPattern.test(path)) {
       throw new Error(
         `Protected resource ${path} of module ${module.name} must be a lowercase path such as /dav`
@@ -518,6 +549,7 @@ function moduleProtectedResources(
     return {
       path,
       name,
+      appPasswords,
       scopes: (module.oauthScopes?.scopes ?? []).map((scope) => scope.id),
     } satisfies InstalledProtectedResource;
   });
@@ -525,6 +557,7 @@ function moduleProtectedResources(
 
 export function installModules(modules: readonly WorkspaceModule[]) {
   const names = new Set<string>();
+  const installing = new Set(modules.map((module) => module.name));
 
   const permissionIds = new Set<string>(
     corePermissions.map((permission) => permission.id)
@@ -692,7 +725,13 @@ export function installModules(modules: readonly WorkspaceModule[]) {
     }
 
     for (const event of Object.keys(module.on ?? {})) {
-      if (!events.has(event)) {
+      // Another module's events, when it isn't installed, never come.
+      const sender = event.split(".")[0] ?? "";
+
+      if (
+        !events.has(event) &&
+        (installing.has(sender) || sender === module.name)
+      ) {
         throw new Error(
           `Module ${module.name} handles ${event}, which no module sends`
         );
@@ -757,6 +796,18 @@ export function moduleAdminSections() {
 
 export function workspaceModules() {
   return installed;
+}
+
+/**
+ * The installed module `name`'s `services`, or undefined when this
+ * workspace doesn't install it: a module that can do without it checks.
+ */
+export function moduleServices<Name extends keyof ModuleServices>(name: Name) {
+  const module = installed.find((candidate) => candidate.name === name);
+
+  // SAFETY: a module's `services` are of the type it declares under its
+  // own name in `ModuleServices`.
+  return module?.services as ModuleServices[Name] | undefined;
 }
 
 /** The installed modules' protected resources, in install order. */

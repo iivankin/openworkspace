@@ -43,7 +43,9 @@ export type { BackupItem } from "./backup-snapshot.ts";
  * apps; roles and apps also need admin.access), and mail as far as its
  * own routes would let it be written (messages and settings into any
  * mailbox with admin.import_mail, settings with mail.organize, drafts with
- * mail.send, the workspace's blocked senders with admin.blocked_senders).
+ * mail.send, the workspace's blocked senders with admin.blocked_senders),
+ * and the calendar with calendar.write. A module's scopes are asked for
+ * only if the workspace has it.
  */
 const CORE_BACKUP_SCOPES = [
   "admin.workspace",
@@ -62,7 +64,14 @@ const EMAIL_BACKUP_SCOPES = [
   "mail.send",
 ];
 
-export const BACKUP_SCOPES = [...CORE_BACKUP_SCOPES, ...EMAIL_BACKUP_SCOPES];
+const CALENDAR_BACKUP_SCOPES = ["calendar.write"];
+
+const MODULE_BACKUP_SCOPES = [
+  ...EMAIL_BACKUP_SCOPES,
+  ...CALENDAR_BACKUP_SCOPES,
+];
+
+export const BACKUP_SCOPES = [...CORE_BACKUP_SCOPES, ...MODULE_BACKUP_SCOPES];
 
 const restoreAnswer = z.discriminatedUnion("status", [
   z.object({ status: z.enum(["restored", "exists"]) }),
@@ -202,7 +211,7 @@ export async function backupCommand(args: string[], deps: CliDeps) {
     values,
     CORE_BACKUP_SCOPES,
     deps,
-    EMAIL_BACKUP_SCOPES
+    MODULE_BACKUP_SCOPES
   );
 
   const { restored, skipped, clientsNeedingSecret } = await workspace.json(

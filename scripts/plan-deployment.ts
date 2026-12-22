@@ -6,11 +6,17 @@
  *
  * The stack tests and `alchemy dev` never deploy to Cloudflare, so what only
  * a deploy builds (a module's minted tokens, its resources) is checked only
- * here. It packs core and email, installs them with the Alchemy and Effect
+ * here. It packs core and the modules the project installs, installs them with the Alchemy and Effect
  * versions core needs into a copy of the project, and runs `alchemy plan`
  * there: nothing is deployed, and the project itself is left as it is.
  */
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -50,7 +56,15 @@ try {
   const packs = path.join(work, "packs");
   const copy = path.join(work, "project");
 
-  for (const name of ["core", "email"]) {
+  const { dependencies = {} }: { dependencies?: Record<string, string> } =
+    JSON.parse(
+      readFileSync(path.join(path.resolve(project), "package.json"), "utf-8")
+    );
+
+  for (const name of ["core", "email", "calendar"]) {
+    // Only what the project installs: `alchemy.run.ts` calls nothing else.
+    if (!(`@open-workspace/${name}` in dependencies)) continue;
+
     run(
       ["bun", "pm", "pack", "--destination", packs, "--quiet"],
       path.join(root, "packages", name)

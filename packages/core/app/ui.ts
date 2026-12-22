@@ -53,6 +53,7 @@ export {
   LoadFailed,
   LoadingRows,
   PageHeader,
+  PanelLoading,
   Row,
 } from "./ui/blocks.ts";
 
@@ -69,6 +70,8 @@ export type { ToastType } from "./ui/toast.ts";
 export { CoreClient } from "./services/core-client.ts";
 
 export { D1Bookmark } from "./services/d1-bookmark.ts";
+
+export { ModuleSeeds } from "./services/module-seeds.ts";
 
 export { FormDialog } from "./ui/form-dialog.ts";
 

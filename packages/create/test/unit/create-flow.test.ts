@@ -58,7 +58,11 @@ describe("bun create @open-workspace", () => {
     );
 
     expect(run.exitCode).toBe(0);
-    expect(state.calls).toEqual(["bun install", "deploy default"]);
+    expect(state.calls).toEqual([
+      "bun install",
+      "bun install email calendar",
+      "deploy default",
+    ]);
 
     const alchemyRun = read(run.cwd, "alchemy.run.ts");
 
@@ -87,12 +91,14 @@ describe("bun create @open-workspace", () => {
       [
         { prompt: "Project name", answer: "acme-workspace" },
         { prompt: "Cloudflare account to deploy to", answer: "Acme Labs" },
+        { prompt: "Choose modules", answer: ["Mail", "Calendar"] },
         { prompt: "Mail domains", answer: ["acme.com", "acme.org"] },
         { prompt: "Primary mail domain", answer: "acme.org" },
         { prompt: "What next?", answer: "Choose other mail domains" },
         { prompt: "Mail domains", answer: ["acme.org"] },
         { prompt: "Hostname the app is served on", answer: "app.acme.org" },
         { prompt: "AI for spam filtering", answer: "OpenAI" },
+        { prompt: "find appointments in incoming mail", answer: true },
         { prompt: "OPENAI_API_KEY", answer: "sk-test" },
         { prompt: "Deploy to Acme Labs now?", answer: true },
         { prompt: "Bring people", answer: "Skip for now" },
@@ -105,6 +111,7 @@ describe("bun create @open-workspace", () => {
       "bun install",
       "profile edit --profile default --add Cloudflare",
       `set-account default ${LABS.id}`,
+      "bun install email calendar",
       "deploy default",
     ]);
     expect(state.profiles.get("default")?.accountId).toBe(LABS.id);
@@ -113,6 +120,15 @@ describe("bun create @open-workspace", () => {
       'hostname: "app.acme.org"'
     );
     expect(read(run.cwd, ".env")).toContain("OPENAI_API_KEY=sk-test");
+    expect(read(run.cwd, "alchemy.run.ts")).toContain(
+      "modules: [Email(), Calendar()]"
+    );
+    expect(read(run.cwd, "alchemy.run.ts")).toContain(
+      'mail_events: { enabled: true, provider: "openai", model: "gpt-6-luna", reasoning: "low" }'
+    );
+    expect(read(run.cwd, "package.json")).toContain(
+      `"@open-workspace/calendar": "${versions.openWorkspace}"`
+    );
     // It holds the key: its owner's only.
     expect(statSync(join(run.cwd, "acme-workspace", ".env")).mode & 0o777).toBe(
       0o600
@@ -138,19 +154,24 @@ describe("bun create @open-workspace", () => {
     {
       deploy: false,
       remove: false,
-      calls: ["bun install"],
+      calls: ["bun install", "bun install email"],
       mx: [...google, ...keep],
     },
     {
       deploy: true,
       remove: false,
-      calls: ["bun install"],
+      calls: ["bun install", "bun install email"],
       mx: [...google, ...keep],
     },
     {
       deploy: true,
       remove: true,
-      calls: ["bun install", "delete MX mx-1", "deploy default"],
+      calls: [
+        "bun install",
+        "bun install email",
+        "delete MX mx-1",
+        "deploy default",
+      ],
       mx: keep,
     },
   ])(
@@ -171,6 +192,8 @@ describe("bun create @open-workspace", () => {
           "workspace.acme.com",
           "--ai",
           "none",
+          "--modules",
+          "email",
         ],
         [
           { prompt: "Project name", answer: true },
@@ -235,6 +258,8 @@ describe("bun create @open-workspace", () => {
         "workspace.acme.com",
         "--ai",
         "none",
+        "--modules",
+        "email,calendar",
       ],
       [
         { prompt: "Project name", answer: true },
@@ -286,6 +311,7 @@ describe("bun create @open-workspace", () => {
         { prompt: "Project name", answer: "acme-workspace" },
         { prompt: "Cloudflare account to deploy to", answer: "Acme Labs" },
         { prompt: "in a new profile, 'acme-workspace'", answer: true },
+        { prompt: "Choose modules", answer: ["Mail"] },
         { prompt: "Hostname the app is served on", answer: true },
         { prompt: "AI for spam filtering", answer: "None" },
         { prompt: "Deploy to Acme Labs now?", answer: false },
@@ -299,9 +325,12 @@ describe("bun create @open-workspace", () => {
       "profile create acme-workspace",
       "profile edit --profile acme-workspace --add Cloudflare",
       `set-account acme-workspace ${LABS.id}`,
+      "bun install email",
     ]);
     expect(state.profiles.get("default")?.accountId).toBe(ACME.id);
     expect(read(run.cwd, ".env")).toContain("ALCHEMY_PROFILE=acme-workspace");
+    expect(read(run.cwd, "alchemy.run.ts")).toContain("modules: [Email()],");
+    expect(read(run.cwd, "package.json")).not.toContain("calendar");
     expect(read(run.cwd, "alchemy.run.ts")).toContain(
       'hostname: "workspace.acme.com"'
     );
@@ -352,6 +381,8 @@ describe("bun create @open-workspace", () => {
         "acme.com",
         "--ai",
         "none",
+        "--modules",
+        "email,calendar",
         "--no-deploy",
       ],
       [
@@ -363,7 +394,7 @@ describe("bun create @open-workspace", () => {
     );
 
     expect(run.exitCode).toBe(0);
-    expect(state.calls).toEqual(["bun install"]);
+    expect(state.calls).toEqual(["bun install", "bun install email calendar"]);
     expect(run.transcript).toContain(
       "Using Alchemy profile 'labs', which deploys to Acme Labs."
     );
@@ -384,7 +415,11 @@ describe("bun create @open-workspace", () => {
     );
 
     expect(run.exitCode).toBe(0);
-    expect(state.calls).toEqual(["bun install", "deploy default"]);
+    expect(state.calls).toEqual([
+      "bun install",
+      "bun install email calendar",
+      "deploy default",
+    ]);
     expect(read(run.cwd, "README.md")).toContain(
       "with the CLOUDFLARE_API_TOKEN and\nCLOUDFLARE_ACCOUNT_ID environment variables"
     );
@@ -455,7 +490,7 @@ describe("bun create @open-workspace", () => {
     );
 
     expect(run.exitCode).toBe(1);
-    expect(state.calls).toEqual(["bun install"]);
+    expect(state.calls).toEqual(["bun install", "bun install email calendar"]);
     expect(run.transcript).toContain(
       "◇  Before deploying\n│  Remove the other mail provider's MX records from the mail domains."
     );
@@ -519,7 +554,11 @@ describe("bun create @open-workspace", () => {
       "acme.com  catch-all → forward me@gmail.example\n│  hello@acme.com → drop\n"
     );
     expect(run.transcript).not.toContain("old@acme.com");
-    expect(state.calls).toEqual(["bun install", "deploy default"]);
+    expect(state.calls).toEqual([
+      "bun install",
+      "bun install email calendar",
+      "deploy default",
+    ]);
   });
 
   test.each([
@@ -548,7 +587,10 @@ describe("bun create @open-workspace", () => {
       );
 
       expect(run.exitCode).toBe(expected);
-      expect(state.calls).toEqual(["bun install"]);
+      expect(state.calls).toEqual([
+        "bun install",
+        "bun install email calendar",
+      ]);
       expect(run.transcript).toContain("Add OPENAI_API_KEY to .env.");
     }
   );
@@ -633,7 +675,30 @@ describe("bun create @open-workspace", () => {
     expect(run.exitCode).toBe(1);
     expect(read(run.cwd, "migration.csv")).toBe("kept");
     expect(readdirSync(run.cwd)).toEqual(["acme-workspace"]);
+    expect(state.calls).toEqual(["bun install", "bun install email calendar"]);
+  });
+
+  test("choosing no modules installs only core, and says --ai does nothing", async () => {
+    const state = world({
+      environment: { token: "ci", accountId: ACME.id },
+      zones: { [ACME.id]: acmeZones },
+    });
+
+    const run = await create(
+      ["acme-workspace", "--domains", "acme.com", "--ai", "openai"],
+      [
+        { prompt: "Project name", answer: "acme-workspace" },
+        { prompt: "Choose modules", answer: [] },
+        { prompt: "Hostname the app is served on", answer: true },
+        { prompt: "now?", answer: false },
+      ],
+      state,
+      { interactive: true }
+    );
+
+    expect(run.exitCode).toBe(0);
     expect(state.calls).toEqual(["bun install"]);
+    expect(run.transcript).toContain("--ai openai does nothing without Mail");
   });
 
   test("cancelling a prompt removes the project", async () => {
@@ -648,6 +713,7 @@ describe("bun create @open-workspace", () => {
       ["acme-workspace"],
       [
         { prompt: "Project name", answer: "acme-workspace" },
+        { prompt: "Choose modules", answer: true },
         { prompt: "Mail domains", answer: "cancel" },
       ],
       state
@@ -660,6 +726,63 @@ describe("bun create @open-workspace", () => {
 });
 
 describe("the generated project", () => {
+  test("--modules and --no-mail-events leave out modules or the calendar's AI", async () => {
+    const project = async (flags: string[]) => {
+      const state = world({
+        environment: { token: "ci", accountId: ACME.id },
+        zones: { [ACME.id]: acmeZones },
+      });
+
+      const run = await create(
+        [
+          "acme-workspace",
+          "--yes",
+          "--domains",
+          "acme.com",
+          "--no-deploy",
+          ...flags,
+        ],
+        [],
+        state
+      );
+
+      expect(run.exitCode).toBe(0);
+
+      return read(run.cwd, "alchemy.run.ts");
+    };
+
+    const mailOnly = await project(["--modules", "email"]);
+
+    expect(mailOnly).toContain("modules: [Email()],");
+    expect(mailOnly).not.toContain("Calendar");
+    expect(mailOnly).not.toContain("mail_events");
+
+    const noMailEvents = await project(["--no-mail-events"]);
+
+    expect(noMailEvents).toContain("modules: [Email(), Calendar()]");
+    expect(noMailEvents).toContain("classification: {");
+    expect(noMailEvents).not.toContain("mail_events");
+
+    const noAi = await project(["--ai", "none"]);
+
+    expect(noAi).toContain("modules: [Email(), Calendar()]");
+    expect(noAi).not.toContain("ai: {");
+
+    // The calendar without mail: no AI, which reads mail.
+    const calendarOnly = await project(["--modules", "calendar"]);
+
+    expect(calendarOnly).toContain("modules: [Calendar()],");
+    expect(calendarOnly).not.toContain("@open-workspace/email");
+    expect(calendarOnly).not.toContain("ai: {");
+
+    // Core alone: no mail, so no AI either.
+    const coreOnly = await project(["--modules", "none"]);
+
+    expect(coreOnly).toContain("modules: [],");
+    expect(coreOnly).not.toContain("@open-workspace/email");
+    expect(coreOnly).not.toContain("ai: {");
+  });
+
   test("is a deployable Alchemy project for the answers", async () => {
     const state = world({
       environment: { token: "ci", accountId: ACME.id },
@@ -727,6 +850,7 @@ describe("the generated project", () => {
         .sort()
     ).toEqual([
       "@alchemy.run/cloudflare",
+      "@open-workspace/calendar/alchemy",
       "@open-workspace/core/alchemy",
       "@open-workspace/email/alchemy",
       "alchemy",
@@ -738,6 +862,11 @@ describe("the generated project", () => {
     expect(source).toContain('hostname: "workspace.acme.com"');
     expect(source).toContain('domains: ["acme.com","acme.org"]');
     expect(source).toContain('apiKeyEnv: "ANTHROPIC_API_KEY"');
+    // Every module, and with AI the calendar's search of incoming mail.
+    expect(source).toContain("modules: [Email(), Calendar()]");
+    expect(source).toContain(
+      'mail_events: { enabled: true, provider: "anthropic", model: "claude-haiku-5-5" }'
+    );
     expect(source).toContain("state: Cloudflare.state()");
 
     expect(read(run.cwd, ".env")).toContain("ANTHROPIC_API_KEY=sk-ant-test");

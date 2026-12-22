@@ -19,7 +19,7 @@ export const FormDialog = <M>(
     readonly key: string;
     readonly open: boolean;
     readonly title: string;
-    readonly detail?: string;
+    readonly detail?: string | undefined;
     readonly submit: string;
     readonly busy?: boolean;
     readonly error?: string | null;

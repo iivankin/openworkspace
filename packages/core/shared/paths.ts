@@ -28,6 +28,9 @@ export const coreWorkerFirst = [
   ...workerFirstPatterns(CORE_PATHS.oauth),
   ...workerFirstPatterns(CORE_PATHS.saml),
   CORE_PATHS.webManifest,
+  // The app's page itself, so a host the workspace isn't on (a module's,
+  // such as booking pages on their own domain) doesn't serve it.
+  "/",
 ];
 
 /** The response header naming the release a signed-in caller's API is (worker/workspace.ts). */

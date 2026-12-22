@@ -13,7 +13,9 @@ import { isRefused } from "../../admin/refusal";
 import type { Refused } from "../../admin/refusal";
 import { adminState } from "../../admin/routes";
 import {
+  personAppPasswords,
   personSessions,
+  revokePersonAppPassword,
   revokePersonSession,
 } from "../../admin/session-routes";
 import { workspacePermissions } from "../../modules";
@@ -89,6 +91,12 @@ const Handlers = HttpApiBuilder.group(CoreApi, "adminPeople", (handlers) =>
     )
     .handle("revokeUserSession", ({ params }) =>
       operation((c) => revokePersonSession(c, params.userId, params.sessionId))
+    )
+    .handle("userAppPasswords", ({ params }) =>
+      operation((c) => personAppPasswords(c, params.userId))
+    )
+    .handle("revokeUserAppPassword", ({ params }) =>
+      operation((c) => revokePersonAppPassword(c, params.userId, params.id))
     )
 );
 

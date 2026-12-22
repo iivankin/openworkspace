@@ -5,17 +5,35 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { CoreApi } from "../../../shared/api/core-api";
+import {
+  AppPasswordError,
+  appPasswordResources,
+  createAppPassword,
+  listAppPasswords,
+  revokeAppPassword,
+} from "../../auth/app-passwords";
 import { clearAuthCookies } from "../../auth/session";
 import { revokeUserSession, sessionsForUser } from "../../auth/session-records";
 import { createDb } from "../../db/client";
-import { oidcClients, oidcGrants, webPushSubscriptions } from "../../db/schema";
+import {
+  oidcClients,
+  oidcGrants,
+  users,
+  webPushSubscriptions,
+} from "../../db/schema";
 import { createId } from "../../lib/ids";
 import { disconnectFromClient } from "../../oidc/backchannel-logout";
 import { clientHost, lastAppUse } from "../../oidc/mcp-clients";
 import { scopeInfo } from "../../oidc/scopes";
 import { isPublicPushEndpoint, vapidStatus } from "../../push/vapid";
 import { launchableApps } from "../../sso/launch";
-import { fail, requireSession, run, WorkerRequest } from "../request";
+import {
+  fail,
+  failThrown,
+  requireSession,
+  run,
+  WorkerRequest,
+} from "../request";
 
 /*
  * Every endpoint here is for the signed-in browser only (`requireSession`,
@@ -128,6 +146,16 @@ const jsonBody = <S extends Schema.Top & { readonly DecodingServices: never }>(
     );
   });
 
+/** `run`, with an app password's refusal answered in its words. */
+const appPasswordRun = <A>(f: () => Promise<A>) =>
+  Effect.tryPromise({ try: f, catch: (cause) => cause }).pipe(
+    Effect.catch((cause) =>
+      cause instanceof AppPasswordError
+        ? fail(cause.code, cause.message)
+        : failThrown(cause)
+    )
+  );
+
 export const AccountHandlers = HttpApiBuilder.group(
   CoreApi,
   "account",
@@ -167,6 +195,58 @@ export const AccountHandlers = HttpApiBuilder.group(
           if (current) clearAuthCookies(c);
 
           return { ok: true as const, revokedSessionId: params.id, current };
+        })
+      )
+      .handle("appPasswords", () =>
+        Effect.gen(function* () {
+          const session = yield* requireSession;
+          const c = yield* WorkerRequest;
+          const db = createDb(c.env.DB);
+
+          const [passwords, [person]] = yield* run(() =>
+            Promise.all([
+              listAppPasswords(db, session.user.id),
+              db
+                .select({ email: users.email })
+                .from(users)
+                .where(eq(users.id, session.user.id)),
+            ])
+          );
+
+          return {
+            ok: true as const,
+            passwords: passwords.map((row) => ({
+              ...row,
+              createdAt: iso(row.createdAt),
+              lastUsedAt: row.lastUsedAt === null ? null : iso(row.lastUsedAt),
+            })),
+            resources: appPasswordResources(),
+            username: person?.email ?? "",
+          };
+        })
+      )
+      .handle("createAppPassword", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireSession;
+          const c = yield* WorkerRequest;
+
+          const created = yield* appPasswordRun(() =>
+            createAppPassword(createDb(c.env.DB), session.user.id, payload)
+          );
+
+          return { ok: true as const, ...created };
+        })
+      )
+      .handle("revokeAppPassword", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireSession;
+          const c = yield* WorkerRequest;
+
+          yield* appPasswordRun(() =>
+            revokeAppPassword(createDb(c.env.DB), session.user.id, params.id)
+          );
+
+          return { ok: true as const };
         })
       )
       .handle("apps", () =>

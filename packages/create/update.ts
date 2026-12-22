@@ -20,7 +20,11 @@ const manifestSchema = z.looseObject({
 });
 
 /** The packages released together under one version. */
-const OWN_PACKAGES = new Set(["@open-workspace/core", "@open-workspace/email"]);
+const OWN_PACKAGES = new Set([
+  "@open-workspace/core",
+  "@open-workspace/email",
+  "@open-workspace/calendar",
+]);
 
 /** Versioned with effect, though core doesn't name them. */
 const EFFECT_PLATFORMS = new Set([
@@ -83,7 +87,7 @@ export type UpdateDeps = {
 
 const usage = `Usage: bunx @open-workspace/create update [--no-deploy]   (or bun run update), in your workspace's project
 
-Moves @open-workspace/core and email to the latest release, with the Alchemy
+Moves @open-workspace/core, email and calendar to the latest release, with the Alchemy
 and Effect versions it needs, installs them and deploys. Run again after a
 failed install or deploy, it installs and deploys the same versions again.`;
 

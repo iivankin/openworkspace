@@ -1,4 +1,4 @@
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, PanelLoading } from "@open-workspace/core/ui";
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query } from "effect/ui";
@@ -128,6 +128,12 @@ export const MailHomePanel = Html.component({
     view: (h) => {
       const { mailboxes } = h.queries;
 
+      // Shown once every mailbox's answered: rows arriving mailbox by
+      // mailbox would reorder under the pointer.
+      const loading =
+        !AsyncResult.isSuccess(mailboxes) ||
+        h.queries.unread.some(({ result }) => AsyncResult.isInitial(result));
+
       const rows = h.queries.unread
         .flatMap(({ args, result }) =>
           AsyncResult.isSuccess(result)
@@ -149,35 +155,37 @@ export const MailHomePanel = Html.component({
                 Icon(h, ChevronRight)
               )
           ),
-        AsyncResult.match(mailboxes, {
-          onInitial: () => h.p.class("mx-home-note").attr("aria-busy", "true"),
-          onFailure: () =>
-            h.p
-              .class("mx-home-note")
-              .children(
-                "Mail couldn't be loaded. Reload the page to try again."
-              ),
-          onSuccess: ({ value }) => [
-            rows.length > 0 &&
-              h.ul.class("mx-home-rows").children(
-                rows.map(({ mailboxId, row }) =>
-                  h.li.key(`${mailboxId}-${row.conversationId}`).children(
-                    h.a
-                      .class("mx-home-row")
-                      .attr(
-                        "href",
-                        mailHref(mailboxId, "inbox", row.conversationId)
+        AsyncResult.isFailure(mailboxes) || !loading
+          ? AsyncResult.match(mailboxes, {
+              onInitial: () => PanelLoading(h, HOME_ROWS),
+              onFailure: () =>
+                h.p
+                  .class("mx-home-note")
+                  .children(
+                    "Mail couldn't be loaded. Reload the page to try again."
+                  ),
+              onSuccess: ({ value }) => [
+                rows.length > 0 &&
+                  h.ul.class("mx-home-rows").children(
+                    rows.map(({ mailboxId, row }) =>
+                      h.li.key(`${mailboxId}-${row.conversationId}`).children(
+                        h.a
+                          .class("mx-home-row")
+                          .attr(
+                            "href",
+                            mailHref(mailboxId, "inbox", row.conversationId)
+                          )
+                          .children(
+                            h.b.children(row.conversationLabel),
+                            h.span.children(row.subject || "(no subject)")
+                          )
                       )
-                      .children(
-                        h.b.children(row.conversationLabel),
-                        h.span.children(row.subject || "(no subject)")
-                      )
-                  )
-                )
-              ),
-            h.p.class("mx-home-note").children(unreadSummary(value)),
-          ],
-        })
+                    )
+                  ),
+                h.p.class("mx-home-note").children(unreadSummary(value)),
+              ],
+            })
+          : PanelLoading(h, HOME_ROWS)
       );
     },
   })

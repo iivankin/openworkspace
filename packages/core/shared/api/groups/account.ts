@@ -43,6 +43,34 @@ export const ConnectedApp = Schema.Struct({
 
 export type ConnectedApp = typeof ConnectedApp.Type;
 
+/** A protected resource that takes app passwords, e.g. the calendar's CalDAV at "/caldav". */
+export const AppPasswordResource = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+});
+
+/** One of the person's app passwords (never the password itself). Dates are ISO strings. */
+export const AppPassword = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  resources: Schema.Array(AppPasswordResource),
+  createdAt: Schema.String,
+  lastUsedAt: Schema.NullOr(Schema.String),
+});
+
+export type AppPassword = typeof AppPassword.Type;
+
+export const AppPasswords = Schema.Struct({
+  ...ok,
+  passwords: Schema.Array(AppPassword),
+  /** What an app password may be made for here; empty when nothing takes them. */
+  resources: Schema.Array(AppPasswordResource),
+  /** The user name apps sign in with: the person's address. */
+  username: Schema.String,
+});
+
+export type AppPasswords = typeof AppPasswords.Type;
+
 /** A single sign-on app the person may open from Home. */
 export const LaunchableApp = Schema.Struct({
   id: Schema.String,
@@ -70,8 +98,8 @@ export const PushSubscriptionInput = Schema.Struct({
 });
 
 /**
- * The signed-in person's own settings: sessions, connected apps, and this
- * browser's push subscription. Browser sessions only: an OAuth token is not
+ * The signed-in person's own settings: sessions, connected apps, app
+ * passwords, and this browser's push subscription. Browser sessions only: an OAuth token is not
  * a device and may not manage sign-ins. (The avatar upload is multipart and
  * stays on Hono.)
  */
@@ -102,6 +130,28 @@ export class AccountGroup extends HttpApiGroup.make("account").add(
       error: ApiFailure,
     }
   ),
+  HttpApiEndpoint.get("appPasswords", "/api/auth/app-passwords", {
+    success: AppPasswords,
+    error: ApiFailure,
+  }),
+  /** The password comes back once, here; only its hash is kept. */
+  HttpApiEndpoint.post("createAppPassword", "/api/auth/app-passwords", {
+    payload: Schema.Struct({
+      name: Schema.String,
+      resources: Schema.Array(Schema.String),
+    }),
+    success: Schema.Struct({
+      ...ok,
+      id: Schema.String,
+      password: Schema.String,
+    }),
+    error: ApiFailure,
+  }),
+  HttpApiEndpoint.delete("revokeAppPassword", "/api/auth/app-passwords/:id", {
+    params: { id: Schema.String },
+    success: Schema.Struct(ok),
+    error: ApiFailure,
+  }),
   /** The enabled SSO apps the person's teams admit them to, by name. */
   HttpApiEndpoint.get("apps", "/api/auth/apps", {
     success: Schema.Struct({ ...ok, apps: Schema.Array(LaunchableApp) }),

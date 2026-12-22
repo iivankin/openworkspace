@@ -1,4 +1,12 @@
-import { Bell, Bot, Building2, Plug, ShieldCheck, UserRound } from "lucide";
+import {
+  Bell,
+  Bot,
+  Building2,
+  KeyRound,
+  Plug,
+  ShieldCheck,
+  UserRound,
+} from "lucide";
 
 import "../styles/settings.css";
 
@@ -7,6 +15,7 @@ import type { ScreenContext } from "../modules/contract.ts";
 import { clientModules } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { lazyFallback } from "../ui/code-load-failed.ts";
+import { dialogOf } from "../ui/dialog-route.ts";
 import { preloadedLazy } from "../ui/preloaded-lazy.ts";
 import { SectionShell } from "../ui/section-shell.ts";
 import type { SectionGroup } from "../ui/section-shell.ts";
@@ -35,6 +44,10 @@ const ConnectedAppsSection = preloadedLazy("ConnectedAppsSection", () =>
   import("./connected-apps-section.ts").then((m) => m.ConnectedAppsSection)
 );
 
+const AppPasswordsSection = preloadedLazy("AppPasswordsSection", () =>
+  import("./app-passwords-section.ts").then((m) => m.AppPasswordsSection)
+);
+
 const href = (section: string) =>
   AppRoute.Settings.href({ params: { section } });
 
@@ -44,6 +57,7 @@ const coreLinks = [
   { id: "sessions", label: "Sessions", icon: ShieldCheck },
   { id: "mcp", label: "MCP", icon: Bot },
   { id: "connected-apps", label: "Connected apps", icon: Plug },
+  { id: "app-passwords", label: "App passwords", icon: KeyRound },
 ] as const;
 
 /**
@@ -100,8 +114,8 @@ function settingsGroups(context: AreaContext) {
 }
 
 /**
- * Settings: profile, notifications, sessions, MCP, connected apps, and
- * modules' sections. `/settings` is the list of sections on a phone; on a
+ * Settings: profile, notifications, sessions, MCP, connected apps, app
+ * passwords, and modules' sections. `/settings` is the list of sections on a phone; on a
  * desktop it shows the profile beside the list.
  */
 export const SettingsArea: AreaView<AreaContext> = (h, context) => {
@@ -157,6 +171,18 @@ export const SettingsArea: AreaView<AreaContext> = (h, context) => {
         return ConnectedAppsSection(h, {
           key: "connected-apps",
           props: { admin: context.user.role === "admin", now: context.now },
+          fallback: lazyFallback(h),
+        });
+      }
+
+      case "app-passwords": {
+        return AppPasswordsSection(h, {
+          key: "app-passwords",
+          props: {
+            dialog: dialogOf(route),
+            origin: context.origin,
+            now: context.now,
+          },
           fallback: lazyFallback(h),
         });
       }

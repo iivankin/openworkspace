@@ -12,6 +12,7 @@ import {
   sendBackchannelLogouts,
   endOidcSessions,
 } from "../oidc/backchannel-logout";
+import { endAppPasswords } from "./app-passwords";
 import { endSessions } from "./session-records";
 
 /**
@@ -37,8 +38,8 @@ export function endUnusedAccessLinks(
 
 /**
  * Everything that lets a person in, short of their passkeys and their OIDC
- * sessions (`endOidcSessions`): browser sessions, pending sign-in
- * challenges and access links, and SAML sign-ins in progress.
+ * sessions (`endOidcSessions`): browser sessions, app passwords, pending
+ * sign-in challenges and access links, and SAML sign-ins in progress.
  * `keepAccessLinkId` spares the link being redeemed in the same batch.
  */
 function userAccessRevocations(
@@ -48,6 +49,7 @@ function userAccessRevocations(
 ) {
   return [
     ...endSessions(db, userId),
+    endAppPasswords(db, userId),
     db.delete(authChallenges).where(eq(authChallenges.userId, userId)),
     endUnusedAccessLinks(db, userId, { keepId: keepAccessLinkId }),
     db.delete(samlAuthnRequests).where(eq(samlAuthnRequests.userId, userId)),

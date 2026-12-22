@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { isMailboxIcon } from "../../shared/addresses";
+import { isMailboxIcon, oneEmojiByProperties } from "../../shared/addresses";
 
-test.each([
+const cases: [string, boolean][] = [
   ["🛟", true],
   ["💳", true],
   // A ZWJ sequence, a skin tone, a flag, a keycap and a text-style symbol with VS16.
@@ -21,6 +21,26 @@ test.each([
   ["©", false],
   [" 🛟", false],
   ["", false],
-])("isMailboxIcon(%p) is %p", (value, expected) => {
+  // A tag flag (England), a family, and a symbol that needs VS16 with it.
+  ["🏴󠁧󠁢󠁥󠁮󠁧󠁿", true],
+  ["👨‍👩‍👧", true],
+  ["©️", true],
+  ["🛟‍", false],
+  // Skin tones on symbols that are text without one, and such a symbol bare.
+  ["\u{270C}\u{1F3FD}", true],
+  ["\u{1F590}\u{1F3FD}", true],
+  ["\u{1F575}\u{1F3FD}\u200D\u2642\uFE0F", true],
+  ["\u{270C}", false],
+];
+
+test.each(cases)("isMailboxIcon(%p) is %p", (value, expected) => {
   expect(isMailboxIcon(value)).toBe(expected);
 });
+
+// Where the `v` flag isn't known (Safari before 17), the same answers.
+test.each(cases)(
+  "isMailboxIcon(%p) without the v flag is %p",
+  (value, expected) => {
+    expect(isMailboxIcon(value, oneEmojiByProperties)).toBe(expected);
+  }
+);

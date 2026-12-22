@@ -17,6 +17,7 @@ import {
   rule,
   TrimmedString,
 } from "../rules.ts";
+import { AppPassword } from "./account.ts";
 
 /** Administration: state, invitations, users, access links, user sessions. */
 
@@ -347,6 +348,31 @@ export class AdminPeopleGroup extends HttpApiGroup.make("adminPeople")
           revokedSessionId: Schema.String,
           current: Schema.Boolean,
         }),
+        error: ApiFailure,
+      }
+    )
+      .annotate(OAuthScope, people)
+      .annotate(AdminTarget, "userId"),
+    HttpApiEndpoint.get(
+      "userAppPasswords",
+      "/api/admin/users/:userId/app-passwords",
+      {
+        params: { userId: Schema.String },
+        success: Schema.Struct({
+          ...ok,
+          passwords: Schema.Array(AppPassword),
+        }),
+        error: ApiFailure,
+      }
+    )
+      .annotate(OAuthScope, people)
+      .annotate(AdminTarget, "userId"),
+    HttpApiEndpoint.delete(
+      "revokeUserAppPassword",
+      "/api/admin/users/:userId/app-passwords/:id",
+      {
+        params: { userId: Schema.String, id: Schema.String },
+        success: Done,
         error: ApiFailure,
       }
     )

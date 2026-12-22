@@ -1,3 +1,4 @@
+/// <reference path="./bindings.d.ts" />
 /**
  * What other modules may use of mail (`@open-workspace/email/module`):
  * sending from a mailbox on someone's behalf, and reading what the
@@ -12,7 +13,7 @@ import { z } from "zod";
 
 import { MAX_COMPOSER_ATTACHMENT_COUNT } from "../shared/mail";
 import { EMAIL_RECEIVED_EVENT, EMAIL_SENT_EVENT } from "../shared/webhooks";
-import { getMailboxAccess } from "./mail/access";
+import { getMailboxAccess, listAccessibleMailboxes } from "./mail/access";
 import { messageIdForRequest } from "./mail/outbound";
 import { submitOutgoing } from "./mail/outbound-service";
 import { composeSchema } from "./mail/schemas";
@@ -24,6 +25,8 @@ import {
 } from "./mail/uploads";
 import type { MailEventData } from "./mail/webhook-source";
 import { mailboxStub } from "./mailbox";
+// Declares `mailServices` (below) as core's `moduleServices("email")`.
+import type {} from "./module-services";
 
 export type { MailEventData } from "./mail/webhook-source";
 
@@ -237,3 +240,63 @@ export async function readReceivedMessage(
 
   return object ? new Uint8Array(await object.arrayBuffer()) : null;
 }
+
+/**
+ * What a person may do with a mailbox: its address and name, and whether
+ * they may send from it; null when they can't open it. For a module that
+ * acts on a message someone opened (an invitation's card, say).
+ */
+export async function mailboxAccessOf(
+  env: Env,
+  input: { userId: string; mailboxId: string }
+) {
+  const access = await getMailboxAccess(
+    createDb(env.DB),
+    input.userId,
+    input.mailboxId
+  );
+
+  return access
+    ? {
+        mailboxId: access.id,
+        address: access.address,
+        name: access.displayName,
+        canSend: access.canSend,
+        personal: access.ownerUserId === input.userId,
+      }
+    : null;
+}
+
+/** The mailboxes a person can send from: their own first, then teams'. */
+export async function sendingMailboxes(env: Env, userId: string) {
+  const rows = await listAccessibleMailboxes(createDb(env.DB), userId);
+
+  return rows
+    .filter((row) => row.canSend)
+    .map((row) => ({
+      mailboxId: row.id,
+      address: row.address,
+      name: row.displayName,
+      personal: row.ownerUserId === userId,
+    }));
+}
+
+/**
+ * What other modules use of mail when it's installed, as core's
+ * `moduleServices("email")`: a module that can do without mail, such as the
+ * calendar, reads it there instead of importing this file, so a workspace
+ * without mail doesn't need the package. (The functions above stay
+ * importable for modules that need mail.)
+ */
+export const mailServices = {
+  sendMail,
+  sendingMailboxes,
+  mailboxAccessOf,
+  readReceivedMessage,
+  mailEventData,
+  /** Whether `sendMail` refused (`MailSendError`): the sender can't send from the mailbox, or the message is invalid. */
+  isMailSendError: (error: unknown): error is MailSendError =>
+    error instanceof MailSendError,
+};
+
+export type MailServices = typeof mailServices;

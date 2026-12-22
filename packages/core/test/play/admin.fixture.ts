@@ -58,6 +58,7 @@ export function adminApi(viewer: SessionUser, directory = demoDirectory()) {
     adminPeople: {
       state: () => stateOf(directory, api.user ?? viewer),
       userSessions: () => ({ ok: true, sessions: [] }),
+      userAppPasswords: () => ({ ok: true, passwords: [] }),
       invite: ({ payload }) => {
         if (directory.users.some((user) => user.email === payload.email)) {
           return {

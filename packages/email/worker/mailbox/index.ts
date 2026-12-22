@@ -163,6 +163,14 @@ export class MailboxDO extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       await migrate(this.db, migrations);
 
+      // The web version is set by every change web clients hear of. A
+      // mailbox none was announced in yet starts at its change log, and stays
+      // there until one is: changes only JMAP sees mustn't move it, or the
+      // version D1 lists falls behind it on every start.
+      if (ctx.storage.kv.get<number>(WEB_VERSION_KEY) === undefined) {
+        ctx.storage.kv.put(WEB_VERSION_KEY, currentSeq(this.db));
+      }
+
       // D1 lacks this mailbox's latest counts: a write failed, or had not
       // finished, before the object stopped.
       if (ctx.storage.kv.get<number>(COUNTS_VERSION_KEY) !== this.version()) {
@@ -1226,7 +1234,8 @@ export class MailboxDO extends DurableObject<Env> {
       }
     });
     this.recentParticipantSources = null;
-    await this.syncInboxCounts();
+    // Clients hear of it, and D1 lists the version and counts it left.
+    await this.announce({ push: false });
     this.scheduleRetention();
 
     return { folders: folderValues.length, emails: emailValues.length };
@@ -1258,6 +1267,10 @@ export class MailboxDO extends DurableObject<Env> {
       }
     });
     this.recentParticipantSources = null;
+
+    // Labels and blocks show in the app: clients refetch, and D1 lists the
+    // version they compare with.
+    return this.announce({ push: false, inboxChanged: false });
   }
 
   /**

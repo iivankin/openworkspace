@@ -1,0 +1,136 @@
+import type {
+  PermissionDefinition,
+  WebhookEventDeclaration,
+} from "@open-workspace/core/shared";
+
+/**
+ * The calendar's id, repeated by its three parts: `Calendar()` (its
+ * migrations are recorded under it, so it never changes), the Worker's
+ * `WorkspaceModule.name` and the browser's `ClientModule.name`.
+ */
+export const CALENDAR_MODULE = "calendar";
+
+/** Where the app lives in the browser. */
+export const CALENDAR_PATH = "/calendar";
+
+/** Public booking pages, served by the Worker without the app. */
+export const BOOKING_PATH = "/book";
+
+/** Subscription feeds (`/calendar-feeds/<token>.ics`), read by phones and other calendars. */
+export const FEED_PATH = "/calendar-feeds";
+
+/** CalDAV (RFC 4791): calendars for apps that sync, found from /.well-known/caldav. */
+export const CALDAV_PATH = "/caldav";
+
+/** Every minute: reminders go out on time. */
+export const REMINDER_CRON = "* * * * *";
+
+/** Lets a member change anyone's booking page address and delete their calendar data, under Administration → Calendars. */
+export const MANAGE_CALENDARS = "manage_calendars";
+
+/** The OAuth scope that hands an app MANAGE_CALENDARS. */
+export const MANAGE_CALENDARS_SCOPE = "admin.calendars";
+
+export const calendarPermissions: PermissionDefinition[] = [
+  {
+    id: MANAGE_CALENDARS,
+    label: "Manage calendars",
+    description:
+      "Change anyone's booking page address and delete someone's calendar data.",
+    scope: MANAGE_CALENDARS_SCOPE,
+  },
+];
+
+export const CALENDAR_READ_SCOPE = "calendar.read";
+export const CALENDAR_WRITE_SCOPE = "calendar.write";
+
+/** What an app (an MCP client) may do with the person's calendar. */
+export const calendarOauthScopes = {
+  group: "calendar",
+  title: "Calendar",
+  scopes: [
+    {
+      id: CALENDAR_READ_SCOPE,
+      label: "See your calendars and events",
+      byDefault: true,
+    },
+    { id: CALENDAR_WRITE_SCOPE, label: "Add and change events as you" },
+  ],
+};
+
+export const EVENT_CREATED_EVENT = "calendar.event_created";
+export const BOOKING_CREATED_EVENT = "calendar.booking_created";
+export const BOOKING_CANCELLED_EVENT = "calendar.booking_cancelled";
+
+export const calendarWebhookEvents = {
+  [EVENT_CREATED_EVENT]: {
+    label: "Event added",
+    description:
+      "When someone adds an event to their calendar, with its time and guests.",
+  },
+  [BOOKING_CREATED_EVENT]: {
+    label: "Time booked",
+    description:
+      "When a guest books time on someone's booking page, with the guest and the time.",
+  },
+  [BOOKING_CANCELLED_EVENT]: {
+    label: "Booking cancelled",
+    description: "When a guest or their host cancels a booking.",
+  },
+} satisfies Record<string, WebhookEventDeclaration>;
+
+/** Colors a calendar can have, by the class the app draws it with. */
+export const calendarColors = [
+  "c1",
+  "c2",
+  "c3",
+  "c4",
+  "c5",
+  "c6",
+  "c7",
+  "c8",
+] as const;
+
+export type CalendarColor = (typeof calendarColors)[number];
+
+export const eventStatuses = ["confirmed", "tentative", "cancelled"] as const;
+
+export type EventStatus = (typeof eventStatuses)[number];
+
+/** How a change to one occurrence of a series applies. */
+export const editScopes = ["this", "following", "all"] as const;
+
+export type EditScope = (typeof editScopes)[number];
+
+/** A guest's answer, as iTIP spells it. */
+export const attendeeStatuses = [
+  "NEEDS-ACTION",
+  "ACCEPTED",
+  "TENTATIVE",
+  "DECLINED",
+] as const;
+
+export type AttendeeStatus = (typeof attendeeStatuses)[number];
+
+/** A guest's status as a file or a row has it; anything unknown is "NEEDS-ACTION". */
+export const attendeeStatusOf = (value: string | null | undefined) =>
+  attendeeStatuses.find((status) => status === value) ?? "NEEDS-ACTION";
+
+/** What an invitee can answer from an invitation. */
+export const invitationAnswers = ["ACCEPTED", "TENTATIVE", "DECLINED"] as const;
+
+export type InvitationAnswer = (typeof invitationAnswers)[number];
+
+export const MAX_CALENDARS = 30;
+export const MAX_TITLE = 200;
+export const MAX_DESCRIPTION = 8000;
+export const MAX_LOCATION = 500;
+export const MAX_GUESTS = 50;
+export const MAX_REMINDERS = 5;
+
+/** Four weeks: the furthest ahead a reminder can be. */
+export const MAX_REMINDER_MINUTES = 40_320;
+
+/** The longest range one read of events may cover. */
+export const MAX_RANGE_DAYS = 400;
+export const MAX_BOOKING_TYPES = 20;

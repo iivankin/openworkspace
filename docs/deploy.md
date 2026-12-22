@@ -31,11 +31,17 @@ The wizard asks for:
 2. A Cloudflare sign-in. If a browser opens, choose **OAuth** and **All
    Scopes**, then approve. An existing Alchemy login is reused.
 3. The Cloudflare account, if you have more than one.
-4. Your mail domains. If you pick several, you also choose the primary one.
-5. The app's hostname. The default is `workspace.<primary domain>`.
-6. An AI provider: Cloudflare AI Gateway, OpenAI, Anthropic, or none. OpenAI
+4. The modules: Mail and Calendar, both checked. Without Mail, the wizard
+   skips the mail checks below and AI, and the calendar can't invite guests
+   or email booking confirmations.
+5. Your domains. If you pick several, you also choose the primary one.
+6. The app's hostname. The default is `workspace.<primary domain>`.
+7. An AI provider: Cloudflare AI Gateway, OpenAI, Anthropic, or none. OpenAI
    and Anthropic need an API key, unless `OPENAI_API_KEY` or
-   `ANTHROPIC_API_KEY` is already set.
+   `ANTHROPIC_API_KEY` is already set. With the calendar, it also asks whether
+   the model may look for appointments in incoming mail to offer "Add to
+   calendar" (`calendar.mail_events`). The model then reads every incoming
+   message that isn't spam or an invitation.
 
 Then it writes the project, makes a first git commit, and offers to deploy.
 When done, it prints the workspace URL and the import commands for your
@@ -176,6 +182,8 @@ bun create @open-workspace acme-workspace --yes \
 | `--domains <list>`     | The account's only zone; required when it has several                 |
 | `--hostname <host>`    | `workspace.<primary domain>`                                          |
 | `--ai <provider>`      | `cloudflare`; also `openai`, `anthropic` (key from the env) or `none` |
+| `--modules <list>`     | `email,calendar`; or `email`, `calendar` alone, or `none`             |
+| `--no-mail-events`     | Off: with AI and the calendar, AI looks for appointments in mail      |
 | `--no-deploy`          | Off: the project is deployed                                          |
 | `--no-git`             | Off: a git repository is created                                      |
 | `--yes`, `-y`          | Off: you're asked for anything without a default                      |

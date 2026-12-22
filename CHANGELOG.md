@@ -2,8 +2,80 @@
 
 What changed in each OpenWorkspace release, for the people who run a
 workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
-`@open-workspace/create`) shares one version. To update, see
+`@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
+
+## Unreleased
+
+### Added
+
+- The calendar (`@open-workspace/calendar`, `Calendar()` after `Email()`):
+  - day, week, month and agenda views;
+  - events that repeat in their own time zone;
+  - guests invited by mail;
+  - today's events on Home;
+  - reminders as notifications.
+- Invitations in mail show a card above the message with Accept, Maybe and
+  Decline, and the clashes with your day. A reply or cancellation changes
+  an event only if the sender's domain passed DMARC and the sender is the
+  organizer (or the guest who replies).
+- Booking pages at `/book/<your-link>`:
+  - working hours, a break after each meeting, notice, horizon and a daily
+    cap;
+  - a guest can cancel or move a booking from their email;
+  - a time is booked once, even when two guests ask at the same moment.
+- Subscription links for phones and other calendars (without guests'
+  addresses; they end when the person is disabled), `.ics` import checked
+  as the app checks an event, and the calendar in the daily backup.
+- CalDAV at `/caldav`, found from `/.well-known/caldav`, for Apple
+  Calendar, DAVx⁵, Thunderbird and other calendar apps. They sign in with an
+  app password or with OAuth. If you change your answer to an invitation in
+  the app, the answer goes to the organizer.
+  - Apps sync only what changed (sync tokens), including changes made in
+    the web app or by mail.
+  - Guests of events saved in an app are invited, updated and cancelled by
+    mail, as in the web app.
+  - An app sees colleagues' busy times (free-busy) when you add them as
+    guests, without what the events are.
+  - Moving an event to another calendar in an app tells no one; deleting
+    one tells its guests a couple of minutes later.
+- App passwords (Settings → App passwords) for apps that can't sign in with
+  OAuth. Each works only where you chose and is shown once. Revoking it,
+  disabling the person or recovering their account signs the app out.
+  Modules turn them on for a protected resource with `appPasswords: true`,
+  and `resourceChallenges` offers Basic auth. Administrators see a person's
+  app passwords on their page in People, and can revoke one.
+- `bun create @open-workspace` asks which modules to install: Mail and
+  Calendar, both checked (`--modules email,calendar`, `email`, `calendar` or
+  `none`). Without Mail it skips the mail domains' checks and AI.
+- The calendar works without mail (`modules: [Calendar()]`): events,
+  reminders, booking pages, subscription links and CalDAV, without guests or
+  booking emails. Modules use another module's Worker functions when it's
+  installed through `moduleServices` (mail offers its own as
+  `moduleServices("email")`), and a handler for an uninstalled module's
+  events no longer fails the deploy. With the calendar
+  and an AI provider, it also asks whether the model may look for
+  appointments in incoming mail (`calendar.mail_events`; off with
+  `--no-mail-events`). `bun run update` updates the calendar too.
+- A module whose AI feature name `ai.features` can't take fails the deploy
+  with its name, instead of offering a feature no one can turn on.
+- Modules can put a card above every message (`email.everyMessageCards`),
+  beside those for a kind of attachment (`email.messageCards`).
+
+### Fixed
+
+- Closing a dialog a link opened no longer goes back to an unrelated page
+  when Back had closed another dialog just before.
+- The mail app loads on Safari 16 and older Chrome, which don't know a
+  newer kind of regular expression its team address icons used.
+- The app shows even when one of its screens' code is slow to download;
+  that screen loads when opened.
+- A team inbox switched to forward or alias saves even when its icon field
+  held something that isn't an emoji. A new team inbox's preview no longer
+  shows an Auto colour other than the one it gets.
+- On a phone, an open message's header keeps the sender's name readable, with
+  the time and delivery under it, and a dark message no longer shows through
+  the bar above it.
 
 ## 0.10.4 — 2026-12-19
 

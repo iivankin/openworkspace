@@ -601,8 +601,10 @@
   align-items: center;
   gap: 2px;
   padding: 10px 14px;
-  background: rgb(255 255 255 / 0.92);
-  backdrop-filter: blur(10px);
+  /* Opaque: a message's own colours (a dark newsletter) scroll under it,
+     and a translucent, blurred bar turned grey in the middle and pale at
+     the edges over them. */
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 .mx-reader-bar > .mx-icon-btn:first-child {
@@ -678,6 +680,42 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+/* A narrow message (a phone, a narrow reader pane): the sender keeps the
+   first line beside Reply and More, and the time and delivery go under it,
+   instead of squeezing the sender to nothing. */
+.mx-msg {
+  container: mx-msg / inline-size;
+}
+@container mx-msg (max-width: 560px) {
+  .mx-msg-head {
+    display: grid;
+    grid-template-columns: 34px auto minmax(0, 1fr) auto auto;
+    column-gap: 10px;
+    row-gap: 0;
+  }
+  .mx-msg-head > .mx-face {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .mx-msg-head > .mx-msg-who {
+    grid-area: 1 / 2 / 2 / 4;
+  }
+  .mx-msg-head > time {
+    grid-area: 2 / 2;
+    /* In line with the sender's name, past the button's own padding. */
+    padding-left: 6px;
+  }
+  .mx-msg-head > .mx-menu:has(.mx-delivery) {
+    grid-area: 2 / 3;
+    justify-self: start;
+  }
+  /* Reply and More, at the end of the sender's line. */
+  .mx-msg-head > .mx-icon-btn {
+    grid-area: 1 / 4;
+  }
+  .mx-msg-head > .mx-menu:not(:has(.mx-delivery)) {
+    grid-area: 1 / 5;
+  }
 }
 .mx-face {
   flex: none;
@@ -2085,6 +2123,11 @@ b.grow {
 }
 .mx-card {
   max-width: 72ch;
+}
+/* A card with nothing to say for this message. */
+.mx-card:has(> [hidden]:only-child),
+.mx-card:empty {
+  display: none;
 }
 @media (max-width: 1180px) {
   .mx-side {

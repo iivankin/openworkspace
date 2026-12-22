@@ -359,22 +359,24 @@ function linkified(h: H, text: string) {
 const mediaType = (contentType: string) =>
   (contentType.split(";")[0] ?? "").trim().toLowerCase();
 
-/** Other modules' cards for a message's parts (`email.messageCards`), each once for its first part. */
+/** Other modules' cards: for a message's parts, each once for its first part (`email.messageCards`), then those on every message (`email.everyMessageCards`). */
 function messageCards(h: H, mailboxId: string, message: MessageDetail) {
-  return moduleExtensions("email.messageCards").flatMap((card) => {
+  const target = { mailboxId, messageId: message.id };
+
+  const forParts = moduleExtensions("email.messageCards").flatMap((card) => {
     const part = message.attachments.find((item) =>
       card.contentTypes.includes(mediaType(item.contentType))
     );
 
-    return part
-      ? [
+    return part === undefined
+      ? []
+      : [
           h.div
             .key(`card-${card.id}`)
             .class("mx-card")
             .children(
               card.view(h, {
-                mailboxId,
-                messageId: message.id,
+                ...target,
                 part: {
                   id: part.id,
                   contentType: mediaType(part.contentType),
@@ -383,9 +385,18 @@ function messageCards(h: H, mailboxId: string, message: MessageDetail) {
                 },
               })
             ),
-        ]
-      : [];
+        ];
   });
+
+  return [
+    ...forParts,
+    ...moduleExtensions("email.everyMessageCards").map((card) =>
+      h.div
+        .key(`every-card-${card.id}`)
+        .class("mx-card")
+        .children(card.view(h, target))
+    ),
+  ];
 }
 
 /** The open side panel (`email.messagePanels`): about the latest incoming message's sender, else the latest message's. */

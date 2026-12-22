@@ -1,4 +1,4 @@
-# Publishes @open-workspace/core, email and create to npm when a version
+# Publishes @open-workspace/core, email, calendar and create to npm when a version
 # tag (v1.2.3) is pushed, then a GitHub Release for the tag whose body is the
 # version's CHANGELOG.md section (workspaces read it to offer the update).
 # npm trusts this workflow through OIDC (trusted publishing): there is no npm

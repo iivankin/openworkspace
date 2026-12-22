@@ -1,0 +1,83 @@
+{
+  "name": "@open-workspace/calendar",
+  "version": "0.10.4",
+  "description": "Calendar for OpenWorkspace: events and repeats, invitations over mail, booking pages, subscription feeds and reminders.",
+  "keywords": [
+    "alchemy",
+    "calendar",
+    "cloudflare",
+    "icalendar",
+    "self-hosted",
+    "workers"
+  ],
+  "homepage": "https://openworkspace.dev",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iivankin/openworkspace.git",
+    "directory": "packages/calendar"
+  },
+  "files": [
+    "index.ts",
+    "alchemy",
+    "app",
+    "worker",
+    "shared",
+    "migrations",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./alchemy": "./alchemy/index.ts",
+    "./shared/api": "./shared/api.ts"
+  },
+  "scripts": {
+    "dev": "ALLOW_MOCK_AUTH=true alchemy dev dev/alchemy.run.ts",
+    "test": "bun run test:unit && bun run test:play && bun run test:stack",
+    "test:unit": "bun test ./test/unit",
+    "test:play": "bun test --preload ./test/play/setup.ts ./test/play",
+    "test:stack": "bun test --preload @open-workspace/core/testing/workers-module --preload ./test/stack/setup.ts --timeout 60000 ./test/stack && bun run test:stack:mailless",
+    "test:stack:mailless": "bun test --preload @open-workspace/core/testing/workers-module --preload ./test/stack-mailless/setup.ts --timeout 60000 ./test/stack-mailless",
+    "typecheck": "tsc -p tsconfig.json && tsc -p app/tsconfig.json && tsc -p test/tsconfig.json && tsc -p test/play/tsconfig.json",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "lucide": "1.89.0",
+    "postal-mime": "4.2.1"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/test": "2.0.0-beta.88",
+    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-node": "4.2.1",
+    "@open-workspace/core": "workspace:*",
+    "@open-workspace/email": "workspace:*",
+    "@types/bun": "1.4.5",
+    "@types/node": "26.6.11",
+    "alchemy": "2.0.0-beta.88",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4",
+    "effect": "4.2.1",
+    "hono": "4.13.23",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@open-workspace/core": "0.10.4",
+    "@open-workspace/email": "0.10.4",
+    "alchemy": "2.0.0-beta.88",
+    "drizzle-orm": "^0.45.4",
+    "effect": "4.2.1",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@open-workspace/email": {
+      "optional": true
+    }
+  }
+}

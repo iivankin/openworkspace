@@ -42,10 +42,14 @@ const viewport = window.visualViewport;
 
 if (viewport) {
   const followKeyboard = () => {
-    const covered = Math.max(
-      0,
-      window.innerHeight - viewport.height - viewport.offsetTop
-    );
+    // Pinch-zoomed, the viewport shrinks by the zoom, not by a keyboard.
+    const covered =
+      viewport.scale > 1.01
+        ? 0
+        : Math.max(
+            0,
+            window.innerHeight - viewport.height - viewport.offsetTop
+          );
 
     const { style } = document.documentElement;
 

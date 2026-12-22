@@ -172,6 +172,28 @@ export const LoadingRows = <M>(h: Html.H<M>, rows = 3) =>
       )
     );
 
+/**
+ * A Home panel's placeholder while it loads: bars where its rows go. Like
+ * every placeholder it shows after 150ms (`.loading`), so a quick load goes
+ * straight from the panel's title to its rows, all at once.
+ */
+export const PanelLoading = <M>(
+  h: Html.H<M>,
+  rows: number,
+  /** Rows of two lines, as an event and its place. */
+  lines: 1 | 2 = 1
+) =>
+  h.div
+    .class("panel-loading loading")
+    .attr("aria-busy", "true")
+    .children(
+      Array.from({ length: rows }, (_, index) =>
+        h.span
+          .key(String(index))
+          .class("panel-skel", lines === 2 && "panel-skel-tall")
+      )
+    );
+
 /** A query that failed: what happened and that reloading helps. */
 export const LoadFailed = <M>(
   h: Html.H<M>,

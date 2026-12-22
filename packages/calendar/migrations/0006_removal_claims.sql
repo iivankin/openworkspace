@@ -1,0 +1,1 @@
+ALTER TABLE `calendar_removals` DROP COLUMN `claimed_at`;

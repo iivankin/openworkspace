@@ -38,6 +38,7 @@ import { mailRoutes } from "./mail/routes";
 import { reportUnlistedMailboxDomains } from "./mail/unlisted-domains";
 import { emailWebhookData } from "./mail/webhook-source";
 import { seedEmailDemo } from "./mailbox/demo-seed";
+import { mailServices } from "./module-api";
 import { pruneDeliveryReports } from "./reports/routes";
 
 /** Routes the browser and MCP use under /api. */
@@ -72,6 +73,8 @@ export function email() {
     httpApi: mailHttpApi,
     accountApi: mailAccountApi,
     bootstrap: mailBootstrap,
+    // What other modules use of mail, when it's installed (module-api.ts).
+    services: mailServices,
     permissions: emailPermissions,
     teamPermissions: emailTeamPermissions,
     oauthScopes: mailOauthScopes,

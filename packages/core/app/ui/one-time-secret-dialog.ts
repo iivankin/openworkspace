@@ -21,6 +21,11 @@ export const OneTimeSecretDialog = <M>(
     readonly what: string;
     /** Where it goes, e.g. "the receiving service". */
     readonly where: string;
+    /** What goes in beside it, each to copy, e.g. the user name and server. */
+    readonly details?: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
     readonly onClose: M;
   }
 ) =>
@@ -54,6 +59,30 @@ export const OneTimeSecretDialog = <M>(
                 .children(
                   `It won't be shown again. Store it in ${options.where} before closing this window.`
                 ),
+              (options.details ?? []).length > 0 &&
+                h.dl.class("secret-details").children(
+                  (options.details ?? []).map((detail) =>
+                    h.div.key(detail.label).children(
+                      h.dt(detail.label),
+                      h.dd.class("secret-box").children(
+                        h.code.class("code").children(detail.value),
+                        CopyButton(h, {
+                          key: `${options.key}-copy-${detail.label}`,
+                          props: {
+                            text: detail.value,
+                            label: `Copy ${detail.label.toLowerCase()}`,
+                          },
+                        })
+                      )
+                    )
+                  )
+                ),
+              (options.details ?? []).length > 0 &&
+                h.p
+                  .class("secret-label")
+                  .children(
+                    options.what.charAt(0).toUpperCase() + options.what.slice(1)
+                  ),
               h.div.class("secret-box").children(
                 h.code.class("code").children(options.secret ?? ""),
                 options.secret !== null &&

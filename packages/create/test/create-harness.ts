@@ -1,7 +1,7 @@
 // Drives `runCreate` without a terminal, Alchemy or Cloudflare: a scripted
 // Ui that answers prompts in order and records what a person would see, an
 // in-memory Alchemy, and a mock of the Cloudflare API behind the real client.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -135,8 +135,11 @@ export class ScriptedUi implements Ui {
     const answer = this.next(prompt.message);
     const labels = Array.isArray(answer) ? answer : [];
 
+    // `true` takes what was checked already, as enter does.
     const chosen = prompt.options.filter((option) =>
-      labels.includes(option.label)
+      answer === true
+        ? (prompt.initialValues ?? []).includes(option.value)
+        : labels.includes(option.label)
     );
 
     this.answered(
@@ -529,9 +532,18 @@ export async function create(
     cwd,
     env: options.env ?? {},
     interactive: options.interactive ?? !createOptions.yes,
-    install: () => {
-      state.calls.push("bun install");
-      options.duringInstall?.(cwd);
+    install: (directory) => {
+      // With the modules package.json asks for, which only then are there.
+      const wanted = readFileSync(join(directory, "package.json"), "utf-8");
+
+      const modules = ["email", "calendar"].filter((module) =>
+        wanted.includes(`"@open-workspace/${module}"`)
+      );
+
+      state.calls.push(["bun install", ...modules].join(" "));
+
+      // While the first one runs, before anything was asked.
+      if (modules.length === 0) options.duringInstall?.(cwd);
 
       return Promise.resolve({ ok: true, output: "" });
     },

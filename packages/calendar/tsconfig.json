@@ -1,0 +1,15 @@
+{
+  "extends": "../core/tsconfig.json",
+  "compilerOptions": {
+    // Mail's Durable Object loads its migrations from a .js file.
+    "allowJs": true
+  },
+  "include": [
+    "alchemy",
+    "shared",
+    "worker",
+    "dev",
+    "index.ts",
+    "drizzle.config.ts"
+  ]
+}

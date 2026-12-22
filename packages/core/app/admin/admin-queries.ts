@@ -11,6 +11,8 @@ export const AdminStateTag = Query.Tag("admin/state");
 /** A person's sessions; signing one out invalidates it. */
 export const PersonSessionsTag = Query.Tag("admin/person-sessions");
 
+export const PersonAppPasswordsTag = Query.Tag("admin/person-app-passwords");
+
 /** Apps that registered themselves, and who connected them. */
 export const McpClientsTag = Query.Tag("admin/mcp-clients");
 
@@ -52,6 +54,19 @@ export class GetPersonSessions extends UiHttpApi.QueryService<GetPersonSessions>
     endpoint: "userSessions",
     staleTime: "30 seconds",
     tags: [PersonSessionsTag],
+  }
+) {}
+
+/** GET /api/admin/users/:userId/app-passwords */
+export class GetPersonAppPasswords extends UiHttpApi.QueryService<GetPersonAppPasswords>()(
+  "admin/GetPersonAppPasswords",
+  {
+    api: CoreApi,
+    client: CoreClient,
+    group: "adminPeople",
+    endpoint: "userAppPasswords",
+    staleTime: "30 seconds",
+    tags: [PersonAppPasswordsTag],
   }
 ) {}
 

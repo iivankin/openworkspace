@@ -15,7 +15,10 @@ import * as Redacted from "effect/Redacted";
 import { CORE_CRON, isCronSchedule } from "../shared/crons.ts";
 import { coreWorkerFirst, workerFirstPatterns } from "../shared/paths.ts";
 import { coreQueueRoles } from "../shared/queues.ts";
-import { workspaceConfigSchema } from "../worker/config/schema.ts";
+import {
+  AI_FEATURE_NAME,
+  workspaceConfigSchema,
+} from "../worker/config/schema.ts";
 import type {
   WorkspaceConfig,
   WorkspaceConfigInput,
@@ -108,7 +111,8 @@ export type WorkspaceModuleInfra = {
    * AI features the module offers, by name, with what each does, e.g.
    * `{ translation: "Translating messages and attachments on request" }`.
    * `OpenWorkspace`'s `ai.features.<module>` turns them on; the module asks
-   * for one with `aiModel(env, "<module>.<name>")`.
+   * for one with `aiModel(env, "<module>.<name>")`. Names are lowercase
+   * letters, digits and underscores, as `ai.features` takes them.
    */
   aiFeatures?: Record<string, string>;
   /** Names of optional secrets the module reads, bound when set. */
@@ -652,6 +656,17 @@ function checkAiFeatures(
   config: WorkspaceConfig,
   modules: readonly WorkspaceModuleInfra[]
 ) {
+  // One `ai.features` couldn't name could never be turned on.
+  for (const module of modules) {
+    for (const feature of Object.keys(module.aiFeatures ?? {})) {
+      if (!AI_FEATURE_NAME.test(feature)) {
+        throw new Error(
+          `The ${module.name} module offers the AI feature "${feature}", which ai.features can't name: use lowercase letters, digits and underscores`
+        );
+      }
+    }
+  }
+
   const offered = new Set(
     modules.flatMap((module) =>
       Object.keys(module.aiFeatures ?? {}).map(
