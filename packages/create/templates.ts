@@ -237,6 +237,7 @@ export const gitignore = `node_modules
 .env
 openworkspace-invitations.csv
 openworkspace-invitations.csv.pending
+.openworkspace-import
 `;
 
 function deployTarget(answers: ProjectAnswers) {

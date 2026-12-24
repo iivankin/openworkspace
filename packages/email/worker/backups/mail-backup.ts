@@ -118,6 +118,11 @@ const mailBackupLine = z.object({
   listId: z.string().optional(),
   listPostAddress: z.string().optional(),
   received_at: z.iso.datetime(),
+  /**
+   * Another message here has its Message-ID (delivered twice, say): each is
+   * its own, so a restore doesn't take one for a copy of the other.
+   */
+  twin: z.boolean().optional(),
 });
 
 type MailBackupLine = z.infer<typeof mailBackupLine>;
@@ -504,6 +509,7 @@ async function messagePage(
       listPostAddress: row.listPostAddress ?? undefined,
       received_at: row.timelineAt.toISOString(),
       subject: row.subject,
+      twin: row.twin || undefined,
     });
   }
 
@@ -589,7 +595,7 @@ export const mailBackup: ModuleBackup = {
             restoredId,
             { emailId: message.id, conversationId: message.thread },
             await importedConversationId(thread),
-            importCopyKey(object, message.direction)
+            message.twin ? null : importCopyKey(object, message.direction)
           )
         ) {
           return { status: "exists" };
@@ -640,6 +646,7 @@ export const mailBackup: ModuleBackup = {
         original: {
           emailId: message.id,
           conversationId: message.thread,
+          twin: message.twin ?? false,
           envelopeTo: message.envelopeTo ?? null,
           listId: message.listId ?? null,
           listPostAddress: message.listPostAddress ?? null,

@@ -110,7 +110,7 @@ describe("a module's large file", () => {
 
     const lines = required(
       await env.BACKUP_STORAGE.get(
-        `backups/${status.latest.id}/files/files/000000.jsonl`
+        `backups/${status.latest.id}/files/files/000001.jsonl`
       ),
       "the module's lines"
     );

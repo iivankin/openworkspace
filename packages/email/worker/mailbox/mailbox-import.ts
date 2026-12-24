@@ -169,14 +169,15 @@ export async function importMessage(
   // The same message from another source (IMAP after Takeout) is a copy;
   // mail sent to yourself is two, the sent one and the received one, as
   // delivery keeps them.
-  const copy = messageIdHeader
-    ? m.db
-        .select({ id: emails.id, conversationId: emails.conversationId })
-        .from(emails)
-        .where(sameMessage({ messageId: messageIdHeader, direction }))
-        .limit(1)
-        .get()
-    : undefined;
+  const copy =
+    messageIdHeader && !input.original?.twin
+      ? m.db
+          .select({ id: emails.id, conversationId: emails.conversationId })
+          .from(emails)
+          .where(sameMessage({ messageId: messageIdHeader, direction }))
+          .limit(1)
+          .get()
+      : undefined;
 
   // A skipped or duplicate import doesn't own these objects. The deletion
   // queue keeps any key that a concurrent import has already committed.

@@ -154,7 +154,8 @@ in a random suffix kept there.
 If the state is lost, the next deploy can't find the old resources. It creates
 a second, empty workspace beside them, with new keys. The old data stays where
 it was, but the new workspace doesn't see it. To recover, deploy the new one
-and restore a [backup](configuration.md#restore) into it. SAML apps then need
+and [restore a backup](configuration.md#restore) into it, with
+`bunx @open-workspace/create import backup`. SAML apps then need
 the new certificate, and people have to turn push notifications on again.
 
 ## Going back to an older release

@@ -12,10 +12,11 @@ const origin = "https://workspace.example";
 /**
  * A workspace that rotates refresh tokens as the real one does: a second
  * use of a refresh token is refused. `accepted` is the access token its
- * API takes.
+ * API takes. One that doesn't know the stored sign-in was built anew at
+ * the same address.
  */
-function rotatingWorkspace() {
-  let refreshToken = "refresh-1";
+function rotatingWorkspace({ knows = true } = {}) {
+  let refreshToken = knows ? "refresh-1" : "";
   let accepted = "access-2";
   const exchanges: string[] = [];
 
@@ -118,14 +119,15 @@ describe("the import's sign-in", () => {
   it("ends the run when the workspace refuses the refresh", async () => {
     const { fetchImpl } = rotatingWorkspace();
     const session = await signedIn(fetchImpl);
-    // Another program used the refresh token first.
-    await session.refresh();
 
-    const stale = await signedIn(fetchImpl);
+    // Another program, with a store of its own, used the refresh token first.
+    await fetchImpl(`${origin}/oauth/token`, {
+      body: new URLSearchParams({ refresh_token: "refresh-2" }),
+    });
     let failure;
 
     try {
-      await stale.refresh();
+      await session.refresh();
     } catch (error) {
       failure = error;
     }
@@ -140,10 +142,9 @@ describe("the import's sign-in", () => {
     const first = await signedIn(fetchImpl, credentialsPath);
     const second = await signedIn(fetchImpl, credentialsPath);
 
-    const refreshed = await first.refresh("access-1");
-
-    expect(await second.refresh("access-1")).toBe(refreshed);
-    expect(exchanges).toEqual(["refresh-1"]);
+    // The second one's start refreshed what the first one holds.
+    expect(await first.refresh(await first.token())).toBe(await second.token());
+    expect(exchanges).toEqual(["refresh-1", "refresh-2"]);
   });
 
   it("lets one of two imports refreshing at the same moment refresh", async () => {
@@ -152,13 +153,25 @@ describe("the import's sign-in", () => {
     const first = await signedIn(fetchImpl, credentialsPath);
     const second = await signedIn(fetchImpl, credentialsPath);
 
-    // Both reach the refresh at once, each with the stored refresh token.
+    // Both hold the second one's token now, which the workspace refuses.
+    await first.refresh(await first.token());
+    const refused = await second.token();
+
     const tokens = await Promise.all([
-      first.refresh("access-1"),
-      second.refresh("access-1"),
+      first.refresh(refused),
+      second.refresh(refused),
     ]);
 
-    expect(exchanges).toEqual(["refresh-1"]);
-    expect(tokens).toEqual(["access-3", "access-3"]);
+    expect(exchanges).toEqual(["refresh-1", "refresh-2", "refresh-3"]);
+    expect(tokens).toEqual(["access-5", "access-5"]);
+  });
+
+  it("signs in anew to a workspace built again at the same address", async () => {
+    const { fetchImpl } = rotatingWorkspace({ knows: false });
+
+    // Its fake can't register an app: reaching that step is the new sign-in.
+    await expect(signedIn(fetchImpl)).rejects.toThrow(
+      `${origin} does not let apps register themselves`
+    );
   });
 });

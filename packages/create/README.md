@@ -33,6 +33,18 @@ or CSV. Supported OIDC and SAML apps are created disabled for administrator
 review. Google SAML apps can be imported individually with service provider
 metadata. Mail imports support mbox, Google Takeout and IMAP.
 
+## Restoring a backup
+
+In the workspace's project folder:
+
+```sh
+bunx @open-workspace/create import backup
+```
+
+Finds the workspace's backups in its Cloudflare account, asks which one, and
+puts back what the workspace is missing. See
+[Restore](https://openworkspace.dev/docs/configuration#restore).
+
 ## Documentation
 
 - [Deploying](https://openworkspace.dev/docs/deploy)

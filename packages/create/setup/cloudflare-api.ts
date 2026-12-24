@@ -85,7 +85,8 @@ export const routingRuleSchema = z.object({
   ),
 });
 
-function headers(auth: CloudflareAuth) {
+/** How a request to the Cloudflare API is signed in. */
+export function authHeaders(auth: CloudflareAuth) {
   const fields: Record<string, string> =
     auth.type === "token"
       ? { Authorization: `Bearer ${auth.token}` }
@@ -106,7 +107,7 @@ export function cloudflareApi(
     url.searchParams.set("page", String(number));
 
     const response = await fetchImpl(url.toString(), {
-      headers: { ...headers(auth), Accept: "application/json" },
+      headers: { ...authHeaders(auth), Accept: "application/json" },
     });
 
     const body = envelopeSchema.safeParse(
@@ -149,7 +150,7 @@ export function cloudflareApi(
       `${base}/zones/${encodeURIComponent(zoneId)}/dns_records/batch`,
       {
         method: "POST",
-        headers: { ...headers(auth), "content-type": "application/json" },
+        headers: { ...authHeaders(auth), "content-type": "application/json" },
         body: JSON.stringify(changes),
       }
     );
@@ -173,7 +174,7 @@ export function cloudflareApi(
   /** A GET of one object, parsed, or null when the API refuses the login. */
   async function get<T>(path: string, schema: z.ZodType<T>) {
     const response = await fetchImpl(`${base}${path}`, {
-      headers: { ...headers(auth), Accept: "application/json" },
+      headers: { ...authHeaders(auth), Accept: "application/json" },
     });
 
     if (response.status === 401 || response.status === 403) {

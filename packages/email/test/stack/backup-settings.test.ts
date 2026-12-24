@@ -370,7 +370,7 @@ describe("backups of mail settings", () => {
 
     // The receipt, settings, the draft, its image, the auto-reply's, the signature's;
     // the workspace's settings and Ana's signature image.
-    expect(await restore("state")).toContain("Lines: 9 — 9 restored (");
+    expect(await restore("state")).toContain("Records: 9/9 — 9 restored (");
 
     const restoredId = idRow.parse(
       await env.DB.prepare(

@@ -409,6 +409,117 @@ it("restores the complete team and its SSO assignment after its member is availa
   ).toEqual([{ team_id: teamId }]);
 });
 
+it("gives a team the deploy made its members, and leaves one that has some", async () => {
+  const people = ["one", "two"].map((name) => ({
+    id: `usr_crew_${name}`,
+    name: `Crew ${name}`,
+    email: `crew-${name}@example.test`,
+    role: "member" as const,
+    status: "active" as const,
+    permissions: [],
+  }));
+
+  const team = (slug: string) => ({
+    id: `team_before_${slug}`,
+    name: slug,
+    slug,
+    description: null,
+    everyone: false,
+    members: people.map(({ id }) => ({ userId: id, permissions: [] })),
+  });
+
+  // Declared in alchemy.run.ts: here before the restore, under new ids.
+  const [admin] = await rows(
+    "SELECT id FROM users WHERE email = 'admin@example.test'"
+  );
+
+  for (const slug of ["empty-crew", "staffed-crew"]) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- two rows
+    await env.DB.prepare(
+      "INSERT INTO teams (id, name, slug, created_by_user_id) VALUES (?, ?, ?, ?)"
+    )
+      .bind(`team_${slug}`, slug, slug, admin?.id)
+      .run();
+  }
+
+  await env.DB.prepare(
+    "INSERT INTO team_members (team_id, user_id) VALUES ('team_staffed-crew', ?)"
+  )
+    .bind(admin?.id)
+    .run();
+
+  const snapshot = {
+    people,
+    teams: [team("empty-crew"), team("staffed-crew")],
+  } satisfies Partial<BackupInput>;
+
+  const members = (id: string) =>
+    rows(
+      `SELECT user_id FROM team_members WHERE team_id = '${id}' ORDER BY user_id`
+    );
+
+  const { skipped } = await restoreAs({ cookie: adminCookie }, snapshot);
+
+  expect(skipped).toEqual([
+    "team staffed-crew: it has members already, so 2 more from the backup weren't added",
+  ]);
+  expect(await members("team_empty-crew")).toEqual([
+    { user_id: "usr_crew_one" },
+    { user_id: "usr_crew_two" },
+  ]);
+  expect(await members("team_staffed-crew")).toEqual([{ user_id: admin?.id }]);
+
+  // Someone taken off since stays off when the restore runs again.
+  await env.DB.prepare(
+    "DELETE FROM team_members WHERE user_id = 'usr_crew_two'"
+  ).run();
+  await restoreAs({ cookie: adminCookie }, snapshot);
+  expect(await members("team_empty-crew")).toEqual([
+    { user_id: "usr_crew_one" },
+  ]);
+});
+
+it("keeps who a person is at a SAML app, one the deploy made too", async () => {
+  await env.DB.prepare(
+    `INSERT INTO saml_applications (id, name, entity_id, acs_url, email_attribute_name, name_attribute_name, created_by_user_id, created_at, updated_at)
+     SELECT 'saml_here', 'Wiki', 'https://wiki.example/saml', 'https://wiki.example/acs', 'email', 'name', id, 0, 0 FROM users WHERE email = 'admin@example.test'`
+  ).run();
+
+  const snapshot = {
+    people: [
+      {
+        id: "usr_admin_elsewhere",
+        name: "Admin",
+        email: "admin@example.test",
+        role: "admin",
+        status: "active",
+        permissions: [],
+      },
+    ],
+    samlNameIds: [
+      {
+        entityId: "https://wiki.example/saml",
+        userId: "usr_admin_elsewhere",
+        nameId: "name-at-the-wiki",
+      },
+      {
+        entityId: "https://gone.example/saml",
+        userId: "usr_admin_elsewhere",
+        nameId: "name-elsewhere",
+      },
+    ],
+  } satisfies Partial<BackupInput>;
+
+  await restoreAs({ cookie: adminCookie }, snapshot);
+  await restoreAs({ cookie: adminCookie }, snapshot);
+
+  expect(
+    await rows(
+      `SELECT application_id, name_id FROM saml_pairwise_subjects s JOIN users u ON u.id = s.user_id WHERE u.email = 'admin@example.test'`
+    )
+  ).toEqual([{ application_id: "saml_here", name_id: "name-at-the-wiki" }]);
+});
+
 describe("restoring a team larger than the editor takes at once", () => {
   it("brings back every member", async () => {
     const ids = Array.from(

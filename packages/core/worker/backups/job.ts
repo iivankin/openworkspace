@@ -9,6 +9,7 @@ import { workspaceModules } from "../modules";
 import type { BackupSnapshot } from "../modules";
 import { coreBackup } from "./core-data";
 import { OBJECT_NAME } from "./objects";
+import { CORE_PART, photosBackup } from "./photos";
 
 /**
  * Scheduled backups to BACKUP_STORAGE (`OpenWorkspace({ backups })`). Each
@@ -16,12 +17,13 @@ import { OBJECT_NAME } from "./objects";
  *
  * - `backups/<id>/core.json`: people, teams, addresses, SSO apps, webhooks
  *   and branding, never secrets (core-data.ts).
- * - `backups/<id>/<module>/<folder>/<part>.jsonl`: each module's lines.
+ * - `backups/<id>/<module>/<folder>/<part>.jsonl`: each module's lines, and
+ *   core's own under `core/` (photos.ts).
  * - `backups/objects/<sha256>.<extension>`: what lines name, stored once.
  * - `backups/<id>/complete.json`: written last; a snapshot without it is
  *   incomplete (still running, or failed) and isn't restored.
  *
- * `bunx @open-workspace/create import backup <folder>` restores one.
+ * `bunx @open-workspace/create import backup` restores one.
  */
 
 export const BACKUP_PREFIX = "backups";
@@ -117,14 +119,19 @@ export function backupObjectKey(name: string) {
   return `${BACKUP_PREFIX}/objects/${name}`;
 }
 
-/** The installed modules that back up, in install order. */
-function backupModules() {
-  return workspaceModules().filter((module) => module.backup);
+/** What writes a snapshot's lines: core, then the installed modules that back up, in install order. */
+export function backupParts() {
+  return [
+    { name: CORE_PART, backup: photosBackup },
+    ...workspaceModules().flatMap(({ name, backup }) =>
+      backup ? [{ name, backup }] : []
+    ),
+  ];
 }
 
 /** The module after `name` that backs up, or null after the last. */
 function nextModule(name: string | null) {
-  const names = backupModules().map((module) => module.name);
+  const names = backupParts().map((part) => part.name);
 
   return (name === null ? names[0] : names[names.indexOf(name) + 1]) ?? null;
 }
@@ -198,7 +205,7 @@ async function moduleStep(
   run: BackupRun,
   name: string
 ) {
-  const module = backupModules().find((candidate) => candidate.name === name);
+  const part = backupParts().find((candidate) => candidate.name === name);
   const files = new Map<string, string>();
   const errors: string[] = [];
   let items = 0;
@@ -255,16 +262,14 @@ async function moduleStep(
   };
 
   // A module no longer installed has nothing more to write.
-  const cursor = module?.backup
-    ? await module.backup.export(env, snapshot)
-    : null;
+  const cursor = part ? await part.backup.export(env, snapshot) : null;
 
-  const part = String(run.part).padStart(6, "0");
+  const file = String(run.part).padStart(6, "0");
 
   await Promise.all(
     [...files].map(([folder, text]) =>
       bucket.put(
-        `${BACKUP_PREFIX}/${run.id}/${name}/${folder}/${part}.jsonl`,
+        `${BACKUP_PREFIX}/${run.id}/${name}/${folder}/${file}.jsonl`,
         text,
         {
           httpMetadata: { contentType: "application/x-ndjson" },

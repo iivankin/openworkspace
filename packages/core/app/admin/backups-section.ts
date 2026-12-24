@@ -7,6 +7,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import type { BackupStatus } from "../../shared/api/groups/admin-workspace.ts";
 import { CoreClient } from "../services/core-client.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import {
   Banner,
   Chip,
@@ -15,6 +16,7 @@ import {
   LoadingRows,
   PageHeader,
 } from "../ui/blocks.ts";
+import { CopyButton } from "../ui/copy-button.ts";
 import { RefetchQuery } from "../ui/refetch-query.ts";
 import { addToast } from "../ui/toast.ts";
 import { BackupsTag, GetBackups } from "./admin-queries.ts";
@@ -96,12 +98,10 @@ export const BackupsSectionNoDeps = Html.component({
         "Daily copies of the workspace and each app's data, in a bucket of their own."
       ),
       model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(h.b("The backup didn't start"), h.small(model.error))
-          ),
+        ActionFailed(h, {
+          title: "The backup didn't start",
+          message: model.error,
+        }),
       AsyncResult.match(h.queries.backups, {
         onInitial: () => LoadingRows(h, 2),
         onFailure: (failure) =>
@@ -133,6 +133,8 @@ const off = (h: Html.H<typeof BackupsMessage.Type>) =>
         " to keep a daily snapshot in a bucket of its own."
       )
     );
+
+const RESTORE_COMMAND = "bunx @open-workspace/create import backup";
 
 function backupsView(
   h: Html.H<typeof BackupsMessage.Type>,
@@ -203,7 +205,16 @@ function backupsView(
               half: true,
             },
             ...(running && latest.module !== null
-              ? [{ label: "Now copying", value: latest.module, half: true }]
+              ? [
+                  {
+                    label: "Now copying",
+                    value:
+                      latest.module === "core"
+                        ? "profile photos"
+                        : latest.module,
+                    half: true,
+                  },
+                ]
               : []),
           ]),
       (status.keepDays !== null || status.keepWeeks !== null) &&
@@ -212,7 +223,41 @@ function backupsView(
           .children(
             `Snapshots are kept for ${status.keepDays ?? 0} days and ${status.keepWeeks ?? 0} weeks. The last complete snapshot is always kept.`
           )
-    )
+    ),
+    latest !== null &&
+      h.section.class("card3").children(
+        h.header.children(
+          h.div
+            .class("grow")
+            .children(
+              h.b("Restoring"),
+              h.small(
+                "Puts back what the workspace is missing. Nothing that's here is changed or removed."
+              )
+            )
+        ),
+        Facts(h, [
+          {
+            label: "Run in the workspace's project folder",
+            value: RESTORE_COMMAND,
+            mono: true,
+            trail: CopyButton(h, {
+              key: "copy-restore",
+              props: { text: RESTORE_COMMAND, label: "Copy the command" },
+            }),
+          },
+        ]),
+        h.p.class("help card-note").children(
+          "It asks which snapshot, then signs you in. ",
+          h.a
+            .attrs({
+              href: "https://openworkspace.dev/docs/configuration#restore",
+              target: "_blank",
+              rel: "noreferrer",
+            })
+            .children("How to restore, also after losing the workspace")
+        )
+      )
   );
 }
 

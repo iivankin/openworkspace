@@ -272,11 +272,13 @@ export function inspectSnapshot(
   log: (line: string) => void
 ) {
   const counts = new Map<string, number>();
+  const modules = new Set<string>();
   let total = 0;
   let incomplete = false;
 
   for (const item of backupItems(snapshot, log)) {
     total++;
+    modules.add(item.module);
 
     const key =
       "skipped" in item
@@ -297,5 +299,5 @@ export function inspectSnapshot(
     incomplete = true;
   }
 
-  return { counts, incomplete };
+  return { counts, modules, total, incomplete };
 }

@@ -3,13 +3,16 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   isNotNull,
   isNull,
   getTableColumns,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 
 import type { BackupFile } from "../backups/file-parts";
 import { PART_BYTES } from "../backups/file-parts";
@@ -71,9 +74,23 @@ export function listBackupEmails(
     .from(emailReadStates)
     .where(eq(emailReadStates.emailId, emails.id));
 
+  const other = alias(emails, "other");
+
   const page = m.db
     .select({
       id: emails.id,
+      twin: sql<number>`${exists(
+        m.db
+          .select({ id: other.id })
+          .from(other)
+          .where(
+            and(
+              eq(other.messageIdHeader, emails.messageIdHeader),
+              eq(other.direction, emails.direction),
+              ne(other.id, emails.id)
+            )
+          )
+      )}`.mapWith(Boolean),
       conversationId: emails.conversationId,
       direction: emails.direction,
       envelopeTo: emails.envelopeTo,

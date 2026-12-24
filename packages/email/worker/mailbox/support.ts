@@ -245,7 +245,12 @@ export type ImportOriginal = Pick<
   | "transportState"
   | "transportError"
   | "deliveryStatusJson"
-> & { emailId: string; conversationId: string };
+> & {
+  emailId: string;
+  conversationId: string;
+  /** Another message of the backup has its Message-ID: only its ids tell it is here already. */
+  twin: boolean;
+};
 
 export type ImportMessageInput = {
   linkedFiles?: import("./model").StoredAttachment[];

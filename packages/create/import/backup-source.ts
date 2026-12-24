@@ -5,7 +5,10 @@ import { z } from "zod";
 
 import { coreBackupSchema } from "#backup-schema";
 
+import { projectAlchemy } from "../setup/alchemy.ts";
+import { clackUi } from "../setup/ui.ts";
 import { parseCliArgs } from "./args.ts";
+import { chooseBackup, cloudBackups, copiesFolder } from "./backup-cloud.ts";
 import {
   backupItems,
   inspectSnapshot,
@@ -17,6 +20,7 @@ import {
   commonOptions,
   concurrency,
   connect,
+  progressPrinter,
   reportedRun,
   UsageError,
 } from "./cli.ts";
@@ -29,8 +33,9 @@ export { backupItems } from "./backup-snapshot.ts";
 export type { BackupItem } from "./backup-snapshot.ts";
 
 /**
- * `import backup`: a snapshot of the workspace's scheduled backups,
- * copied out of the bucket (`backups/<id>/` next to `backups/objects/`).
+ * `import backup`: a snapshot of the workspace's scheduled backups, copied
+ * from its bucket (backup-cloud.ts) or already in a folder (`backups/<id>/`
+ * next to `backups/objects/`).
  * core.json goes back first (people, teams, addresses, SSO apps, webhooks,
  * branding), then each module's lines, each with the object it names
  * (`@open-workspace/core`, worker/backups/). What exists is left alone.
@@ -116,46 +121,145 @@ const coreAnswer = z.object({
   clientsNeedingSecret: z.array(z.string()),
 });
 
-export async function backupCommand(args: string[], deps: CliDeps) {
-  const { values, positionals } = parseCliArgs({
-    args,
-    allowPositionals: true,
-    options: { ...commonOptions, partial: { type: "boolean" } },
-  });
+const HELP = `bunx @open-workspace/create import backup [<backups/<id> folder>]
 
-  if (values.help) {
-    console.log(`bunx @open-workspace/create import backup <backups/<id>>
+  Restores a snapshot of a workspace's backups into a workspace: people
+  (invited again), teams, addresses, SSO apps, webhooks and branding that are
+  missing, then each module's data, such as mail each address is missing.
+  Nothing that's there is changed or removed.
 
-  Restores a snapshot of the workspace's backups: people (invited again),
-  teams, addresses, SSO apps, webhooks and branding that are missing, then
-  each module's data, such as mail each address is missing.
-  --partial     restore available data from an incomplete or damaged snapshot
-  --concurrency, --state-dir, --dry-run as for mbox`);
+  Run it in the workspace's project folder: it finds the backups in the
+  Cloudflare account the project deploys to, and asks which to restore. For a
+  copy kept elsewhere, name the snapshot's folder, the one with core.json.
 
-    return 0;
-  }
+  --bucket <name>    the backup bucket, when the account has several
+  --snapshot <id>    the snapshot (default: asks, or the newest finished one)
+  --partial          restore available data from an incomplete or damaged snapshot
+  --workspace, --concurrency, --state-dir, --dry-run as for mbox`;
 
-  const [snapshot] = positionals;
+const DEFAULT_STATE_DIR = ".openworkspace-import";
 
-  if (!snapshot || !existsSync(join(snapshot, "core.json"))) {
-    throw new UsageError("Name a snapshot folder, the one with core.json");
-  }
+function counted(count: number, one: string, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
+}
 
+/** What core.json holds, or why it can't be restored. */
+function readCore(snapshot: string) {
   const raw: unknown = JSON.parse(
     readFileSync(join(snapshot, "core.json"), "utf-8")
   );
 
   const core = coreBackupSchema.safeParse(raw);
 
-  if (!core.success) {
-    if (core.error.issues.some((issue) => issue.path[0] === "version")) {
-      throw new UsageError(
-        "Unsupported snapshot format. Restore this snapshot with its matching OpenWorkspace release."
-      );
+  if (core.success) return core.data;
+
+  if (core.error.issues.some((issue) => issue.path[0] === "version")) {
+    throw new UsageError(
+      "Unsupported snapshot format. Restore this snapshot with its matching OpenWorkspace release."
+    );
+  }
+
+  throw new UsageError(`Invalid core.json: ${z.prettifyError(core.error)}`);
+}
+
+/** What's left for people to do after a restore: nobody else can. */
+function whatsLeft(input: {
+  origin: string;
+  people: number;
+  clientsNeedingSecret: string[];
+  webhooks: number;
+  copy: string | null;
+}) {
+  const { origin, people, clientsNeedingSecret, webhooks, copy } = input;
+
+  return [
+    ...(people
+      ? [
+          `Send ${people === 1 ? "the person" : `the ${people} people`} restored a new invitation link: ${origin}/admin/people. Passkeys can't be backed up.`,
+        ]
+      : []),
+    ...clientsNeedingSecret.map(
+      (name) =>
+        `${name}: rotate the client secret, put it in the app, then turn sign-in on: ${origin}/admin/apps`
+    ),
+    ...(webhooks
+      ? [
+          `Webhooks are off. Rotate each secret, then turn it on: ${origin}/admin/webhooks`,
+        ]
+      : []),
+    ...(copy
+      ? [
+          `The copy in ${copy} holds everyone's mail. Delete it once you've checked the workspace.`,
+        ]
+      : []),
+  ];
+}
+
+export async function backupCommand(args: string[], deps: CliDeps) {
+  const { values, positionals } = parseCliArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      ...commonOptions,
+      partial: { type: "boolean" },
+      bucket: { type: "string" },
+      snapshot: { type: "string" },
+    },
+  });
+
+  if (values.help) {
+    console.log(HELP);
+
+    return 0;
+  }
+
+  const log = deps.log ?? ((message: string) => console.error(message));
+  const stateDir = values["state-dir"] ?? DEFAULT_STATE_DIR;
+
+  const signIn = () =>
+    connect(values, CORE_BACKUP_SCOPES, deps, {
+      optionalScopes: MODULE_BACKUP_SCOPES,
+      needsAll: true,
+    });
+
+  let [snapshot] = positionals;
+  let workspace: Workspace | null = null;
+  let copy: string | null = null;
+
+  if (!snapshot) {
+    const person = process.stdin.isTTY && process.stdout.isTTY ? clackUi : null;
+    const cloud = cloudBackups(await cloudflareLogin(), deps.fetch);
+    const choice = await chooseBackup(cloud, values, person?.select ?? null);
+
+    // Every question comes before the copy, which may take a while.
+    if (!values["dry-run"]) {
+      if (person && !values.workspace && !process.env.OPENWORKSPACE_URL) {
+        values.workspace = await person.text({
+          message: "Restore into which workspace?",
+          placeholder: "https://workspace.example.com",
+          validate: (url) =>
+            URL.canParse(url) ? undefined : "Its address, with https://",
+        });
+      }
+
+      workspace = await signIn();
     }
 
-    throw new UsageError(`Invalid core.json: ${z.prettifyError(core.error)}`);
+    copy = copiesFolder(stateDir, choice.bucket);
+    log(`Copying snapshot ${choice.id} from ${choice.bucket} to ${copy}`);
+    snapshot = await cloud.copy(
+      choice.bucket,
+      choice.id,
+      copy,
+      copyProgress(progressPrinter(deps), log)
+    );
   }
+
+  if (!existsSync(join(snapshot, "core.json"))) {
+    throw new UsageError("Name a snapshot folder, the one with core.json");
+  }
+
+  const core = readCore(snapshot);
 
   // complete.json is written last: without it the snapshot was still being
   // written (or failed) when it was copied, and may lack part of the data.
@@ -170,8 +274,6 @@ export async function backupCommand(args: string[], deps: CliDeps) {
         })
         .parse(JSON.parse(readFileSync(manifestPath, "utf-8")))
     : null;
-
-  const log = deps.log ?? ((message: string) => console.error(message));
 
   const problem = manifest
     ? manifest.errors.length > 0
@@ -193,6 +295,17 @@ export async function backupCommand(args: string[], deps: CliDeps) {
 
   const inspection = inspectSnapshot(snapshot, manifest?.items, log);
 
+  log(
+    `The snapshot holds ${[
+      counted(core.people.length, "person", "people"),
+      counted(core.teams.length, "team"),
+      counted(core.ssoApps.oidc.length + core.ssoApps.saml.length, "app"),
+      counted(core.webhooks.length, "webhook"),
+    ].join(
+      ", "
+    )} and ${counted(inspection.total, "record")} of ${[...inspection.modules].join(" and ")}.`
+  );
+
   if (values["dry-run"]) {
     for (const [key, count] of inspection.counts) log(`${key}: ${count} lines`);
   }
@@ -206,45 +319,35 @@ export async function backupCommand(args: string[], deps: CliDeps) {
   if (values["dry-run"]) return inspection.incomplete ? 1 : 0;
 
   const snapshotKey = manifest?.id ?? `partial:${snapshot}`;
-
-  const workspace = await connect(
-    values,
-    CORE_BACKUP_SCOPES,
-    deps,
-    MODULE_BACKUP_SCOPES
-  );
+  workspace ??= await signIn();
 
   const { restored, skipped, clientsNeedingSecret } = await workspace.json(
     "/api/admin/backups/restore",
     coreAnswer,
     {
       method: "POST",
-      body: core.data,
+      body: core,
     }
   );
 
   log(
     `Workspace: ${Object.entries(restored)
       .map(([kind, count]) => `${kind} ${String(count)}`)
-      .join(", ")} restored (people are invited again)`
+      .join(", ")} restored`
   );
 
   for (const reason of skipped) log(`Workspace: skipped ${reason}`);
 
-  for (const name of clientsNeedingSecret) {
-    log(
-      `OIDC app "${name}" is disabled. Rotate its client secret and configure it in the app before enabling sign-in.`
-    );
-  }
-
+  // By the sign-in too: a workspace built anew at the same address has none
+  // of what an earlier restore sent.
   const state = new ResumeState(
-    values["state-dir"] ?? ".openworkspace-import",
-    `restore-in-progress-${sha256(JSON.stringify([workspace.origin, snapshotKey]))}`
+    stateDir,
+    `restore-in-progress-${sha256(JSON.stringify([workspace.origin, workspace.signInId, snapshotKey]))}`
   );
 
   const stats = await reportedRun({
     deps,
-    label: "Lines",
+    label: "Records",
     outcomes: { restored: "restored", exists: "already there" },
     state,
     run: (onProgress) =>
@@ -252,6 +355,7 @@ export async function backupCommand(args: string[], deps: CliDeps) {
         // A damaged object is skipped here; the workspace checks what arrives too.
         items: backupItems(snapshot, values.partial ? null : undefined),
         state,
+        total: inspection.total,
         concurrency: concurrency(values),
         exclusive: (line) => !("skipped" in line) && line.ordered,
         size: (line) => line.bytes,
@@ -269,5 +373,60 @@ export async function backupCommand(args: string[], deps: CliDeps) {
   // A later restore of the same snapshot must check what the workspace still has.
   if (!incomplete) state.clearProgress();
 
+  log(
+    incomplete
+      ? "Not everything came back: see what was skipped or failed above. Fix it and run the command again; what's there isn't added twice."
+      : "Everything in the snapshot is in the workspace."
+  );
+
+  const left = whatsLeft({
+    origin: workspace.origin,
+    people: Number(restored.people ?? 0),
+    clientsNeedingSecret,
+    webhooks: Number(restored.webhooks ?? 0),
+    copy: incomplete ? null : copy,
+  });
+
+  if (left.length) {
+    log(["Left to do:", ...left.map((item) => `  - ${item}`)].join("\n"));
+  }
+
   return incomplete ? 1 : 0;
+}
+
+/** The Cloudflare login the project in this folder deploys with. */
+async function cloudflareLogin() {
+  const reply = existsSync("alchemy.run.ts")
+    ? await projectAlchemy(process.cwd(), {
+        profile: process.env.ALCHEMY_PROFILE,
+        interactive: false,
+      }).credentials()
+    : null;
+
+  if (reply?.status === "ok") return reply;
+
+  throw new UsageError(
+    reply
+      ? `Can't sign in to Cloudflare: ${reply.message}\nSign in with: bun alchemy profile edit --add Cloudflare`
+      : "Run this in the workspace's project folder (the one with alchemy.run.ts) to restore from Cloudflare, or name a snapshot's folder"
+  );
+}
+
+/** Reports a copy as it goes; a long one says that Cloudflare sets the pace. */
+function copyProgress(
+  print: (line: string) => void,
+  log: (message: string) => void
+) {
+  return (copied: number, total: number) => {
+    // Cloudflare's API takes 1,200 requests in five minutes.
+    if (copied === 0 && total > 2400) {
+      log(
+        `${total} files: about ${Math.ceil(total / 240)} minutes, at the pace Cloudflare's API allows. If it stops, run the command again to go on. rclone is faster: https://openworkspace.dev/docs/configuration#restore`
+      );
+    }
+
+    print(`Copied ${copied}/${total} files`);
+
+    if (copied === total && process.stderr.isTTY) process.stderr.write("\n");
+  };
 }

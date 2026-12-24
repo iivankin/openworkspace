@@ -72,6 +72,10 @@ export const coreBackupSchema = z.object({
       })
     ),
   }),
+  /** The name each person has at a SAML app that asks for persistent ones: it knows them by it. */
+  samlNameIds: z
+    .array(z.object({ entityId: z.string(), userId: id, nameId: name }))
+    .optional(),
   webhooks: z.array(
     z.object({
       id,

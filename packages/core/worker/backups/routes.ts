@@ -9,9 +9,13 @@ import { holdsScope } from "../auth/permissions";
 import type { AppEnv } from "../env";
 import { apiError } from "../lib/http";
 import { zValidator } from "../lib/validator";
-import { workspaceModules } from "../modules";
 import { restoreCoreBackup } from "./core-data";
-import { backupStatus, runBackupTick, startBackupRun } from "./job";
+import {
+  backupParts,
+  backupStatus,
+  runBackupTick,
+  startBackupRun,
+} from "./job";
 import {
   BackupObjectMismatch,
   OBJECT_NAME,
@@ -90,12 +94,12 @@ export const backupAdminRoutes = new Hono<AppEnv>()
    * plans, 200 MB on Business and 500 MB on Enterprise.
    */
   .post("/restore/:module", async (c) => {
-    const module = workspaceModules().find(
+    const part = backupParts().find(
       (candidate) => candidate.name === c.req.param("module")
     );
 
     // Its module isn't installed here: the line waits for a workspace that has it.
-    if (!module?.backup) {
+    if (!part) {
       return c.json({
         ok: true as const,
         status: "skipped" as const,
@@ -154,7 +158,7 @@ export const backupAdminRoutes = new Hono<AppEnv>()
     };
 
     // What the module's own routes would ask of this request for the same data.
-    const missing = module.backup
+    const missing = part.backup
       .restoreScopes({ folder: item.folder, line })
       .filter((scope) => !holdsScope(c, scope));
 
@@ -169,7 +173,7 @@ export const backupAdminRoutes = new Hono<AppEnv>()
     }
 
     try {
-      const result = await module.backup.restore(c, item);
+      const result = await part.backup.restore(c, item);
 
       if (!checked?.mismatch()) {
         if (item.object) await drain(item.object.body);

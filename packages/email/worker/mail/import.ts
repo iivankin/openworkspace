@@ -87,7 +87,7 @@ export async function importRawMessage(
     inboundMessageId(importId),
     original,
     conversationId,
-    importCopyKey(raw, direction)
+    original?.twin ? null : importCopyKey(raw, direction)
   );
 
   if (known) {

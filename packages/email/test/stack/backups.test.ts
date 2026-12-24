@@ -38,6 +38,12 @@ const origin = "http://example.test";
 const orphan = `backups/objects/${"0".repeat(64)}.eml`;
 const oldSnapshot = "2025-01-06T041700.000Z";
 const webhookSecret = "whsec_backup_test_secret_value";
+
+/** Enough of a PNG to be told as one. */
+const photo = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
+]);
+
 let cookie = "";
 let adaId = "";
 let bobId = "";
@@ -303,6 +309,11 @@ beforeAll(async () => {
     .bind(adaId)
     .run();
 
+  await env.MEDIA.put(`avatars/${bobId}/${"b".repeat(32)}`, photo);
+  await env.DB.prepare("UPDATE users SET avatar_id = ? WHERE id = ?")
+    .bind("b".repeat(32), bobId)
+    .run();
+
   // An object no snapshot names, and a snapshot older than retention.
   await env.BACKUP_STORAGE.put(orphan, "stray");
   await env.BACKUP_STORAGE.put(`backups/${oldSnapshot}/core.json`, "{}");
@@ -423,14 +434,30 @@ describe("backups", () => {
 
   it("reads and stores only new mail in the next snapshot", async () => {
     // The visible To header names kiln@; only the SMTP envelope names the alias.
-    const { rejection } = await hooks.email({
-      from: "rosa@fernhollow.example",
-      to: "glaze@example.test",
-      raw: raw("m6", "Firing log"),
-    });
+    for (const id of ["m6", "m6-again"]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one delivery after the other
+      const { rejection } = await hooks.email({
+        from: "rosa@fernhollow.example",
+        to: "glaze@example.test",
+        raw: raw(id, "Firing log"),
+      });
 
-    expect(rejection).toBeUndefined();
+      expect(rejection).toBeUndefined();
+    }
+
     await drainInbound(kilnId);
+
+    // Mailboxes from before deliveries were told apart by Message-ID hold
+    // the same message twice, each with its own headers.
+    const [again] = await hooks.mailboxSql<{ raw_mime_r2_key: string }>(
+      kilnId,
+      "UPDATE emails SET message_id_header = '<m6@fernhollow.example>' WHERE message_id_header = '<m6-again@fernhollow.example>' RETURNING raw_mime_r2_key"
+    );
+
+    await env.MAIL_STORAGE.put(
+      required(again, "the second copy").raw_mime_r2_key,
+      `Received: by mx2.fernhollow.example\r\n${raw("m6", "Firing log")}`
+    );
 
     // A known message is listed from the mailbox's rows: its raw message is not read again.
     const [known] = await hooks.mailboxSql<{ raw_mime_r2_key: string }>(
@@ -454,9 +481,9 @@ describe("backups", () => {
 
     expect((await backupStatus()).latest).toMatchObject({
       status: "completed",
-      // Seven messages and kiln@'s settings line.
-      itemCount: 8,
-      newObjectCount: 1,
+      // Eight messages, kiln@'s settings line and Bob's photo.
+      itemCount: 10,
+      newObjectCount: 2,
       errors: [],
     });
   });
@@ -557,18 +584,18 @@ describe("backups", () => {
     const log = await restore("state");
     // The person's primary address comes back with them, not among these.
     expect(log).toContain("people 1, teams 1, addresses 3");
-    expect(log).toContain(
-      'OIDC app "Reports" is disabled. Rotate its client secret'
-    );
+    expect(log).toContain("Reports: rotate the client secret");
+    expect(log).toContain("Send the person restored a new invitation link");
+    expect(log).toContain("Everything in the snapshot is in the workspace.");
     expect(
       await env.DB.prepare(
         "SELECT enabled, secret_hash FROM oidc_clients WHERE id = 'cli_reports'"
       ).first()
     ).toEqual({ enabled: 0, secret_hash: null });
-    // Seven messages; the settings line finds the Clients folder there or
+    // Eight messages and a photo; the settings line finds the Clients folder there or
     // makes it, whichever of it and the first message in Clients runs first.
     expect(log).toMatch(
-      /Lines: 8 — (7 restored, 1 already there|8 restored) \(/u
+      /Records: 10\/10 — (9 restored, 1 already there|10 restored) \(/u
     );
 
     const restoredId = idRow.parse(
@@ -586,7 +613,28 @@ describe("backups", () => {
         folder: "Clients",
       })
     );
+    expect(
+      before.filter((message) => message.subject === "Firing log")
+    ).toHaveLength(2);
     expect(await messages(restoredId)).toEqual(before);
+
+    // Their photo comes back, under an address of its own.
+    const bob = z
+      .object({ avatar_id: z.string() })
+      .parse(
+        await env.DB.prepare("SELECT avatar_id FROM users WHERE id = ?")
+          .bind(bobId)
+          .first()
+      );
+
+    expect(bob.avatar_id).not.toBe("b".repeat(32));
+    expect(
+      await required(
+        await env.MEDIA.get(`avatars/${bobId}/${bob.avatar_id}`),
+        "the photo"
+      ).bytes()
+    ).toEqual(photo);
+
     expect(
       await mailbox(restoredId).getEmailByMessageId("<m6@fernhollow.example>")
     ).toMatchObject({ envelopeTo: "glaze@example.test" });
@@ -676,8 +724,8 @@ describe("backups", () => {
     // Again: everything is there already.
     const again = await restore("state");
     expect(again).toContain("people 0, teams 0, addresses 0");
-    expect(again).not.toContain('OIDC app "Reports"');
-    expect(again).toContain("0 restored, 8 already there");
+    expect(again).not.toContain("Reports:");
+    expect(again).toContain("0 restored, 10 already there");
   });
 
   it("restores into a mailbox that still has part of the mail", async () => {
@@ -732,7 +780,7 @@ describe("backups", () => {
 
     expect(await checkCopy([])).toBe(1);
     expect(await checkCopy(["--dry-run", "--partial"])).toBe(1);
-    expect(logs.join("\n")).toContain("0 index records, expected");
+    expect(logs.join("\n")).toContain("1 index records, expected");
     expect(contacts).toBe(0);
     renameSync(missing, join(copy, "email"));
 
@@ -844,7 +892,7 @@ describe("backups", () => {
       kiln,
       "DELETE FROM emails WHERE subject = 'Re: Kiln schedule'"
     );
-    expect(await restoreCurrent()).toContain("1 restored, 7 already there");
+    expect(await restoreCurrent()).toContain("1 restored, 9 already there");
 
     // A message without a Message-ID: only its id in the mailbox says it is there.
     const imported = await worker.fetch(
@@ -890,13 +938,13 @@ describe("backups", () => {
 
     // The new snapshot restores the lost reply even at the old snapshot's path.
     const partialLog = await restoreCurrent(true);
-    expect(partialLog).toContain("1 restored, 8 already there");
+    expect(partialLog).toContain("1 restored, 10 already there");
     expect(partialLog).toContain(
       "email/a@example.test/000001.jsonl:2: invalid backup line"
     );
     // Repair the incomplete local copy. This retry can reuse the accepted lines.
     unlinkSync(join(current, "email", "a@example.test", "000001.jsonl"));
-    expect(await restoreCurrent()).toContain("9 done before");
+    expect(await restoreCurrent()).toContain("11 done before");
     expect(await messages(kiln)).toEqual(before);
   });
 

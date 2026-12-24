@@ -123,6 +123,11 @@ export class Workspace {
     this.origin = new URL(workspace).origin;
   }
 
+  /** Names the sign-in, and so the workspace (`TokenSource`). */
+  get signInId() {
+    return this.auth.id;
+  }
+
   /**
    * A request with the token; a refused token is refreshed once. A body
    * that is a stream comes from `openBody`, opened again for that retry.

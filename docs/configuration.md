@@ -103,14 +103,20 @@ OpenWorkspace({
 With `backups`, the workspace saves a snapshot once a day to an R2 bucket
 of its own. It includes:
 
-- people, teams, addresses, single sign-on apps, webhooks and branding;
+- people with their photos, teams, addresses, single sign-on apps, webhooks and
+  branding;
 - all mail, with folders and read state, and each mailbox's settings (rules,
   auto-reply, signatures, drafts, AI instructions, blocked and trusted senders,
   notifications);
 - other modules' data.
 
-Backups leave out passkeys, sessions, tokens, client secrets, signing secrets,
-and apps and webhooks declared in code.
+Backups leave out:
+
+- passkeys, sessions, app passwords, tokens, client secrets and signing
+  secrets;
+- apps and webhooks declared in code, which the deploy creates again;
+- what AI or a check worked out about a message (its category, delivery
+  reports).
 
 The first snapshot of a large workspace takes a while. After that, each takes
 minutes. One snapshot is kept for each of the last `keepDays` days and
@@ -159,8 +165,33 @@ expire anything else: old files are still part of today's snapshot.
 
 ### Restore
 
-Copy the bucket to your computer (`rclone copy r2:<backup-bucket>/backups
-./backups`), then restore a snapshot as an administrator:
+Restore puts back what's missing from a workspace: one deleted mailbox, or
+everything after you deployed the workspace again. In the workspace's project
+folder, run:
+
+```sh
+bunx @open-workspace/create import backup
+```
+
+It finds the backups in the Cloudflare account the project deploys to, asks
+which snapshot to restore and into which workspace, and opens the browser for
+an administrator to sign in. Then it copies the snapshot to
+`.openworkspace-import`, checks it and restores it. Add `--dry-run` to copy and
+check a snapshot without changing a workspace.
+
+After losing the whole workspace:
+
+1. Deploy the project again and create the first administrator, with the address
+   they had before.
+2. Run the restore right away. Until an address is back, the workspace refuses
+   mail sent to it, and the sender gets a bounce.
+3. Do what the command lists at the end: send people their links and rotate the
+   secrets.
+
+Cloudflare's API allows about 240 files a minute, so a mailbox of 50,000
+messages takes hours to copy. For large workspaces, and for backups kept
+elsewhere, copy the bucket yourself (`rclone copy r2:<backup-bucket>/backups
+./backups`) and name the snapshot's folder:
 
 ```sh
 bunx @open-workspace/create import backup backups/2026-03-10T041700.000Z \
@@ -177,7 +208,11 @@ Restore only adds what's missing. It never removes or rolls back anything.
 - Forward destinations may need confirming again. One that couldn't be added
   shows **Not added to Cloudflare** in the address editor. **Save address**
   retries it.
-- A team is restored once all its members are.
+- A team is restored once all its members are. A team that already has members
+  keeps the ones it has, and the command says how many the backup had besides.
+- People keep their ids, so apps they sign in to still know them. Only the
+  administrator who sets the new workspace up gets a new id: OIDC apps may take
+  them for someone new.
 
 Restore refuses unfinished snapshots and snapshots with errors. Use
 `--partial` to restore what's there. If anything is skipped or fails, the

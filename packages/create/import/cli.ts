@@ -6,7 +6,7 @@ import { parseCsv } from "./csv.ts";
 import { mboxFiles, mboxItems, scanMbox } from "./mbox-source.ts";
 import type { MboxSourceOptions } from "./mbox-source.ts";
 import { OAuthSession, StaticToken } from "./oauth.ts";
-import type { Fetch, TokenSource } from "./oauth.ts";
+import type { Fetch, LoginOptions, TokenSource } from "./oauth.ts";
 import { ImportPreview } from "./preview.ts";
 import { MAIL_IMPORT_SCOPES, placementSchema } from "./protocol.ts";
 import type {
@@ -30,7 +30,7 @@ const USAGE = `Bring people, teams, SSO apps and mail into an OpenWorkspace.
   bunx @open-workspace/create import imap --host <host> --user <user> --into <mailbox>
   bunx @open-workspace/create import people --google-credentials <file.json> [--admin <email>]
   bunx @open-workspace/create import idp <entra|okta|keycloak|csv|saml> --help
-  bunx @open-workspace/create import backup <backups/<id> folder>
+  bunx @open-workspace/create import backup [<backups/<id> folder>]
 
 Common options:
   --workspace <url>      The workspace, e.g. https://workspace.acme.com (or OPENWORKSPACE_URL)
@@ -100,7 +100,10 @@ export async function connect(
   values: CommonValues,
   scopes: string[],
   deps: CliDeps,
-  optionalScopes?: string[]
+  {
+    optionalScopes,
+    needsAll,
+  }: Pick<LoginOptions, "optionalScopes" | "needsAll"> = {}
 ) {
   const url = required(
     values.workspace ?? process.env.OPENWORKSPACE_URL,
@@ -115,6 +118,7 @@ export async function connect(
         workspace: url,
         scopes,
         optionalScopes,
+        needsAll,
         fetch: deps.fetch,
         openBrowser: deps.openBrowser,
         credentialsPath: deps.credentialsPath,
@@ -163,7 +167,8 @@ export function jobs(values: CommonValues, sources: string[]) {
   return [{ source: sources.join("\u0000"), target: into }];
 }
 
-function progressPrinter(deps: CliDeps) {
+/** Shows a run's progress: one line rewritten on a terminal, now and then in a log. */
+export function progressPrinter(deps: CliDeps) {
   if (deps.progress) return deps.progress;
 
   if (process.stderr.isTTY) {

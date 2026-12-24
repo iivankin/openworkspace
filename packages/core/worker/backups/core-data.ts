@@ -14,7 +14,7 @@ import {
 import { workspaceLogo } from "../../shared/workspace";
 import { createPerson } from "../admin/people-routes";
 import { teamInputSchema } from "../admin/schemas";
-import { createTeam } from "../admin/team-routes";
+import { changeMembership, createTeam } from "../admin/team-routes";
 import { actsAsAdministrator, can } from "../auth/permissions";
 import { createDb } from "../db/client";
 import type { Database } from "../db/client";
@@ -23,6 +23,7 @@ import {
   oidcClients,
   samlApplicationAccessTeams,
   samlApplications,
+  samlPairwiseSubjects,
   settings,
   teamMembers,
   teams,
@@ -30,6 +31,7 @@ import {
   webhookEndpoints,
 } from "../db/schema";
 import type { AppEnv } from "../env";
+import { insertRowSlices, nonEmptyBatch } from "../lib/batch";
 import { normalizeAddress } from "../lib/ids";
 import { describeIssues } from "../lib/issues";
 import { newImageKey, sniffImageType, storeImage } from "../lib/stored-image";
@@ -38,6 +40,7 @@ import {
   workspaceModules,
   workspaceWebhookEvents,
 } from "../modules";
+import { insertOidcAudit } from "../oidc/service";
 import { savedSamlAppStatements } from "../saml/app-statements";
 import { accessTeamStatements } from "../sso/access-team-statements";
 import { oidcScopesProblem, samlCertificate } from "../sso/app-checks";
@@ -72,6 +75,7 @@ export async function coreBackup(env: Env, db: Database) {
     oidcTeams,
     saml,
     samlTeams,
+    samlNameIds,
     webhooks,
     branding,
   ] = await Promise.all([
@@ -148,6 +152,19 @@ export async function coreBackup(env: Env, db: Database) {
       .from(samlApplications)
       .where(isNull(samlApplications.managedBy)),
     db.select().from(samlApplicationAccessTeams),
+    // Of apps declared in alchemy.run.ts too: the deploy declares the app,
+    // not who is who there.
+    db
+      .select({
+        entityId: samlApplications.entityId,
+        userId: samlPairwiseSubjects.userId,
+        nameId: samlPairwiseSubjects.nameId,
+      })
+      .from(samlPairwiseSubjects)
+      .innerJoin(
+        samlApplications,
+        eq(samlApplications.id, samlPairwiseSubjects.applicationId)
+      ),
     db
       .select({
         id: webhookEndpoints.id,
@@ -189,6 +206,7 @@ export async function coreBackup(env: Env, db: Database) {
           .map(({ teamId, sentAs }) => ({ teamId, sentAs })),
       })),
     },
+    samlNameIds,
     webhooks,
     branding: {
       name: branding.name,
@@ -271,7 +289,9 @@ export async function restoreCoreBackup(
   const [userRows, teamRows, oidcRows, samlRows, webhookRows] =
     await Promise.all([
       db.select({ id: users.id, email: users.email }).from(users),
-      db.select({ id: teams.id, slug: teams.slug }).from(teams),
+      db
+        .select({ id: teams.id, slug: teams.slug, everyone: teams.everyone })
+        .from(teams),
       db.select({ id: oidcClients.id }).from(oidcClients),
       db
         .select({
@@ -350,6 +370,21 @@ export async function restoreCoreBackup(
     ...restoredPeople,
   ]);
 
+  /** Of what a backed-up member held on their team, what this workspace still has. */
+  const membersOf = (members: CoreBackup["teams"][number]["members"]) => [
+    ...new Map(
+      members.map((member) => {
+        const userId = personId(member.userId);
+
+        const permissions = member.permissions.filter((permission) =>
+          allTeamPermissionIds().includes(permission)
+        );
+
+        return [userId, { userId, permissions }] as const;
+      })
+    ).values(),
+  ];
+
   const newTeams = may.teams
     ? backup.teams.filter(
         (team) => !taken.has(team.id) && !taken.has(`slug:${team.slug}`)
@@ -368,22 +403,8 @@ export async function restoreCoreBackup(
       continue;
     }
 
-    const memberIds = new Map(
-      members.map((member) => {
-        const userId = personId(member.userId);
-
-        // Of what it held, what this workspace still has.
-        const permissions = member.permissions.filter((permission) =>
-          allTeamPermissionIds().includes(permission)
-        );
-
-        return [userId, { userId, permissions }];
-      })
-    );
-
-    const missing = [...memberIds.keys()].filter(
-      (userId) => !userIds.has(userId)
-    );
+    const teamMembership = membersOf(members);
+    const missing = teamMembership.filter(({ userId }) => !userIds.has(userId));
 
     // A retry preserves existing teams, so only create one with its full membership.
     if (missing.length) {
@@ -397,7 +418,7 @@ export async function restoreCoreBackup(
     // oxlint-disable-next-line eslint/no-await-in-loop -- one team at a time, as the admin API writes them
     const refusal = await createTeam(c, db, teamId, {
       ...fields.data,
-      members: [...memberIds.values()],
+      members: teamMembership,
     });
 
     if (refusal) skipped.push(`team ${team.slug}: ${refusal.message}`);
@@ -405,6 +426,23 @@ export async function restoreCoreBackup(
   }
 
   const teamIds = new Set([...teamRows.map((row) => row.id), ...restoredTeams]);
+
+  if (may.teams) {
+    skipped.push(
+      ...(await restoreMembers(c, db, {
+        teams: backup.teams.flatMap((team) => {
+          const existing =
+            teamRows.find((row) => row.id === team.id) ??
+            teamRows.find((row) => row.slug === team.slug);
+
+          return existing && !existing.everyone && !team.everyone
+            ? [{ ...existing, members: membersOf(team.members) }]
+            : [];
+        }),
+        userIds,
+      }))
+    );
+  }
 
   // The modules' parts (mail's addresses), with each backed-up resource's
   // id here, for the webhooks that named it.
@@ -510,6 +548,15 @@ export async function restoreCoreBackup(
 
   if (firstApp) await db.batch([firstApp, ...otherApps]);
 
+  if (may.apps && backup.samlNameIds) {
+    await restoreSamlNameIds(
+      db,
+      backup.samlNameIds
+        .map((row) => ({ ...row, userId: personId(row.userId) }))
+        .filter((row) => userIds.has(row.userId))
+    );
+  }
+
   const events = new Set(Object.keys(workspaceWebhookEvents()));
   let webhooks = 0;
 
@@ -576,6 +623,107 @@ export async function restoreCoreBackup(
       .filter((client) => client.clientType === "confidential")
       .map((client) => client.name),
   };
+}
+
+/**
+ * The members of teams that were here before the restore. One nobody is on
+ * yet (declared in alchemy.run.ts: the deploy made it, not its members)
+ * gets the backup's. One with members keeps them: adding the others back
+ * could undo a removal made since. Answers what it left out.
+ */
+async function restoreMembers(
+  c: Context<AppEnv>,
+  db: Database,
+  input: {
+    teams: {
+      id: string;
+      slug: string;
+      members: { userId: string; permissions: string[] }[];
+    }[];
+    userIds: ReadonlySet<string>;
+  }
+) {
+  const current = await db
+    .select({ teamId: teamMembers.teamId, userId: teamMembers.userId })
+    .from(teamMembers);
+
+  const skipped: string[] = [];
+
+  for (const team of input.teams) {
+    const here = new Set(
+      current.flatMap((row) => (row.teamId === team.id ? [row.userId] : []))
+    );
+
+    const missing = team.members.filter(({ userId }) => !here.has(userId));
+    const added = missing.filter(({ userId }) => input.userIds.has(userId));
+
+    if (here.size > 0) {
+      if (added.length > 0) {
+        skipped.push(
+          `team ${team.slug}: it has members already, so ${added.length} more from the backup ${added.length === 1 ? "wasn't" : "weren't"} added`
+        );
+      }
+
+      continue;
+    }
+
+    if (added.length < missing.length) {
+      skipped.push(
+        `team ${team.slug}: ${missing.length - added.length} member(s) still need to be restored`
+      );
+    }
+
+    if (added.length === 0) continue;
+
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one team at a time, as the admin API writes them
+    const refusal = await changeMembership(
+      c,
+      db,
+      {
+        added: added.map((member) => ({ teamId: team.id, ...member })),
+        removed: [],
+      },
+      {
+        alongside: [
+          insertOidcAudit(db, {
+            eventType: "team.updated",
+            actorUserId: c.get("user").id,
+            detail: { teamId: team.id },
+          }),
+        ],
+      }
+    );
+
+    if (refusal) skipped.push(`team ${team.slug}: ${refusal.message}`);
+  }
+
+  return skipped;
+}
+
+/** Puts back who is who at the SAML apps that are here, where an app doesn't know the person yet. */
+async function restoreSamlNameIds(
+  db: Database,
+  names: { entityId: string; userId: string; nameId: string }[]
+) {
+  const apps = await db
+    .select({ id: samlApplications.id, entityId: samlApplications.entityId })
+    .from(samlApplications);
+
+  const appId = new Map(apps.map((app) => [app.entityId, app.id]));
+
+  const rows = names.flatMap(({ entityId, userId, nameId }) => {
+    const applicationId = appId.get(entityId);
+
+    return applicationId ? [{ applicationId, userId, nameId }] : [];
+  });
+
+  const batch = nonEmptyBatch(
+    insertRowSlices(samlPairwiseSubjects, rows).map((slice) =>
+      db.insert(samlPairwiseSubjects).values(slice).onConflictDoNothing()
+    )
+  );
+
+  if (batch) await db.batch(batch);
 }
 
 /** The name and logo, where the workspace has none. */

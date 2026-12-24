@@ -110,6 +110,11 @@ export type TokenSource = {
   refresh(rejected?: string): Promise<string>;
   /** The scopes the workspace granted. */
   readonly scopes: string[];
+  /**
+   * Names this sign-in, and so this workspace: one built anew at the same
+   * address knows none of the sign-ins made before.
+   */
+  readonly id: string;
 };
 
 /** An access token given on the command line; it cannot be refreshed. */
@@ -118,6 +123,9 @@ export class StaticToken implements TokenSource {
     private readonly value: string,
     readonly scopes: string[] = []
   ) {}
+  get id() {
+    return this.value;
+  }
   token() {
     return Promise.resolve(this.value);
   }
@@ -228,6 +236,8 @@ export type LoginOptions = {
   scopes: string[];
   /** Module permissions to request only when the destination advertises them. */
   optionalScopes?: string[];
+  /** Whether the command needs every scope it asks for: a sign-in that allows less is refused. */
+  needsAll?: boolean;
   fetch?: Fetch;
   /** Shows the sign-in page; defaults to printing the URL and opening the browser. */
   openBrowser?: (url: string) => void | Promise<void>;
@@ -246,6 +256,10 @@ export class OAuthSession implements TokenSource {
     private readonly fetchImpl: Fetch,
     private readonly store: TokenStore
   ) {}
+
+  get id() {
+    return this.stored.clientId;
+  }
 
   get scopes() {
     return this.stored.scope.split(/\s+/u).filter(Boolean);
@@ -396,9 +410,21 @@ export class OAuthSession implements TokenSource {
       locked: (task) => (path ? withFileLock(path, task) : task()),
     };
 
+    /** What the command can't do without and the workspace didn't allow; a token that doesn't say allows it all. */
+    const refusedScopes = (token: StoredToken) => {
+      const granted = new Set(token.scope.split(/\s+/u).filter(Boolean));
+
+      return options.needsAll && granted.size
+        ? scopes.filter(
+            (scope) => scope !== "offline_access" && !granted.has(scope)
+          )
+        : [];
+    };
+
     const stored = options.fresh ? undefined : store.load();
 
-    if (stored) {
+    // One that was allowed less asks again, rather than failing the same way.
+    if (stored && !refusedScopes(stored).length) {
       const session = new OAuthSession(
         stored,
         metadata,
@@ -408,7 +434,9 @@ export class OAuthSession implements TokenSource {
       );
 
       try {
-        await session.token();
+        // Whatever its access token's age: a workspace built anew at this
+        // address, as after a loss, doesn't know it.
+        await session.refresh();
 
         return session;
       } catch {
@@ -428,7 +456,10 @@ export class OAuthSession implements TokenSource {
       what: "Sign-in",
       path: "/callback",
       issuer: metadata.issuer,
-      prompt: `Sign in to ${origin} in your browser:`,
+      // The page leaves Administration off until the person turns it on.
+      prompt: scopes.some((scope) => scope.startsWith("admin."))
+        ? `Sign in to ${origin} in your browser. Tick Administration on the page, then press Allow:`
+        : `Sign in to ${origin} in your browser:`,
       openBrowser: options.openBrowser ?? openInBrowser,
       log,
       // The importer registers itself for this redirect, then asks.
@@ -464,6 +495,14 @@ export class OAuthSession implements TokenSource {
 
     const body = await tokenResponse(exchanged, "Sign-in failed");
     const token = tokenFrom(clientId, body);
+    const refused = refusedScopes(token);
+
+    if (refused.length) {
+      throw new SignInError(
+        `The sign-in left out ${refused.join(", ")}, which this needs. Run the command again as an administrator, and tick everything on the page, Administration too, before you press Allow.`
+      );
+    }
+
     store.save(token);
 
     return new OAuthSession(token, metadata, resource, fetchImpl, store);
