@@ -2,7 +2,13 @@
  * Mailbox rules: the ordered list (switch, move, edit, delete) and the
  * editor, also opened from a message as "Filter messages like this".
  */
-import { Icon, SelectField } from "@open-workspace/core/ui";
+import {
+  ActionFailed,
+  Icon,
+  keepLoaded,
+  SelectField,
+  verbatim,
+} from "@open-workspace/core/ui";
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
@@ -631,11 +637,7 @@ export const RuleEditorNoDeps = Html.component({
       .attrs({ novalidate: "", "aria-label": "Rule" })
       .on("submit", RuleEditorMessage.SubmittedRule())
       .children(
-        model.error !== null &&
-          h.div
-            .class("banner banner-warn")
-            .attr("role", "alert")
-            .children(h.div.children(h.small(model.error))),
+        model.error !== null && ActionFailed(h, { message: model.error }),
         h.div.class("f", problems.name !== undefined && "bad").children(
           h.label.class("l").attr("for", id("name")).children("Name"),
           h.input
@@ -704,6 +706,7 @@ export const RuleEditorNoDeps = Html.component({
                       "aria-label": "Value",
                       maxlength: "320",
                       placeholder: placeholder(condition),
+                      ...verbatim,
                       "aria-invalid": error === undefined ? undefined : "true",
                       "aria-describedby":
                         error === undefined ? undefined : errorId,
@@ -1028,7 +1031,7 @@ export const RulesTabNoDeps = Html.component({
         )
       : [];
 
-    const { rules } = h.queries;
+    const rules = keepLoaded(h.queries.rules);
 
     if (model.editing !== null && AsyncResult.isSuccess(rules)) {
       const rule =

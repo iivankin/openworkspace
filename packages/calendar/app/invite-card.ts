@@ -176,7 +176,10 @@ function card(
         invitation.rrule !== null &&
           h.span
             .class("cal-invite-line")
-            .children(Icon(h, Repeat), describeRule(invitation.rrule)),
+            .children(
+              Icon(h, Repeat),
+              describeRule({ ...invitation, rrule: invitation.rrule })
+            ),
         invitation.location !== "" &&
           h.span
             .class("cal-invite-line")

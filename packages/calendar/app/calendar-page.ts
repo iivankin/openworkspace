@@ -5,6 +5,7 @@ import {
   keepLoaded,
   lazyFallback,
   LoadFailed,
+  LoadingRows,
   RefetchQuery,
   RefreshFailed,
   StepDialog,
@@ -54,6 +55,7 @@ import {
   placeDay,
   rangeOf,
   step,
+  timesOn,
   titleOf,
   todayWall,
   toWall,
@@ -491,7 +493,9 @@ export const CalendarPageNoDeps = Html.component({
                     : place.view === "month"
                       ? monthView(context, place.day)
                       : place.view === "agenda"
-                        ? agendaView(context)
+                        ? occurrences === null
+                          ? LoadingRows(h, 4)
+                          : agendaView(context)
                         : timeGrid(context, place.view)
                 )
             ),
@@ -1113,9 +1117,7 @@ function agendaView(context: ViewContext) {
                     CalendarPageMessage.ClickedEvent({ key: occurrence.key })
                   )
                   .children(
-                    h.time.children(
-                      carriedText(occurrence, wall, day) ?? formatTimes(wall)
-                    ),
+                    h.time.children(timesOn(occurrence, wall, day)),
                     h.span
                       .class("grow")
                       .children(

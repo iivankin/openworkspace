@@ -231,6 +231,20 @@ test("the Folders dialog is the URL's: Back closes it, a link opens it", () => {
 
       yield* goto(`/mail/${personal}?organize=folders`);
       yield* play.expect(inside(dialog, label("New folder name"))).toExist();
+
+      // Closed where it was opened by a link: the page takes its place.
+      yield* play.click(inside(dialog, role("button", { name: "Close" })));
+      expect(browser.url()).toBe(`/mail/${personal}`);
+
+      // Closed where its button opened it, Back doesn't open it again.
+      yield* follow(play, folderLink("Sent"));
+      yield* play.click(role("button", { name: "Manage folders" }));
+      yield* play.click(inside(dialog, role("button", { name: "Close" })));
+      yield* play.expect(dialog).toBeAbsent();
+      expect(browser.url()).toBe(`/mail/${personal}/sent`);
+      yield* back;
+      expect(browser.url()).toBe(`/mail/${personal}`);
+      yield* play.expect(dialog).toBeAbsent();
     })
   );
 });

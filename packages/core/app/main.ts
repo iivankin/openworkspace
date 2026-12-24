@@ -4,6 +4,7 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import "./styles/app.css";
 
 import { Shell, shellProps } from "./app.ts";
+import { holdPageUnderKeyboard } from "./keyboard-pan.ts";
 import { BookmarkedHttpClient } from "./services/d1-bookmark.ts";
 import { ShellRoute } from "./shell-routes.ts";
 
@@ -86,6 +87,7 @@ if (viewport) {
   viewport.addEventListener("resize", followKeyboard);
   viewport.addEventListener("scroll", followKeyboard);
   followKeyboard();
+  holdPageUnderKeyboard(viewport);
 }
 
 const root = document.querySelector("#app");

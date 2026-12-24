@@ -246,7 +246,7 @@ function details(
       )
     ),
     occurrence.rrule !== null &&
-      fact(h, Repeat, describeRule(occurrence.rrule)),
+      fact(h, Repeat, describeRule({ ...occurrence, rrule: occurrence.rrule })),
     occurrence.location !== "" &&
       fact(
         h,

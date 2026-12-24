@@ -9,6 +9,7 @@ import {
   addToast,
   Chip,
   Group,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   Row,
@@ -75,7 +76,7 @@ export const ForwardStatusNoDeps = Html.component({
   view: (h) =>
     h.div.class("forward-status").children(
       h.h3.class("forward-head").children("Forward destinations"),
-      AsyncResult.match(h.queries.saved, {
+      AsyncResult.match(keepLoaded(h.queries.saved), {
         onInitial: () => LoadingRows(h, 1),
         onFailure: (failure) =>
           LoadFailed(

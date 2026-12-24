@@ -13,6 +13,7 @@ import { clientModules } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { failureMessage } from "../session/sign-in-page.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import {
   EmptyState,
   LoadFailed,
@@ -125,15 +126,10 @@ export const ConnectedAppsSectionNoDeps = Html.component({
         "Apps you allowed to use your account. Each can do only what you allowed."
       ),
       model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(
-              h.b("The app wasn't disconnected"),
-              h.small(model.error)
-            )
-          ),
+        ActionFailed(h, {
+          title: "The app wasn't disconnected",
+          message: model.error,
+        }),
       AsyncResult.match(h.queries.apps, {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your connected apps"),

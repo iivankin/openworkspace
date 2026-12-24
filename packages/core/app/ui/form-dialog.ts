@@ -5,6 +5,7 @@ import { X } from "lucide";
 
 import { Icon } from "../components/icon.ts";
 import type { HostShared } from "../modules/contract.ts";
+import { ActionFailed } from "./action-failed.ts";
 
 /**
  * A form in a dialog (a bottom sheet on a phone): title, the sentence under
@@ -92,11 +93,7 @@ export const FormDialog = <M>(
                             .children(options.detail),
                         // Keyed, so the error coming and going leaves the fields (and their state) alone.
                         options.error != null &&
-                          h.div
-                            .key("error")
-                            .class("banner banner-warn")
-                            .attr("role", "alert")
-                            .children(h.div.children(h.small(options.error))),
+                          ActionFailed(h, { message: options.error }),
                         h.div
                           .key("fields")
                           .class("fields")

@@ -9,6 +9,7 @@ import { Bot } from "lucide";
 import type { McpClient } from "../../shared/api/groups/admin-workspace.ts";
 import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import {
   Chip,
   EmptyState,
@@ -175,12 +176,7 @@ export const ConnectedAppsSectionNoDeps = Html.component({
         "Apps anyone in the workspace connected to their account: who approved each, and what it may do."
       ),
       model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(h.b("That didn't work"), h.small(model.error))
-          ),
+        ActionFailed(h, { title: "That didn't work", message: model.error }),
       AsyncResult.match(h.queries.apps, {
         onInitial: () => LoadingRows(h, 3),
         onFailure: (failure) =>

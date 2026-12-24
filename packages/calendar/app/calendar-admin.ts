@@ -3,6 +3,7 @@ import {
   ConfirmDialog,
   EmptyState,
   FormDialog,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -143,7 +144,7 @@ export const CalendarAdminNoDeps = Html.component({
         "Calendars",
         "Everyone who uses the calendar: their booking page address, and deleting their calendar data."
       ),
-      AsyncResult.match(h.queries.people, {
+      AsyncResult.match(keepLoaded(h.queries.people), {
         onInitial: () => LoadingRows(h, 3),
         onFailure: () => LoadFailed(h, "the workspace's calendars"),
         onSuccess: ({ value }) =>

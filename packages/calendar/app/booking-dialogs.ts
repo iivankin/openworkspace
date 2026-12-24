@@ -528,6 +528,7 @@ export const BookingDialogNoDeps = Html.component({
             error: model.handleError,
             help: `${base}/${model.handle || "your-name"}`,
             autocomplete: "off",
+            verbatim: true,
             onUpdate: (value) => BookingDialogMessage.UpdatedHandle({ value }),
           })
         ),
@@ -609,6 +610,7 @@ export const BookingDialogNoDeps = Html.component({
             error: errors.slug,
             help: `${base}/${model.handle || "your-name"}/${draft.slug || "intro-call"}`,
             autocomplete: "off",
+            verbatim: true,
             onUpdate: (value) =>
               BookingDialogMessage.ChangedDraft({ field: "slug", value }),
           }),

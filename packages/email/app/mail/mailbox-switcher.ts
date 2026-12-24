@@ -1,6 +1,6 @@
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, StepSearch } from "@open-workspace/core/ui";
 import { Effect, Layer, Schema } from "effect";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Html as HtmlTypes } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
@@ -29,6 +29,10 @@ const MailboxSwitcherMessage = UiSchema.TaggedEnum({
 });
 
 type H = HtmlTypes.H<typeof MailboxSwitcherMessage.Type>;
+
+const closeSheet = StepSearch.make({ key: "sheet", value: null }).pipe(
+  Command.asNoop
+);
 
 /**
  * The mailboxes strip: a face per mailbox the person can open, a link to
@@ -71,13 +75,9 @@ const MailboxSwitcherNoDeps = Html.component({
       if (!mailbox || !r.mailboxes) return $.model;
 
       return $.run(
-        NavigateMail.make({
-          to: mailPlace(mailbox.id, r.folder, r.conversationId, {
-            ...r.location.search,
-            sheet: "mailboxes",
-          }),
-          replace: false,
-        }),
+        StepSearch.make({ key: "sheet", value: "mailboxes" }).pipe(
+          Command.asNoop
+        ),
         // While the sheet is open the others load, so a pick swaps the screen at once.
         PrefetchMailboxes.make({
           mailboxIds: r.mailboxes
@@ -87,37 +87,18 @@ const MailboxSwitcherNoDeps = Html.component({
         })
       );
     },
-    // Closing is a step of its own: Back opens the sheet again.
-    ClosedMailboxSheet: ($) => {
-      const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-
-      return r.mailbox
-        ? $.run(
-            NavigateMail.make({
-              to: mailPlace(r.mailbox.id, r.folder, r.conversationId, {
-                ...r.location.search,
-                sheet: undefined,
-              }),
-              replace: false,
-            })
-          )
-        : $.model;
-    },
+    ClosedMailboxSheet: ($) => $.run(closeSheet),
     PickedMailbox: ($, { mailboxId }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
 
       // Replaces the sheet's history entry, so Back returns to the mailbox before.
       return $.run(
-        NavigateMail.make({
-          to:
-            mailboxId === r.mailbox?.id
-              ? mailPlace(mailboxId, r.folder, r.conversationId, {
-                  ...r.location.search,
-                  sheet: undefined,
-                })
-              : mailPlace(mailboxId, switchFolder(r.folder), null),
-          replace: true,
-        })
+        mailboxId === r.mailbox?.id
+          ? closeSheet
+          : NavigateMail.make({
+              to: mailPlace(mailboxId, switchFolder(r.folder), null),
+              replace: true,
+            })
       );
     },
   },
@@ -366,8 +347,10 @@ export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
 
 export const MailboxSwitcher = MailboxSwitcherNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(NavigateMail.layer, PrefetchMailboxes.layer).pipe(
-      Layer.provideMerge(MailDataLayer)
-    )
+    Layer.mergeAll(
+      NavigateMail.layer,
+      StepSearch.layer,
+      PrefetchMailboxes.layer
+    ).pipe(Layer.provideMerge(MailDataLayer))
   )
 );

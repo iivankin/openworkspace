@@ -16,7 +16,7 @@ import { Html } from "effect/ui/html";
 import { Inbox } from "lucide";
 
 import type { Mailbox } from "../../shared/api/mail-schemas.ts";
-import { ListMailboxes } from "../mail/api.ts";
+import { kept, ListMailboxes } from "../mail/api.ts";
 import { OrganizeLayer } from "../mail/organize-api.ts";
 import { AiTabNoDeps } from "../mail/organize/ai-tab.ts";
 import { BlockedTabNoDeps } from "../mail/organize/blocked-tab.ts";
@@ -81,7 +81,7 @@ export const MailboxOrganizeNoDeps = Html.component({
 
     return h.div.class("settings-section mail-settings").children(
       PageHeader(h, page.title, page.lede),
-      AsyncResult.match(h.queries.mailboxes, {
+      AsyncResult.match(kept(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your mailboxes"),
         onSuccess: ({ value }) => {

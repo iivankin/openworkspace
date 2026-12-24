@@ -200,6 +200,7 @@
   overflow-wrap: anywhere;
 }
 .settings .group + .card3,
+.settings .group + .ph-actions,
 .settings .banner + .group,
 .settings .banner + .card3,
 .settings .banner + .loading {

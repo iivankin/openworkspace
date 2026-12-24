@@ -28,6 +28,7 @@ import {
 } from "lucide";
 
 import { Icon } from "../../../core/app/components/icon.ts";
+import { verbatim } from "../../../core/app/ui/text-field.ts";
 import { EditorSession } from "./editor-session.ts";
 
 export const ToolbarStateSchema = Schema.Struct({
@@ -302,6 +303,8 @@ export const EditorToolbarNoDeps = Html.component({
                               "aria-label": "Link URL",
                               placeholder: "https://example.com",
                               autocomplete: "off",
+                              inputmode: "url",
+                              ...verbatim,
                             })
                             .disabled(disabled)
                             .value(model.linkValue)

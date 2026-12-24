@@ -4,6 +4,7 @@ import { Field } from "effect/ui/kit";
 
 import { workspaceDomainRefusal } from "../../shared/workspace-domains.ts";
 import { SelectField } from "./select-field.ts";
+import { verbatim } from "./text-field.ts";
 
 /**
  * An address on the workspace's mail domains: the person types the local
@@ -181,9 +182,7 @@ export const DomainAddressField = <M>(
               inputmode: "email",
               // A new address: there is nothing to fill in.
               autocomplete: "off",
-              autocapitalize: "none",
-              autocorrect: "off",
-              spellcheck: "false",
+              ...verbatim,
               placeholder: options.placeholder,
             })
             .value(options.state.text)

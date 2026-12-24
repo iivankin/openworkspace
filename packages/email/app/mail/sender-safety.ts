@@ -5,7 +5,7 @@
  * screen that runs them: unsubscribe, block, unblock, trust, report spam,
  * and "Filter messages like this".
  */
-import { FormDialog, Icon } from "@open-workspace/core/ui";
+import { ActionFailed, FormDialog, Icon } from "@open-workspace/core/ui";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
@@ -1011,14 +1011,12 @@ function UnsubscribeDialog(
     open: model.open && model.dialog?._tag === "Unsubscribe",
     title: `Unsubscribe from ${name}?`,
     onClose: SafetyDialogsMessage.RequestedCloseDialog(),
-    body: h.div.class("mx-dlg-text").children(
-      model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(h.div.children(h.small(model.error))),
-      ...body
-    ),
+    body: h.div
+      .class("mx-dlg-text")
+      .children(
+        model.error !== null && ActionFailed(h, { message: model.error }),
+        ...body
+      ),
     footer: h.div.style({ display: "contents" }).children(
       h.button
         .class("btn btn-quiet")

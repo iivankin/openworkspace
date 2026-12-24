@@ -3,6 +3,16 @@ import type { Html } from "effect/ui/html";
 import { Field, fieldValidationProps, Input } from "effect/ui/kit";
 
 /**
+ * For a field that takes an address, a link or a handle: a phone's keyboard
+ * neither capitalizes nor "corrects" what is typed (kat → karma).
+ */
+export const verbatim = {
+  autocapitalize: "none",
+  autocorrect: "off",
+  spellcheck: "false",
+} as const;
+
+/**
  * A labelled text field with its error under it: label above, 44px input,
  * accent focus ring, the error in words that say how to fix it.
  * `field` comes from a `Validation` state; pass `error` for a server error.
@@ -23,6 +33,9 @@ export const TextField = <M>(
     readonly suffix?: string | undefined;
     readonly disabled?: boolean | undefined;
     readonly autocomplete?: string | undefined;
+    /** Takes an address, a link or a handle, not words. See `verbatim`. */
+    readonly verbatim?: boolean | undefined;
+    readonly inputmode?: "email" | "url" | undefined;
   }
 ) => {
   const invalid =
@@ -47,6 +60,8 @@ export const TextField = <M>(
         type: options.type ?? "text",
         placeholder: options.placeholder,
         autocomplete: options.autocomplete,
+        inputmode: options.inputmode,
+        ...(options.verbatim === true && verbatim),
       });
 
       if (options.onBlur !== undefined) {

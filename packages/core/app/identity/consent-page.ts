@@ -54,6 +54,8 @@ export const ConsentPageNoDeps = Html.component({
     toggled: Schema.Array(Schema.String),
     submitting: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
+    /** Where an app of its own scheme (cursor://…) is opened: this page stays behind it. */
+    returnTo: Schema.NullOr(Schema.String),
   }),
   message: ConsentMessage,
   queries: {
@@ -64,7 +66,13 @@ export const ConsentPageNoDeps = Html.component({
   },
   restore: (model) => ({ ...model, submitting: false, error: null }),
 }).make({
-  init: () => ({ chosen: null, toggled: [], submitting: false, error: null }),
+  init: () => ({
+    chosen: null,
+    toggled: [],
+    submitting: false,
+    error: null,
+    returnTo: null,
+  }),
   update: ($, message) => {
     const request = AsyncResult.isSuccess($.queries.consent)
       ? $.queries.consent.value.request
@@ -125,7 +133,9 @@ export const ConsentPageNoDeps = Html.component({
           : decide(chosenScopes(request, $.model.chosen)),
       ClickedDeny: () => decide(null),
       SucceededDecideConsent: ({ redirectTo }) =>
-        $.run(OpenAddress.make({ url: redirectTo })),
+        $.evolve({
+          returnTo: /^https?:/iu.test(redirectTo) ? null : redirectTo,
+        }).run(OpenAddress.make({ url: redirectTo })),
       FailedDecideConsent: ({ message: failure }) =>
         $.evolve({ submitting: false, error: failure }),
     });
@@ -309,7 +319,7 @@ export const ConsentPageNoDeps = Html.component({
                 .class("consent-label")
                 .children(`Choose what ${request.clientName} may do`),
               h.div
-                .class("scopes")
+                .class("consent-scopes")
                 .attr("aria-label", "Requested permissions")
                 .children(
                   groups.map((group) =>
@@ -395,7 +405,22 @@ export const ConsentPageNoDeps = Html.component({
             action: "Go to OpenWorkspace",
           })
         ),
-      onSuccess: ({ value }) => page(value.request),
+      onSuccess: ({ value: { request } }) =>
+        model.returnTo === null
+          ? page(request)
+          : h.div
+              .class("consent-body")
+              .children(
+                AccessHeading(
+                  h,
+                  `Return to ${request.clientName}`,
+                  "You're done here and can close this page. If the app didn't open, open it below."
+                ),
+                h.a
+                  .class("btn btn-primary btn-wide")
+                  .attr("href", model.returnTo)
+                  .children(`Open ${request.clientName}`)
+              ),
     });
 
     return AccessCard(h, {

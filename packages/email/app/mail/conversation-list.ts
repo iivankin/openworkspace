@@ -1,4 +1,4 @@
-import { ConfirmDialog, Icon } from "@open-workspace/core/ui";
+import { ConfirmDialog, Icon, StepSearch } from "@open-workspace/core/ui";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiHttpApi, UiSchema } from "effect/ui";
@@ -8,6 +8,7 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  Folder,
   FolderInput,
   Inbox,
   LoaderCircle,
@@ -195,10 +196,7 @@ const ConversationListMessage = UiSchema.TaggedEnum({
   ClickedNewMessage: {},
   DeletedFolder: { folderId: Schema.String },
   /** "Folders" opens or closes: `?organize=`. */
-  RequestedOrganize: {
-    tab: Schema.NullOr(OrganizeTab),
-    replace: Schema.Boolean,
-  },
+  RequestedOrganize: { tab: Schema.NullOr(OrganizeTab) },
   StartedEmptyingFolder: {},
   EmptiedFolder: {
     text: Schema.String,
@@ -217,11 +215,15 @@ export const ConversationListEvents = UiSchema.TaggedEnum({
   RequestedNewMessage: {},
 });
 
-/** The URL's filters: the search and Unread. */
-const filtersOf = (props: typeof ConversationListProps.Type) => {
-  const { search } = resolve(props, AsyncResult.initial(), null).location;
+/** Which list the URL shows: the folder, the search and Unread. */
+const listOf = (props: typeof ConversationListProps.Type) => {
+  const { mailboxId, folder, search } = resolve(
+    props,
+    AsyncResult.initial(),
+    null
+  ).location;
 
-  return `${search.q ?? ""}\n${search.unread ?? ""}`;
+  return [mailboxId, folder, search.q, search.unread].join("\n");
 };
 
 const toggled = (list: readonly string[], conversationId: string) =>
@@ -358,7 +360,7 @@ const ConversationListNoDeps = ConversationListDef.make({
     confirmDelete: false,
   }),
   onPropsChange: (props, previous) => {
-    const clearsSelection = filtersOf(props) !== filtersOf(previous);
+    const clearsSelection = listOf(props) !== listOf(previous);
 
     const focusRow =
       props.focusRow !== null && props.focusRow !== previous.focusRow
@@ -621,21 +623,10 @@ const ConversationListNoDeps = ConversationListDef.make({
           )
         : $.model;
     },
-    RequestedOrganize: ($, { tab, replace }) => {
-      const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-
-      return r.mailbox
-        ? $.run(
-            NavigateMail.make({
-              to: mailPlace(r.mailbox.id, r.folder, r.conversationId, {
-                ...r.location.search,
-                organize: tab ?? undefined,
-              }),
-              replace,
-            })
-          )
-        : $.model;
-    },
+    RequestedOrganize: ($, { tab }) =>
+      $.run(
+        StepSearch.make({ key: "organize", value: tab }).pipe(Command.asNoop)
+      ),
     DeletedFolder: ($, { folderId }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
 
@@ -750,8 +741,8 @@ const ConversationListNoDeps = ConversationListDef.make({
                   tab: r.location.search.organize ?? null,
                 },
                 onEmit: {
-                  RequestedTab: ({ tab, replace }) =>
-                    ConversationListMessage.RequestedOrganize({ tab, replace }),
+                  RequestedTab: ({ tab }) =>
+                    ConversationListMessage.RequestedOrganize({ tab }),
                   DeletedFolder: ({ folderId }) =>
                     ConversationListMessage.DeletedFolder({ folderId }),
                 },
@@ -919,7 +910,12 @@ function SelectionBar(
     },
     ...orderedFolders(r.folders ?? [])
       .filter((f) => f.kind === "custom")
-      .map((f) => ({ value: f.id, label: f.name, disabled: f.id === common })),
+      .map((f) => ({
+        value: f.id,
+        label: f.name,
+        icon: Folder,
+        disabled: f.id === common,
+      })),
   ];
 
   const bulk = (act: ConversationAct) =>
@@ -1304,6 +1300,7 @@ export const ConversationList = ConversationListNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
       NavigateMail.layer,
+      StepSearch.layer,
       DiscardDrafts.layer,
       PrefetchConversations.layer
     ).pipe(Layer.provideMerge(MailDataLayer))

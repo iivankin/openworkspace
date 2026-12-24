@@ -1,6 +1,7 @@
 import {
   Group,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -137,7 +138,7 @@ export const DeliveryReportsNoDeps = Html.component({
   init: () => null,
   update: ($) => $.model,
   view: (h) => {
-    const result = h.queries.reports;
+    const result = keepLoaded(h.queries.reports);
     const days = AsyncResult.isSuccess(result) ? result.value.days : 30;
 
     const body = (content: (reports: Reports) => ReturnType<typeof tls>) =>

@@ -1,5 +1,5 @@
 import { SessionUser } from "@open-workspace/core/shared/api";
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { LogOut } from "lucide";
@@ -10,13 +10,13 @@ import { forgetFinderHistory } from "../components/finder-history.ts";
 import { Icon } from "../components/icon.ts";
 import { clientModules } from "../modules/registry.ts";
 import { CoreClient } from "../services/core-client.ts";
-import { SessionTag } from "../session/get-bootstrap.ts";
+import { GetSignedOutAt, SessionTag } from "../session/get-bootstrap.ts";
 import { failureMessage } from "../session/sign-in-page.ts";
 import { PushDevice } from "./push-device.ts";
 
 export const AccountCardMessage = UiSchema.TaggedEnum({
   ClickedSignOut: {},
-  SucceededSignOut: {},
+  SucceededSignOut: { at: Schema.Number },
   FailedSignOut: { message: Schema.String },
 });
 
@@ -28,7 +28,11 @@ export const AccountCardMessage = UiSchema.TaggedEnum({
 export class SignOut extends Command.Service<SignOut>()("settings/SignOut", {
   args: {},
   success: AccountCardMessage,
-  invalidates: () => [SessionTag],
+  invalidates: () => [SessionTag, GetSignedOutAt],
+  writes: (result) =>
+    result._tag === "SucceededSignOut"
+      ? [GetSignedOutAt.set({}, result.at)]
+      : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -62,8 +66,9 @@ export class SignOut extends Command.Service<SignOut>()("settings/SignOut", {
           }
         ).pipe(
           Effect.andThen(client.auth.logout()),
+          Effect.andThen(Clock.currentTimeMillis),
           Effect.match({
-            onSuccess: () => AccountCardMessage.SucceededSignOut(),
+            onSuccess: (at) => AccountCardMessage.SucceededSignOut({ at }),
             onFailure: (error) =>
               AccountCardMessage.FailedSignOut({
                 message: failureMessage(error),

@@ -139,6 +139,7 @@ input,textarea{font:inherit;padding:8px 12px;border:1px solid var(--line-2);bord
 input{height:38px}
 input:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--emph)}
 textarea{min-height:96px;resize:vertical}
+@media (pointer:coarse){input,textarea,.menu input{font-size:16px}}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .form-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:8px}
 .fine{color:var(--ink-3);font-size:12px}
@@ -181,9 +182,12 @@ textarea{min-height:96px;resize:vertical}
 @media (max-width:700px){main{padding:16px 12px 40px}.booker,.booker.three{grid-template-columns:minmax(0,1fr)}.info{border-right:0;border-bottom:1px solid var(--line);padding:20px}.calendar,.form-side{padding:20px}.booker.three .times{padding:20px}.done{padding:32px 20px 24px}.rows{grid-template-columns:minmax(0,1fr);gap:4px 0}.rows dd{margin-bottom:12px}.menu{left:-30px}}
 `;
 
+/** A second press while the answer is on its way does nothing: it would book, or move, again. Back brings the form back usable. */
+const ONCE_SCRIPT = `<script>(function(){var sent=false;addEventListener("submit",function(e){if(sent)e.preventDefault();else sent=true;});addEventListener("pageshow",function(){sent=false;});})();</script>`;
+
 function page(title: string, body: string, status = 200, wide = false) {
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main${wide ? ' class="wide"' : ""}>${body}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main${wide ? ' class="wide"' : ""}>${body}</main>${ONCE_SCRIPT}</body></html>`,
     {
       status,
       headers: {

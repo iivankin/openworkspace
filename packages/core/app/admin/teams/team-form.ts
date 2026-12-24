@@ -89,6 +89,7 @@ export const teamFields = <M>(
       disabled: options.declared,
       help: "Shared with single sign-on apps you allow, in the groups claim.",
       autocomplete: "off",
+      verbatim: true,
       onUpdate: (value) => options.onUpdate("slug", value),
       onBlur: options.onBlur("slug"),
     }),

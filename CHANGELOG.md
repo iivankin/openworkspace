@@ -76,6 +76,10 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 - On a phone, an open message's header keeps the sender's name readable, with
   the time and delivery under it, and a dark message no longer shows through
   the bar above it.
+- An answer to a newsletter stays in its conversation. It used to open a
+  conversation of its own, as a private answer to a group does.
+- On a phone, fields for addresses, links and handles no longer capitalize or
+  "correct" what you type, and show the keyboard with `@`.
 
 ## 0.10.4 — 2026-12-19
 

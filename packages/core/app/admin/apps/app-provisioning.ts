@@ -9,6 +9,7 @@ import type { ProvisioningStatus } from "../../../shared/api/groups/admin-apps.t
 import { AppKind } from "../../../shared/api/groups/admin-apps.ts";
 import { Icon } from "../../components/icon.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
+import { ActionFailed } from "../../ui/action-failed.ts";
 import { Chip, LoadFailed, LoadingRows } from "../../ui/blocks.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { TextField } from "../../ui/text-field.ts";
@@ -485,15 +486,10 @@ function view(
           })
         ),
         model.error !== null &&
-          h.div
-            .class("banner banner-warn")
-            .attr("role", "alert")
-            .children(
-              h.div.children(
-                h.b("Provisioning needs attention"),
-                h.small(model.error)
-              )
-            ),
+          ActionFailed(h, {
+            title: "Provisioning needs attention",
+            message: model.error,
+          }),
         h.footer.class("card-foot").children(
           saved !== null &&
             !managed &&

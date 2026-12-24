@@ -15,6 +15,7 @@ import { Icon } from "../../components/icon.ts";
 import type { HostShared } from "../../modules/contract.ts";
 import { AppRoute } from "../../routes.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
+import { ActionFailed } from "../../ui/action-failed.ts";
 import {
   Banner,
   Chip,
@@ -26,6 +27,7 @@ import {
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { StepDialog } from "../../ui/dialog-route.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { addToast } from "../../ui/toast.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import {
@@ -117,6 +119,8 @@ export const AppDetailMessage = UiSchema.TaggedEnum({
   },
   ClickedEdit: {},
   RequestedCloseEditDialog: {},
+  /** Edit closed, by Cancel or Back: what wasn't saved is dropped. */
+  ClosedEditDialog: {},
   SubmittedSettings: {},
   ClickedDiscard: {},
   SucceededSaveApp: {},
@@ -267,6 +271,10 @@ export const AppDetail = Html.component({
     confirming: "none" as const,
   }),
 }).make({
+  onPropsChange: (props, previous) =>
+    previous.dialog === "edit" && props.dialog !== "edit"
+      ? AppDetailMessage.ClosedEditDialog()
+      : undefined,
   init: () => ({
     form: AppForm.Unknown(),
     confirming: "none" as const,
@@ -353,11 +361,10 @@ export const AppDetail = Html.component({
     ClickedEdit: ($) =>
       $.evolve({ error: null }).run(StepDialog.make({ dialog: "edit" })),
     RequestedCloseEditDialog: ($) =>
-      $.model.submitting
-        ? $.model
-        : $.run(StepDialog.make({ dialog: null })).evolve({
-            form: asSaved,
-          }),
+      $.model.submitting ? $.model : $.run(StepDialog.make({ dialog: null })),
+    // A save on its way brings what it saved.
+    ClosedEditDialog: ($) =>
+      $.model.submitting ? $.model : $.evolve({ error: null, form: asSaved }),
     ClickedDiscard: ($) => $.evolve({ error: null, form: asSaved }),
     SubmittedSettings: ($) => {
       if ($.model.submitting) return $.model;
@@ -590,7 +597,7 @@ export const AppDetail = Html.component({
     FailedAppAction: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.state, {
+    AsyncResult.match(keepLoaded(h.queries.state), {
       onInitial: () => LoadingRows(h, 4),
       onFailure: () => LoadFailed(h, "this app"),
       onSuccess: ({ value: state }) => {
@@ -902,12 +909,7 @@ function DetailView(
           "This app is declared in alchemy.run.ts and is read-only here. Change it there and deploy again.",
       }),
     model.error !== null &&
-      h.div
-        .class("banner banner-warn")
-        .attr("role", "alert")
-        .children(
-          h.div.children(h.b("That didn't work"), h.small(model.error))
-        ),
+      ActionFailed(h, { title: "That didn't work", message: model.error }),
     Tabs(h, {
       key: "tabs",
       props: { value: model.tab, tabs: tabs.map(({ value }) => ({ value })) },

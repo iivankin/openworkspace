@@ -7,6 +7,7 @@ import type { IconNode } from "lucide";
 
 import type { WebhookEventDeclaration } from "../../shared/webhooks.ts";
 import type { D1Bookmark } from "../services/d1-bookmark.ts";
+import type { EndedSession } from "../services/ended-session.ts";
 import type { ModuleSeeds } from "../services/module-seeds.ts";
 
 /**
@@ -72,6 +73,7 @@ export type HostedShared = Component.Shared.Of<HostedProvider>;
 export type HostServices =
   | HttpClient.HttpClient
   | D1Bookmark
+  | EndedSession
   | ModuleSeeds
   | Router.Services;
 

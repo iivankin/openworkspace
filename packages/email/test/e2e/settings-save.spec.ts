@@ -136,4 +136,9 @@ test("signature rejects oversized images before upload and recovers a failed ima
     signatureEditor(page).getByRole("img", { name: "logo.png", exact: true })
   ).toBeVisible();
   expect(intents).toEqual(["logo.png", "logo.png"]);
+
+  // Later tests write mail without it.
+  await page.request.put("/api/mail/signature", {
+    data: { html: "", text: "" },
+  });
 });

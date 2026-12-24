@@ -1,6 +1,6 @@
 import { workspaceIconPath } from "@open-workspace/core/shared";
 import type { Bootstrap, SessionUser } from "@open-workspace/core/shared/api";
-import { Clock, Effect, Layer, Schema, Stream } from "effect";
+import { Clock, Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
   Command,
@@ -29,11 +29,13 @@ import { GetLaunchableApps } from "./pages/home-apps.ts";
 import { HomePage } from "./pages/home-page.ts";
 import type { AppRoute } from "./routes.ts";
 import { CoreClient } from "./services/core-client.ts";
+import { EndedSession } from "./services/ended-session.ts";
 import { ModuleSeeds } from "./services/module-seeds.ts";
 import {
   AppEntry,
   BootstrapClientLayer,
   GetBootstrap,
+  GetSignedOutAt,
 } from "./session/get-bootstrap.ts";
 import { SignInPage } from "./session/sign-in-page.ts";
 import { DeviceBackground } from "./settings/device-background.ts";
@@ -41,6 +43,7 @@ import { SettingsArea } from "./settings/settings-area.ts";
 import { ShareArea } from "./share/share-area.ts";
 import { ShellRoute } from "./shell-routes.ts";
 import { StepFind } from "./ui/dialog-route.ts";
+import { keepLoaded } from "./ui/keep-loaded.ts";
 import { preloadLazies } from "./ui/preloaded-lazy.ts";
 
 export const AppMessage = UiSchema.TaggedEnum({
@@ -55,6 +58,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   /** At "/" while Home has too little to show: the first app takes its place. */
   FoundHomeEmpty: { path: Schema.String },
   ClickedRetrySession: {},
+  /** The workspace answered a request that no one is signed in. */
+  RefusedRequest: {},
   /** The minute changed: views that show the time or relative dates follow. */
   TickedClock: { now: Schema.Number },
   /** A module's unread count changed (its `background`'s `onUnread`). */
@@ -117,6 +122,30 @@ const homeShown =
   firstApp === undefined ||
   homePanels >= 2 ||
   clientModules.some((module) => module.home !== undefined);
+
+/**
+ * Who is signed in, as last answered: a check that fails later (a laptop
+ * waking before its Wi-Fi) says nothing about the session, and the app and
+ * what is being written in it stay. Not once someone signs in or out here:
+ * what was known is over.
+ */
+function sessionOf<E>({
+  bootstrap,
+  signedOutAt,
+}: {
+  readonly bootstrap: AsyncResult.AsyncResult<Bootstrap, E>;
+  readonly signedOutAt: AsyncResult.AsyncResult<number | null, unknown>;
+}) {
+  const known = keepLoaded(bootstrap);
+
+  const signedOut = Option.getOrNull(AsyncResult.value(signedOutAt));
+
+  return AsyncResult.isSuccess(known) &&
+    known.value.user !== null &&
+    (signedOut === null || known.timestamp > signedOut)
+    ? known
+    : bootstrap;
+}
 
 const signedInBoot = (bootstrap: AsyncResult.AsyncResult<Bootstrap, unknown>) =>
   AsyncResult.isSuccess(bootstrap) && bootstrap.value.user !== null;
@@ -209,6 +238,7 @@ const AppDef = Html.component({
       query: GetBootstrap,
       args: ({ model }) => ({ query: model.entry }),
     },
+    signedOutAt: { query: GetSignedOutAt, args: () => ({}) },
   },
 });
 
@@ -297,6 +327,7 @@ export const AppNoDeps = AppDef.make({
         )
       ),
     ClickedRetrySession: ($) => $.run(RecheckSession.make({})),
+    RefusedRequest: ($) => $.run(RecheckSession.make({})),
     TickedClock: ($, { now }) => $.evolve({ now }),
     LoadedCode: ($) => $.evolve({ codeLoaded: true }),
     CountedUnread: ($, { module, count }) =>
@@ -317,76 +348,89 @@ export const AppNoDeps = AppDef.make({
         ).pipe(Command.asNoop)
       ),
   },
-  subscriptions: ({ model, queries }) => [
-    Router.subscription(ShellRoute, model.route, (route) =>
-      AppMessage.ChangedRoute({ route })
-    ),
-    !model.codeLoaded &&
-      signedInBoot(queries.bootstrap) &&
-      Subscription.make("preload-code", null, () =>
-        Stream.fromEffect(
-          // A chunk that hangs on a poor connection doesn't hold the app:
-          // after a few seconds it shows, and that screen loads when opened.
-          Effect.tryPromise(preloadLazies).pipe(
-            Effect.timeout("4 seconds"),
-            Effect.ignore,
-            Effect.as(AppMessage.LoadedCode())
+  subscriptions: ({ model, queries }) => {
+    const bootstrap = sessionOf(queries);
+
+    return [
+      Router.subscription(ShellRoute, model.route, (route) =>
+        AppMessage.ChangedRoute({ route })
+      ),
+      !model.codeLoaded &&
+        signedInBoot(bootstrap) &&
+        Subscription.make("preload-code", null, () =>
+          Stream.fromEffect(
+            // A chunk that hangs on a poor connection doesn't hold the app:
+            // after a few seconds it shows, and that screen loads when opened.
+            Effect.tryPromise(preloadLazies).pipe(
+              Effect.timeout("4 seconds"),
+              Effect.ignore,
+              Effect.as(AppMessage.LoadedCode())
+            )
           )
+        ),
+      // Not while signed out: a refusal there is a sign-in's own.
+      signedInBoot(bootstrap) &&
+        Subscription.make("ended-session", null, () =>
+          Stream.unwrap(
+            Effect.map(EndedSession, (ended) => ended.refusals)
+          ).pipe(Stream.map(() => AppMessage.RefusedRequest()))
+        ),
+      Subscription.make("clock", null, () =>
+        Stream.tick("1 minute").pipe(
+          Stream.mapEffect(() => Clock.currentTimeMillis),
+          Stream.map((now) => AppMessage.TickedClock({ now }))
         )
       ),
-    Subscription.make("clock", null, () =>
-      Stream.tick("1 minute").pipe(
-        Stream.mapEffect(() => Clock.currentTimeMillis),
-        Stream.map((now) => AppMessage.TickedClock({ now }))
-      )
-    ),
-    ...unreadIndicator(
-      unreadOf(model, queries.bootstrap),
-      AsyncResult.isSuccess(queries.bootstrap) &&
-        queries.bootstrap.value.workspaceLogoUrl !== null
-    ),
-    model.route._tag === "Module" &&
-      AsyncResult.isSuccess(queries.bootstrap) &&
-      queries.bootstrap.value.user !== null &&
-      moduleForPath(pathOf(model.route)) === undefined &&
-      Subscription.make("no-such-page", pathOf(model.route), () =>
-        Stream.make(AppMessage.FoundNoSuchPage())
+      ...unreadIndicator(
+        unreadOf(model, bootstrap),
+        AsyncResult.isSuccess(bootstrap) &&
+          bootstrap.value.workspaceLogoUrl !== null
       ),
-    model.route._tag === "Home" &&
-      firstApp !== undefined &&
-      signedInBoot(queries.bootstrap) &&
-      !homeShown &&
-      Subscription.make("home-empty", firstApp.path, () =>
-        Stream.make(AppMessage.FoundHomeEmpty({ path: firstApp.path }))
-      ),
-    // Signed in: "/" or typing a letter or digit anywhere but a field opens
-    // the finder; not over a dialog, whose Back would then reopen it.
-    findOf(model.route) === undefined &&
-      model.route.search.dialog === undefined &&
-      AsyncResult.isSuccess(queries.bootstrap) &&
-      queries.bootstrap.value.user !== null &&
-      HtmlSubscription.onDocument(
-        "keydown",
-        ({ key, ctrl, meta, alt, editable, composing }) =>
-          editable || composing || ctrl || meta || alt
-            ? undefined
-            : key === "/"
-              ? AppMessage.PressedSearchKey({ seed: "" })
-              : /^[\p{L}\p{N}]$/u.test(key)
-                ? AppMessage.PressedSearchKey({ seed: key })
-                : undefined,
-        { preventDefault: true }
-      ),
-  ],
+      model.route._tag === "Module" &&
+        AsyncResult.isSuccess(bootstrap) &&
+        bootstrap.value.user !== null &&
+        moduleForPath(pathOf(model.route)) === undefined &&
+        Subscription.make("no-such-page", pathOf(model.route), () =>
+          Stream.make(AppMessage.FoundNoSuchPage())
+        ),
+      model.route._tag === "Home" &&
+        firstApp !== undefined &&
+        signedInBoot(bootstrap) &&
+        !homeShown &&
+        Subscription.make("home-empty", firstApp.path, () =>
+          Stream.make(AppMessage.FoundHomeEmpty({ path: firstApp.path }))
+        ),
+      // Signed in: "/" or typing a letter or digit anywhere but a field opens
+      // the finder; not over a dialog, whose Back would then reopen it.
+      findOf(model.route) === undefined &&
+        model.route.search.dialog === undefined &&
+        AsyncResult.isSuccess(bootstrap) &&
+        bootstrap.value.user !== null &&
+        HtmlSubscription.onDocument(
+          "keydown",
+          ({ key, ctrl, meta, alt, editable, composing, modal }) =>
+            editable || composing || modal || ctrl || meta || alt
+              ? undefined
+              : key === "/"
+                ? AppMessage.PressedSearchKey({ seed: "" })
+                : /^[\p{L}\p{N}]$/u.test(key)
+                  ? AppMessage.PressedSearchKey({ seed: key })
+                  : undefined,
+          { preventDefault: true }
+        ),
+    ];
+  },
   // The workspace's name in place of the product's, after a screen's own title.
   // With unread items, their count leads: "(3) Inbox · Acme".
   head: ({ model, queries }) => {
+    const bootstrap = sessionOf(queries);
+
     const name =
-      (AsyncResult.isSuccess(queries.bootstrap)
-        ? queries.bootstrap.value.workspaceName
+      (AsyncResult.isSuccess(bootstrap)
+        ? bootstrap.value.workspaceName
         : null) ?? "OpenWorkspace";
 
-    const unread = unreadOf(model, queries.bootstrap);
+    const unread = unreadOf(model, bootstrap);
 
     return [
       Head.title(name),
@@ -403,7 +447,7 @@ export const AppNoDeps = AppDef.make({
     ];
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.bootstrap, {
+    AsyncResult.match(sessionOf(h.queries), {
       onInitial: () => h.div.class("boot").attr("aria-busy", "true"),
       // The check failed, which says nothing about the session: no sign-in, a retry.
       onFailure: () =>
@@ -558,6 +602,7 @@ function signedIn(
   return h.div.class("signed-in").children(
     IslandLayout(h, {
       active: railActive(route),
+      path: pathOf(route),
       user,
       logoUrl: boot.workspaceLogoUrl,
       admin: user.role === "admin" || user.permissions.length > 0,
@@ -647,6 +692,7 @@ export const App = hostModules(
     Component.provide(
       Layer.mergeAll(
         SeedingBootstrap,
+        GetSignedOutAt.layer,
         GetLaunchableApps.layer.pipe(Layer.provide(CoreClient.layer)),
         RecheckSession.layer,
         StepFind.layer

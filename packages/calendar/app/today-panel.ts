@@ -117,7 +117,9 @@ export const TodayPanelNoDeps = Html.component({
                     ? "That's all for today"
                     : tomorrow.length > 0
                       ? null
-                      : "Nothing planned today or tomorrow";
+                      : items.some(({ wall }) => onDay(wall, today))
+                        ? "Nothing more today or tomorrow"
+                        : "Nothing planned today or tomorrow";
 
               return [
                 left.length === 0 &&

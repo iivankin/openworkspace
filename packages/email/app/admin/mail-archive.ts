@@ -3,6 +3,7 @@ import {
   Facts,
   Group,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -80,7 +81,7 @@ export const MailArchiveNoDeps = Html.component({
         "Mail archive",
         "A write-once copy of every received and sent message, in a bucket of its own."
       ),
-      AsyncResult.match(h.queries.status, {
+      AsyncResult.match(keepLoaded(h.queries.status), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           LoadFailed(

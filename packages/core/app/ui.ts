@@ -31,7 +31,7 @@ export { Avatar, initials } from "./components/avatar.ts";
 
 export { Brand } from "./components/brand.ts";
 
-export { TextField } from "./ui/text-field.ts";
+export { TextField, verbatim } from "./ui/text-field.ts";
 
 export { SelectField } from "./ui/select-field.ts";
 
@@ -67,6 +67,8 @@ export { keepLoaded } from "./ui/keep-loaded.ts";
 
 export { RefetchQuery } from "./ui/refetch-query.ts";
 
+export { ActionFailed } from "./ui/action-failed.ts";
+
 export { RefreshFailed } from "./ui/refresh-failed.ts";
 
 export { addToast } from "./ui/toast.ts";
@@ -81,7 +83,7 @@ export { ModuleSeeds } from "./services/module-seeds.ts";
 
 export { FormDialog } from "./ui/form-dialog.ts";
 
-export { dialogOf, StepDialog } from "./ui/dialog-route.ts";
+export { dialogOf, StepDialog, StepSearch } from "./ui/dialog-route.ts";
 
 export { CopyButton } from "./ui/copy-button.ts";
 

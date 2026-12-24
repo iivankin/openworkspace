@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
+import { TestHost } from "effect/ui/testing";
 
 import { goto, playApp } from "../../testing/play/app.ts";
 import type { Sent } from "../../testing/play/fake-api.ts";
@@ -72,6 +73,65 @@ for (const failure of ["server", "network"] as const) {
     );
   });
 }
+
+test("a session check that fails later keeps the app and what is being written", () => {
+  const api = demoApi({ ...sam, role: "member", permissions: [] }, fakes);
+
+  return playApp({ url: "/?find=", api }, (play) =>
+    Effect.gen(function* () {
+      const search = role("combobox", { name: /Search/u });
+      yield* play.type(search, "invoice");
+
+      const checks = () => api.sent.filter(isBootstrap).length;
+      const before = checks();
+      api.intercept((sent) => (isBootstrap(sent) ? "network" : undefined));
+
+      // The laptop wakes before its Wi-Fi.
+      yield* TestClock.adjust("20 seconds");
+      yield* TestHost.setVisible(false);
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      yield* TestClock.adjust("1 second");
+
+      expect(checks()).toBeGreaterThan(before);
+      yield* play.expect(checkFailed).toBeAbsent();
+      yield* play.expect(search).toHaveValue("invoice");
+    })
+  );
+});
+
+test("shows the sign-in once a request finds the session ended elsewhere", () => {
+  const api = demoApi(
+    { ...sam, role: "member", permissions: [] },
+    {
+      ...fakes,
+      account: {
+        ...fakes.account,
+        sessions: () => ({ ok: true, sessions: [] }),
+      },
+    }
+  );
+
+  return playApp({ url: "/", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(home).toExist();
+
+      // Signed out from another device, with this page still open.
+      api.user = null;
+      api.intercept((sent) =>
+        sent.path === "/api/auth/sessions"
+          ? Response.json(
+              { ok: false, error: { code: "UNAUTHORIZED", message: "no" } },
+              { status: 401 }
+            )
+          : undefined
+      );
+      yield* goto("/settings/sessions");
+
+      yield* play.expect(passkey).toExist();
+    })
+  );
+});
 
 test("retries the session check after a confirmed sign-in or sign-out", () => {
   const api = demoApi(null, fakes);

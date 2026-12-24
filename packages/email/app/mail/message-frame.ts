@@ -86,6 +86,14 @@ export const ShowMessageHtml = Mount.makeStream(
           scale =
             available > 0 && natural > available ? available / natural : 1;
 
+          // Scaled, it still lays out at its full height: the frame would scroll
+          // by the rest, instead of the page.
+          frame.contentDocument?.documentElement.style.setProperty(
+            "overflow",
+            scale < 1 ? "hidden" : "",
+            "important"
+          );
+
           if (scale < 1) {
             body.style.setProperty("transform-origin", "0 0");
             body.style.setProperty("transform", `scale(${scale})`);

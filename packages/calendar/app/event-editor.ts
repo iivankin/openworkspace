@@ -35,6 +35,7 @@ import {
   toWall,
   wallOf,
 } from "./dates";
+import { guestList } from "./guests";
 import { presetFrom, presetOf, repeatOptions, ruleOf } from "./repeat";
 import { scopeOptions, scopesFor } from "./scopes";
 
@@ -182,12 +183,6 @@ function initialValues(props: Props) {
 
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
-const guestList = (value: string) =>
-  value
-    .split(/[\s,;]+/u)
-    .map((part) => part.trim().replaceAll(/^<|>$/gu, ""))
-    .filter((part) => part !== "");
-
 /** Someone else's invitation: only where it sits and how it reminds can change. */
 const isInvitation = (occurrence: Occurrence | null) =>
   occurrence !== null && occurrence.answer !== null;
@@ -286,7 +281,7 @@ function check(values: Values, props: Props) {
   // An invitation's guests aren't the person's to correct.
   const bad = isInvitation(props.occurrence)
     ? undefined
-    : guestList(values.guests).find((address) => !ADDRESS.test(address));
+    : guestList(values.guests).find(({ address }) => !ADDRESS.test(address));
 
   return {
     title:
@@ -294,7 +289,8 @@ function check(values: Values, props: Props) {
         ? "Give the event a title"
         : null,
     end: "error" in times ? times.error : null,
-    guests: bad === undefined ? null : `“${bad}” isn't an email address`,
+    guests:
+      bad === undefined ? null : `“${bad.address}” isn't an email address`,
   };
 }
 
@@ -362,9 +358,9 @@ function inputOf(
     ])
   );
 
-  const guests = guestList(values.guests).map((address) => ({
+  const guests = guestList(values.guests).map(({ address, name }) => ({
     address,
-    name: known.get(address.toLowerCase()) ?? null,
+    name: known.get(address.toLowerCase()) ?? name,
   }));
 
   const original = occurrence?.reminders ?? [];
@@ -669,7 +665,7 @@ export const EventEditorNoDeps = Html.component({
             "repeat",
             "Repeat",
             values.repeat,
-            repeatOptions(day, props.occurrence?.rrule ?? null),
+            repeatOptions(day, props.occurrence),
             "repeat",
             !reach.repeat
           ),

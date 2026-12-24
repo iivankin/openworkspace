@@ -39,6 +39,7 @@ import { Icon } from "../../components/icon.ts";
 import { clientModules } from "../../modules/registry.ts";
 import { AppRoute } from "../../routes.ts";
 import { CoreClient } from "../../services/core-client.ts";
+import { ActionFailed } from "../../ui/action-failed.ts";
 import {
   Banner,
   Chip,
@@ -198,7 +199,7 @@ const withChecks = (saved: readonly string[], checks: typeof Checks.Type) => [
 
 export const PersonMessage = UiSchema.TaggedEnum({
   ClickedEdit: {},
-  /** `?dialog=edit` opened, or the person loaded under it: the form starts from them. */
+  /** `?dialog=edit` opened or closed, or the person loaded under it: the form starts from them. */
   OpenedEditDialog: {},
   RequestedCloseEditDialog: {},
   UpdatedName: { value: Schema.String },
@@ -371,9 +372,9 @@ export const PersonPageNoDeps = Html.component({
     powerChecks: noPowerChecks,
   }),
   onPropsChange: (props, previous) =>
-    editing(props) && !editing(previous)
-      ? PersonMessage.OpenedEditDialog()
-      : undefined,
+    editing(props) === editing(previous)
+      ? undefined
+      : PersonMessage.OpenedEditDialog(),
   update: {
     ClickedEdit: ($) => $.run(StepDialog.make({ dialog: "edit" })),
     OpenedEditDialog: ($) => {
@@ -632,20 +633,24 @@ export const PersonPageNoDeps = Html.component({
       if (sameSet(draft, before)) return $.model;
 
       return $.evolve({ savingTeams: true, error: null }).run(
-        ChangePersonTeams.make({
-          params: { userId: $.props.personId },
-          payload: {
-            add: draft.filter((id) => !before.includes(id)),
-            remove: before.filter((id) => !draft.includes(id)),
-          },
-        }).pipe(
-          Command.match({
-            onSuccess: () => PersonMessage.SucceededChangePersonTeams(),
-            onFailure: (error) =>
-              PersonMessage.FailedChangePersonTeams({
-                message: failureMessage(error),
-              }),
-          })
+        // The checks stay until the list has them, so they don't flicker back.
+        Command.afterRefetch(
+          ChangePersonTeams.make({
+            params: { userId: $.props.personId },
+            payload: {
+              add: draft.filter((id) => !before.includes(id)),
+              remove: before.filter((id) => !draft.includes(id)),
+            },
+          }).pipe(
+            Command.match({
+              onSuccess: () => PersonMessage.SucceededChangePersonTeams(),
+              onFailure: (error) =>
+                PersonMessage.FailedChangePersonTeams({
+                  message: failureMessage(error),
+                }),
+            })
+          ),
+          "5 seconds"
         )
       );
     },
@@ -851,12 +856,7 @@ function personView(
     PageHeader(h, "Person"),
     refreshFailed,
     model.error !== null &&
-      h.div
-        .class("banner banner-warn")
-        .attr("role", "alert")
-        .children(
-          h.div.children(h.b("That didn't work"), h.small(model.error))
-        ),
+      ActionFailed(h, { title: "That didn't work", message: model.error }),
     !manageable &&
       Banner(h, {
         title:

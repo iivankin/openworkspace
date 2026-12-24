@@ -89,6 +89,26 @@ test("webhook editor keeps unsaved changes through a failed refresh and retry", 
   );
 });
 
+test("a webhook editor closed from the list leaves nothing for Back to reopen", () =>
+  playApp({ url: "/admin/teams", api: adminApi(sam).api }, (play, browser) =>
+    Effect.gen(function* () {
+      const editor = role("dialog");
+      yield* follow(play, role("link", { name: "Webhooks" }));
+      yield* follow(play, role("link", { name: "Add a webhook" }));
+      yield* play.expect(editor).toExist();
+      yield* play.click(inside(editor, role("button", { name: "Cancel" })));
+      yield* play.expect(editor).toBeAbsent();
+      expect(browser.path()).toBe("/admin/webhooks");
+      yield* back;
+      expect(browser.path()).toBe("/admin/teams");
+
+      // Opened by a link, the list takes its place.
+      yield* goto("/admin/webhooks/new");
+      yield* play.click(inside(editor, role("button", { name: "Cancel" })));
+      expect(browser.path()).toBe("/admin/webhooks");
+    })
+  ));
+
 test("backups say when their status can't be loaded, and retry", () => {
   const { api } = adminApi(sam);
 

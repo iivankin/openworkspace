@@ -8,6 +8,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { avatarImage, avatarPath } from "../../shared/avatar.ts";
 import { Avatar } from "../components/avatar.ts";
 import { SessionTag } from "../session/get-bootstrap.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import { PageHeader } from "../ui/blocks.ts";
 import { addToast } from "../ui/toast.ts";
 
@@ -154,15 +155,10 @@ export const ProfileSectionNoDeps = Html.component({
       PageHeader(h, "Profile", "How people in your workspace see you."),
       h.section.class("card3").children(
         model.error !== null &&
-          h.div
-            .class("banner banner-warn")
-            .attr("role", "alert")
-            .children(
-              h.div.children(
-                h.b("The photo wasn't changed"),
-                h.small(model.error)
-              )
-            ),
+          ActionFailed(h, {
+            title: "The photo wasn't changed",
+            message: model.error,
+          }),
         h.header.children(
           Avatar(h, {
             name: user.name,

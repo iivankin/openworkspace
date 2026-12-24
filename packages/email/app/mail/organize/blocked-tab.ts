@@ -1,5 +1,5 @@
 /** Folders & AI sorting → Blocked: the mailbox's blocked senders. */
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, keepLoaded, verbatim } from "@open-workspace/core/ui";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
@@ -119,6 +119,8 @@ export const BlockedTabNoDeps = Html.component({
                 placeholder: "Address or domain",
                 "aria-label": "Address or domain to block",
                 autocomplete: "off",
+                inputmode: "email",
+                ...verbatim,
               })
               .value(model.value)
               .on("input", ({ value }) =>
@@ -131,7 +133,7 @@ export const BlockedTabNoDeps = Html.component({
               .children(Icon(h, ShieldBan), "Block")
           ),
       InlineNotice(h, model.notice),
-      AsyncResult.match(h.queries.blocked, {
+      AsyncResult.match(keepLoaded(h.queries.blocked), {
         onInitial: () => h.div.class("mx-skel"),
         onFailure: () =>
           h.p

@@ -695,12 +695,10 @@ test("phones switch mailboxes from the strip and its sheet", async ({
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/mail\/mbx_demo_support\/sent$/u);
 
-  // Closing is a step of its own: Back opens the sheet again.
+  // Closed, it left nothing for Back to open again.
   await page.goBack();
-  await expect(page).toHaveURL(
-    /\/mail\/mbx_demo_support\/sent\?sheet=mailboxes$/u
-  );
-  await expect(sheet).toBeVisible();
+  await expect(page).not.toHaveURL(/sheet=mailboxes/u);
+  await expect(sheet).toBeHidden();
 });
 
 test("phones reach every folder from the pills", async ({ page }, testInfo) => {
@@ -900,12 +898,10 @@ test("Back closes the original message, not the conversation", async ({
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/inbox\/conv_demo_edgeworks$/u);
 
-  // Closing is a step of its own: Back opens the original again.
+  // Closed, it left nothing for Back to open again.
   await page.goBack();
-  await expect(page).toHaveURL(
-    /\/inbox\/conv_demo_edgeworks\?original=msg_demo_02$/u
-  );
-  await expect(sheet).toBeVisible();
+  await expect(page).not.toHaveURL(/original=/u);
+  await expect(sheet).toBeHidden();
 
   // A direct link has no conversation entry underneath the sheet.
   await page.goto(
@@ -3455,6 +3451,23 @@ test("closing the composer goes back to where it opened", async ({
   await expect(composer).toHaveCount(0);
 });
 
+test("closing a new message stays on the conversation opened beside it", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Phones cover the list");
+  await openDemoMail(page);
+  await page.getByRole("button", { name: "New message" }).click();
+  const composer = page.getByRole("dialog", { name: "New message" });
+  await expect(composer).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Open The craft behind fast software/u })
+    .click();
+  await expect(page).toHaveURL(/\/inbox\/conv_\w+\?compose=/u);
+  await composer.getByRole("button", { name: "Close composer" }).click();
+  await expect(composer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/inbox\/conv_\w+$/u);
+});
+
 test("discarding the open draft from Drafts closes it without saving", async ({
   page,
 }, testInfo) => {
@@ -3660,6 +3673,29 @@ test("a message taller than the pane is read once scrolled through", async ({
   await expect.poll(() => readMessageIds.has("msg_demo_11")).toBe(true);
 });
 
+test("a long message scrolls in the composer, with Send in sight", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile", "The phone's composer");
+  await openDemoMail(page);
+  await page.getByRole("button", { name: "New message" }).click();
+  const composer = page.getByRole("dialog", { name: "New message" });
+  await composer.getByRole("textbox", { name: "Message body" }).click();
+  await page.keyboard.insertText(
+    "A long paragraph of a long message. ".repeat(80)
+  );
+
+  await expect(
+    composer.getByRole("button", { name: "Send", exact: true })
+  ).toBeInViewport({ ratio: 1 });
+  await composer.getByRole("button", { name: "Discard draft" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Discard this draft?" })
+    .getByRole("button", { name: "Discard draft" })
+    .click();
+  await expect(composer).toHaveCount(0);
+});
+
 test("the original message stays open as the composer's draft is first saved", async ({
   page,
 }, testInfo) => {
@@ -3696,7 +3732,7 @@ test("the original message stays open as the composer's draft is first saved", a
   await Promise.all(heldSaves.map((route) => route.continue()));
   await page.unroute("**/api/mail/drafts/**");
 
-  await expect(page).toHaveURL(/\?compose=new-drf_/u);
+  await expect(page).toHaveURL(/[?&]compose=new-drf_/u);
   await expect(sheet).toBeVisible();
 
   // Back still closes it, to the conversation and its composer.

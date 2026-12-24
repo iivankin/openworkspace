@@ -2,6 +2,7 @@ import {
   addToast,
   Group,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   RefetchQuery,
@@ -72,7 +73,7 @@ export const MailNotificationsNoDeps = Html.component({
       h.p
         .class("sub-lede")
         .children("Which of your mailboxes alert you to new mail."),
-      AsyncResult.match(h.queries.preferences, {
+      AsyncResult.match(keepLoaded(h.queries.preferences), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           h.div.children(

@@ -503,6 +503,8 @@
   }
   .cx-dock.has-open .cx-slot:not(.is-min) {
     flex: 1;
+    /* A long message scrolls inside it, under the toolbar and Send. */
+    min-height: 0;
     display: flex;
   }
   .cx-window {
@@ -542,6 +544,25 @@
   }
   .cx-reply-body {
     height: 200px;
+  }
+}
+
+/* A phone on its side has no height for all of it at once: the window scrolls. */
+@media (min-width: 761px) and (max-height: 480px) {
+  .cx-window {
+    height: calc(100dvh - 24px);
+    margin-bottom: 12px;
+    overflow-y: auto;
+  }
+  .cx-window .cx-body {
+    flex: none;
+    min-height: 160px;
+  }
+  .cx-window .cx-foot {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    border-radius: 0 0 20px 20px;
   }
 }
 

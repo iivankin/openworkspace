@@ -4,9 +4,11 @@ import {
   DashedPrompt,
   EmptyState,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
+  RefetchQuery,
   StepDialog,
 } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
@@ -31,7 +33,13 @@ import { BookingDialog, hoursText } from "./booking-dialogs";
 import { durationText, toWall, whenText } from "./dates";
 import { zoneText } from "./zones";
 
+const RetryBookingPages = RefetchQuery(
+  "calendar/RetryBookingPages",
+  GetBookingTypes
+);
+
 export const BookingSettingsMessage = UiSchema.TaggedEnum({
+  ClickedRetry: {},
   ClickedOpen: { dialog: Schema.String },
   ToggledEnabled: { id: Schema.String, enabled: Schema.Boolean },
   FailedQuietly: { message: Schema.String },
@@ -70,6 +78,7 @@ export const BookingSettingsNoDeps = Html.component({
 }).make({
   init: () => ({}),
   update: {
+    ClickedRetry: ($) => $.run(RetryBookingPages.make({})),
     ClickedOpen: ($, { dialog }) =>
       $.run(StepDialog.make({ dialog }).pipe(Command.asNoop)),
     ToggledEnabled: ($, { id, enabled }) => {
@@ -107,9 +116,15 @@ export const BookingSettingsNoDeps = Html.component({
         "Booking pages",
         "Pages where anyone can pick a free time with you, without a back-and-forth."
       ),
-      AsyncResult.match(h.queries.types, {
+      AsyncResult.match(keepLoaded(h.queries.types), {
         onInitial: () => LoadingRows(h, 3),
-        onFailure: () => LoadFailed(h, "your booking pages"),
+        onFailure: () =>
+          LoadFailed(
+            h,
+            "your booking pages",
+            undefined,
+            BookingSettingsMessage.ClickedRetry()
+          ),
         onSuccess: ({ value }) => {
           const calendars = AsyncResult.isSuccess(h.queries.calendars)
             ? h.queries.calendars.value

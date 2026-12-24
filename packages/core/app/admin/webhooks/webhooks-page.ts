@@ -35,6 +35,8 @@ export const WebhooksPageMessage = UiSchema.TaggedEnum({
   ReceivedSecret: { secret: Schema.String },
   ClosedSecretDialog: {},
   RequestedCloseEditor: {},
+  /** An editor opened over the list. */
+  OpenedEditor: {},
   ClickedRetry: {},
 });
 
@@ -52,6 +54,14 @@ const when = (value: string | null) =>
         timeStyle: "short",
       });
 
+/** Back to the list the editor was opened from, or in its place when a link opened it. */
+const closeEditor = (openedHere: boolean) =>
+  openedHere
+    ? Router.Back.make({}).pipe(Command.asNoop)
+    : AppNavigation.AdminSection.replace({
+        params: { section: "webhooks" },
+      }).pipe(Command.asNoop);
+
 /**
  * Administration → Webhooks: endpoints and their recent deliveries; `new`
  * or an endpoint's id opens it in a dialog over the list. A signing secret
@@ -60,30 +70,33 @@ const when = (value: string | null) =>
 export const WebhooksPageNoDeps = Html.component({
   name: "WebhooksPage",
   props: Schema.Struct({ id: Schema.NullOr(Schema.String) }),
-  model: Schema.Struct({ secret: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    secret: Schema.NullOr(Schema.String),
+    /** The editor opened over the list: closing it goes Back. */
+    openedHere: Schema.Boolean,
+  }),
   message: WebhooksPageMessage,
   queries: { settings: { query: GetWebhooks, args: () => ({}) } },
-  restore: () => ({ secret: null }),
+  restore: (model) => ({ ...model, secret: null }),
 }).make({
-  init: () => ({ secret: null }),
+  init: () => ({ secret: null, openedHere: false }),
+  onPropsChange: ({ id }, previous) =>
+    id !== null && previous.id === null
+      ? WebhooksPageMessage.OpenedEditor()
+      : undefined,
   update: {
     // A new endpoint's secret closes its editor, which is done; a rotated one keeps it open.
     ReceivedSecret: ($, { secret }) =>
       $.props.id === "new"
-        ? $.evolve({ secret }).run(
-            AppNavigation.AdminSection.replace({
-              params: { section: "webhooks" },
-            }).pipe(Command.asNoop)
+        ? $.evolve({ secret, openedHere: false }).run(
+            closeEditor($.model.openedHere)
           )
         : $.evolve({ secret }),
     ClosedSecretDialog: ($) => $.evolve({ secret: null }),
     ClickedRetry: ($) => $.run(RetryWebhooks.make({})),
     RequestedCloseEditor: ($) =>
-      $.run(
-        AppNavigation.AdminSection.push({
-          params: { section: "webhooks" },
-        }).pipe(Command.asNoop)
-      ),
+      $.evolve({ openedHere: false }).run(closeEditor($.model.openedHere)),
+    OpenedEditor: ($) => $.evolve({ openedHere: true }),
   },
   view: (h, model) =>
     h.div.class("apps-section").children(
@@ -171,7 +184,9 @@ function settingsView(
   );
 }
 
-function Header<M>(h: Html.H<M>, add: boolean) {
+type Msg = typeof WebhooksPageMessage.Type;
+
+function Header(h: Html.H<Msg>, add: boolean) {
   return h.header
     .class("ph ph-row")
     .children(
@@ -187,7 +202,7 @@ function Header<M>(h: Html.H<M>, add: boolean) {
     );
 }
 
-function List<M>(h: Html.H<M>, settings: WebhookSettings) {
+function List(h: Html.H<Msg>, settings: WebhookSettings) {
   if (settings.webhooks.length === 0) {
     return DashedPrompt(h, {
       title: "No endpoints yet",
@@ -322,7 +337,8 @@ export const WebhooksPage = WebhooksPageNoDeps.pipe(
       RotateWebhookSecret.layer,
       TestWebhook.layer,
       Router.Push.layer,
-      Router.Replace.layer
+      Router.Replace.layer,
+      Router.Back.layer
     ).pipe(Layer.provide(CoreClient.layer))
   )
 );

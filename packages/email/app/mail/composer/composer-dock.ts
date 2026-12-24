@@ -296,19 +296,19 @@ export const ComposerDock = Html.component({
     const ordered = [
       ...model.windows.filter((w) => w.minimized),
       ...model.windows.filter((w) => !w.minimized),
-    ];
+    ].flatMap((w) => {
+      const mailbox =
+        props.mailboxes.find((m) => m.id === w.mailboxId) ?? props.mailbox;
+
+      return mailbox ? [{ ...w, mailbox }] : [];
+    });
 
     return h.div
       .class("cx-dock", ordered.some((w) => !w.minimized) && "has-open")
       .onMount(ReturnFocus({}))
       .children(
-        ordered.map((w) => {
-          const mailbox =
-            props.mailboxes.find((m) => m.id === w.mailboxId) ?? props.mailbox;
-
-          if (!mailbox) return null;
-
-          return h.div
+        ordered.map((w) =>
+          h.div
             .key(w.id)
             .class("cx-slot", w.minimized && "is-min")
             .children(
@@ -317,8 +317,8 @@ export const ComposerDock = Html.component({
                 props: {
                   id: w.id,
                   presentation: "window",
-                  mailbox,
-                  mailboxes: sendable.length ? sendable : [mailbox],
+                  mailbox: w.mailbox,
+                  mailboxes: sendable.length ? sendable : [w.mailbox],
                   opening: w.opening,
                   userName: props.userName,
                   minimized: w.minimized,
@@ -355,8 +355,8 @@ export const ComposerDock = Html.component({
                         )
                     ),
               })
-            );
-        })
+            )
+        )
       );
   },
 });

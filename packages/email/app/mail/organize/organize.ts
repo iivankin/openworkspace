@@ -25,7 +25,7 @@ export const OrganizeMessage = UiSchema.TaggedEnum({
 
 export const OrganizeEvents = UiSchema.TaggedEnum({
   /** The dialog opens on `tab`, or closes (null): the URL's `?organize=`. */
-  RequestedTab: { tab: Schema.NullOr(OrganizeTab), replace: Schema.Boolean },
+  RequestedTab: { tab: Schema.NullOr(OrganizeTab) },
   DeletedFolder: { folderId: Schema.String },
 });
 
@@ -49,10 +49,8 @@ export const OrganizeNoDeps = Html.component({
 }).make({
   init: () => ({}),
   update: {
-    ClickedOpen: ($) =>
-      $.emit(OrganizeEvents.RequestedTab({ tab: "folders", replace: false })),
-    RequestedClose: ($) =>
-      $.emit(OrganizeEvents.RequestedTab({ tab: null, replace: false })),
+    ClickedOpen: ($) => $.emit(OrganizeEvents.RequestedTab({ tab: "folders" })),
+    RequestedClose: ($) => $.emit(OrganizeEvents.RequestedTab({ tab: null })),
     DeletedFolder: ($, { folderId }) =>
       $.emit(OrganizeEvents.DeletedFolder({ folderId })),
   },

@@ -1,5 +1,6 @@
 import {
   EmptyState,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -32,7 +33,7 @@ export const AutoReplySettingsNoDeps = Html.component({
         "Auto-reply",
         "Answer incoming mail automatically while you're away. Mailing lists, bounces, other auto-responders, Spam and Trash are never answered."
       ),
-      AsyncResult.match(h.queries.mailboxes, {
+      AsyncResult.match(keepLoaded(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your mailboxes"),
         onSuccess: ({ value }) =>

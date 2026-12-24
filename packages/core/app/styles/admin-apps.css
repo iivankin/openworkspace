@@ -653,6 +653,9 @@ textarea.input {
   gap: 2px 12px;
   padding: 10px 16px;
 }
+.delivery .chip {
+  align-self: start;
+}
 .delivery small {
   color: var(--ink-2);
   font-size: 12.5px;
@@ -663,6 +666,10 @@ textarea.input {
 }
 
 @media (max-width: 640px) {
+  /* An app's four tabs fit a phone's width. */
+  .tab-list .tab {
+    padding: 0 8px;
+  }
   .two,
   .radio-cards,
   .scope-grid {

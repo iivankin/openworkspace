@@ -11,6 +11,7 @@ import { Brand } from "../components/brand.ts";
 import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { SessionTag } from "../session/get-bootstrap.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import { Facts, PageHeader } from "../ui/blocks.ts";
 import { StepDialog } from "../ui/dialog-route.ts";
 import { FormDialog } from "../ui/form-dialog.ts";
@@ -286,10 +287,7 @@ export const BrandingSectionNoDeps = Html.component({
               )
           ),
           model.logoError !== null &&
-            h.div
-              .class("banner banner-warn")
-              .attr("role", "alert")
-              .children(h.div.children(h.small(model.logoError))),
+            ActionFailed(h, { message: model.logoError }),
           h.div.class("access-actions").children(
             h.label
               .class("btn btn-quiet btn-sm file-button", busy && "disabled")

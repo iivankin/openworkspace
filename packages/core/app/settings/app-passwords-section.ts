@@ -1,5 +1,5 @@
 import { CoreApi } from "@open-workspace/core/shared/api";
-import { Layer, Schema } from "effect";
+import { Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -15,6 +15,7 @@ import type {
 import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { failureMessage } from "../session/sign-in-page.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import {
   DashedPrompt,
   EmptyState,
@@ -25,6 +26,7 @@ import {
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
 import { StepDialog } from "../ui/dialog-route.ts";
 import { FormDialog } from "../ui/form-dialog.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { OneTimeSecretDialog } from "../ui/one-time-secret-dialog.ts";
 import { TextField } from "../ui/text-field.ts";
 import { addToast } from "../ui/toast.ts";
@@ -89,8 +91,9 @@ export const AppPasswordsMessage = UiSchema.TaggedEnum({
 
 type Msg = typeof AppPasswordsMessage.Type;
 
+/** What had loaded; a failed refresh keeps it. */
 const loaded = (result: AsyncResult.AsyncResult<AppPasswords, unknown>) =>
-  AsyncResult.isSuccess(result) ? result.value : null;
+  Option.getOrNull(AsyncResult.value(result));
 
 /**
  * Settings → App passwords: passwords for apps that can't sign in with
@@ -277,16 +280,11 @@ export const AppPasswordsSectionNoDeps = Html.component({
         "For apps that can't sign in with your account, such as Apple Calendar. Each works only for what you chose, and you can revoke it at any time."
       ),
       model.revokeError !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(
-              h.b("The app password wasn't revoked"),
-              h.small(model.revokeError)
-            )
-          ),
-      AsyncResult.match(h.queries.passwords, {
+        ActionFailed(h, {
+          title: "The app password wasn't revoked",
+          message: model.revokeError,
+        }),
+      AsyncResult.match(keepLoaded(h.queries.passwords), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your app passwords"),
         onSuccess: ({ value: passwords }) =>

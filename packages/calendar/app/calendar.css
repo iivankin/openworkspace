@@ -1647,8 +1647,11 @@
   .cal-settings .cal-rows .row-trail {
     margin-left: -8px;
   }
+  .cal-settings .cal-rows .row-trail > .link:first-child {
+    margin-left: 0;
+  }
   .cal-settings .cal-rows .cal-swatch-lg ~ .row-trail {
-    margin-left: 36px;
+    margin-left: 28px;
   }
 }
 .cal-booking-notes {
@@ -1778,6 +1781,14 @@
 @media (max-width: 760px) {
   .cal-two {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .cal-days-pick {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .cal-days-pick button {
+    min-width: 0;
+    padding: 0;
   }
 }
 @media (max-width: 900px) {

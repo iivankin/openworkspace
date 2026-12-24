@@ -314,6 +314,34 @@ test("a list of events says when one from the evening before ends", () => {
   );
 });
 
+test("a list of events gives one that goes on for days its start alone", () => {
+  const events = [
+    occurrence({ title: "Camp", start: 18 * HOUR, end: 60 * HOUR }),
+    occurrence({
+      eventId: "evt_night",
+      key: "evt_night",
+      title: "Night shift",
+      start: 22 * HOUR,
+      end: 26 * HOUR,
+    }),
+  ];
+
+  const api = calendarApi(sam, new FakeCalendar(events).fakes());
+
+  return playApp({ url: "/calendar?view=agenda", api }, (play) =>
+    Effect.gen(function* () {
+      for (const name of [
+        /^From 6:00\sPM\s*Camp/u,
+        /^All day\s*Camp/u,
+        /^Until 12:00\sPM\s*Camp/u,
+        /^10:00\sPM – 2:00\sAM\s*Night shift/u,
+      ]) {
+        yield* play.expect(role("button", { name })).toExist();
+      }
+    })
+  );
+});
+
 test("a new event needs a title", () => {
   const calendar = new FakeCalendar();
   const api = calendarApi(sam, calendar.fakes());

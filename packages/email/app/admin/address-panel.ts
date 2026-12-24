@@ -18,6 +18,7 @@ import {
   Facts,
   FormDialog,
   Icon,
+  keepLoaded,
   LoadingRows,
   pickDomain,
   resolveAddress,
@@ -213,9 +214,9 @@ function ownAddresses(props: Props, all: readonly AdminAddress[]) {
 function loaded(queries: {
   readonly addresses: AsyncResult.AsyncResult<Loaded, unknown>;
 }) {
-  return AsyncResult.isSuccess(queries.addresses)
-    ? queries.addresses.value
-    : null;
+  const addresses = keepLoaded(queries.addresses);
+
+  return AsyncResult.isSuccess(addresses) ? addresses.value : null;
 }
 
 function ownerOf(
@@ -582,7 +583,7 @@ export const AddressPanelNoDeps = Html.component({
   view: (h, model) => {
     const { props } = h;
     const person = props.owner === "person";
-    const result = h.queries.addresses;
+    const result = keepLoaded(h.queries.addresses);
 
     // People who can't manage these addresses see no panel, as before.
     if (AsyncResult.isFailure(result)) return h.div.attr("hidden", "");
@@ -1144,6 +1145,8 @@ function addressFields(
         label: "Forward to",
         value: form.forwardTo,
         placeholder: "name@example.com, other@example.com",
+        inputmode: "email",
+        verbatim: true,
         error: errors.forwardTo,
         help: "Up to five outside addresses. Each gets an email to confirm it, and mail goes to it only once it's confirmed.",
         disabled: busy,

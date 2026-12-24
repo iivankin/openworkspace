@@ -1,6 +1,8 @@
 import type { Html } from "effect/ui/html";
 import { AlertDialog } from "effect/ui/kit";
 
+import { ActionFailed } from "./action-failed.ts";
+
 /**
  * Asks before something that can't be undone. The caller owns `open` and
  * gets `onConfirm`/`onCancel` messages. Destructive actions say what they
@@ -40,10 +42,7 @@ export const ConfirmDialog = <M>(
               options.detail !== undefined &&
                 dialog.description(h.p.class("sub2")).children(options.detail),
               options.error != null &&
-                h.div
-                  .class("banner banner-warn")
-                  .attr("role", "alert")
-                  .children(h.div.children(h.small(options.error))),
+                ActionFailed(h, { message: options.error }),
               h.footer.children(
                 dialog
                   .close(h.button.class("btn btn-quiet"))

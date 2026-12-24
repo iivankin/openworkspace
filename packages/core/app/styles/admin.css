@@ -450,6 +450,8 @@
 
 /* Connected apps */
 .group.flat {
+  list-style: none;
+  padding: 0;
   border-radius: 0;
   box-shadow: none;
 }
@@ -517,6 +519,20 @@
 
 /* A phone, or a tablet beside the sections. */
 @media (max-width: 900px) {
+  /* An app's facts on the whole line; what turns it off under them. */
+  .connected-app > header {
+    flex-wrap: wrap;
+  }
+  .connected-app > header .grow {
+    flex-basis: calc(100% - 50px);
+  }
+  .connected-app > header > .chip,
+  .connected-app > header > .link {
+    margin-left: 42px;
+  }
+  .connected-app > header > .chip + .link {
+    margin-left: 0;
+  }
   /* Under the name: what they may do, and Remove at the end of its line. */
   .member .grow {
     flex-basis: calc(100% - 46px);

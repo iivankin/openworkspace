@@ -25,6 +25,7 @@ import { Icon } from "../../components/icon.ts";
 import { clientModules } from "../../modules/registry.ts";
 import { AppRoute } from "../../routes.ts";
 import { CoreClient } from "../../services/core-client.ts";
+import { ActionFailed } from "../../ui/action-failed.ts";
 import {
   Banner,
   Chip,
@@ -37,6 +38,7 @@ import {
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { dialogOf, StepDialog } from "../../ui/dialog-route.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AdminContext, failureMessage } from "../context.ts";
@@ -71,9 +73,11 @@ const Field = Schema.Literals(["name", "slug", "description"]);
 
 export const TeamMessage = UiSchema.TaggedEnum({
   ClickedEdit: {},
-  /** `?dialog=edit` opened, or the team loaded under it: the form starts from the team. */
+  /** `?dialog=edit` opened or closed, or the team loaded under it: the form starts from the team. */
   OpenedEditDialog: {},
   RequestedCloseEditDialog: {},
+  /** Its page was left: it stays bound for a save on its way, and starts over when opened again. */
+  LeftTeam: {},
   UpdatedTeamField: { name: Field, value: Schema.String },
   BlurredTeamField: { name: Field },
   ToggledEveryone: { checked: Schema.Boolean },
@@ -120,13 +124,22 @@ const EditForm = Html.ref("EditTeamForm", "form");
 const editing = (props: { readonly context: AdminContext }) =>
   dialogOf(props.context.route) === "edit";
 
+/** Whether the team's page is the one on screen. */
+const shown = (props: {
+  readonly teamId: string;
+  readonly context: AdminContext;
+}) =>
+  props.context.route._tag === "AdminItem" &&
+  props.context.route.params.id === props.teamId;
+
 function teamOf(
   state: AsyncResult.AsyncResult<AdminState, unknown>,
   id: string
 ) {
-  return AsyncResult.isSuccess(state)
-    ? state.value.teams.find((team) => team.id === id)
-    : undefined;
+  // A failed refresh keeps the directory it had.
+  return Option.getOrUndefined(AsyncResult.value(state))?.teams.find(
+    (team) => team.id === id
+  );
 }
 
 const saveTeam = (teamId: string, payload: TeamChange, toast: string) =>
@@ -178,9 +191,11 @@ export const TeamPageNoDeps = Html.component({
     deleting: false,
   }),
   onPropsChange: (props, previous) =>
-    editing(props) && !editing(previous)
-      ? TeamMessage.OpenedEditDialog()
-      : undefined,
+    editing(props) === editing(previous)
+      ? shown(previous) && !shown(props)
+        ? TeamMessage.LeftTeam()
+        : undefined
+      : TeamMessage.OpenedEditDialog(),
   update: {
     ClickedEdit: ($) => $.run(StepDialog.make({ dialog: "edit" })),
     OpenedEditDialog: ($) => {
@@ -202,6 +217,8 @@ export const TeamPageNoDeps = Html.component({
         everyone: team.everyone,
       });
     },
+    LeftTeam: ($) =>
+      $.evolve({ error: null, deleting: false, pickerOpen: false }),
     RequestedCloseEditDialog: ($) =>
       $.model.saving ? $.model : $.run(StepDialog.make({ dialog: null })),
     UpdatedTeamField: ($, { name, value }) =>
@@ -259,8 +276,10 @@ export const TeamPageNoDeps = Html.component({
     PickedPerson: ($, { userId }) => {
       const { state } = $.queries;
 
-      if (!AsyncResult.isSuccess(state)) return $.model;
-      const person = state.value.users.find((user) => user.id === userId);
+      const directory = Option.getOrUndefined(AsyncResult.value(state));
+
+      if (directory === undefined) return $.model;
+      const person = directory.users.find((user) => user.id === userId);
 
       // Someone added starts with every team permission.
       return $.evolve({ pickerOpen: false, pickerText: "", error: null }).run(
@@ -271,7 +290,7 @@ export const TeamPageNoDeps = Html.component({
               added: [
                 {
                   userId,
-                  permissions: state.value.teamPermissions.map(
+                  permissions: directory.teamPermissions.map(
                     (permission) => permission.id
                   ),
                 },
@@ -357,7 +376,7 @@ export const TeamPageNoDeps = Html.component({
       $.evolve({ saving: false, deleting: false, error: message }),
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.state, {
+    AsyncResult.match(keepLoaded(h.queries.state), {
       onInitial: () =>
         h.div.class("section-body").children(backLink(h), LoadingRows(h, 3)),
       onFailure: (failure) =>
@@ -418,12 +437,7 @@ function teamView(
     backLink(h),
     PageHeader(h, team.name, team.description ?? undefined),
     model.error !== null &&
-      h.div
-        .class("banner banner-warn")
-        .attr("role", "alert")
-        .children(
-          h.div.children(h.b("That didn't work"), h.small(model.error))
-        ),
+      ActionFailed(h, { title: "That didn't work", message: model.error }),
     declared &&
       Banner(h, {
         title: "Declared in the deployment",

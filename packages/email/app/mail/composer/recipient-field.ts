@@ -1,4 +1,4 @@
-import { Icon, moduleExtensions } from "@open-workspace/core/ui";
+import { Icon, moduleExtensions, verbatim } from "@open-workspace/core/ui";
 /**
  * A recipient field (To, Cc, Bcc): chips for the addresses taken, the text
  * still being typed, and the mailbox's suggestions in a list under it.
@@ -438,7 +438,8 @@ export const RecipientField = Html.component({
               type: "text",
               role: "combobox",
               autocomplete: "off",
-              spellcheck: "false",
+              inputmode: "email",
+              ...verbatim,
               "aria-label": `${label} recipients`,
               "aria-expanded": open ? "true" : "false",
               "aria-controls": `${id}-list`,

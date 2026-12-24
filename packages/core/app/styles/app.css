@@ -1011,6 +1011,11 @@ button {
   font-size: 13px;
   color: var(--ink-2);
 }
+.help a,
+.sub2 a {
+  color: var(--cobalt);
+  font-weight: 500;
+}
 .f.bad input:not([type="checkbox"]):not([type="radio"]),
 .f.bad select,
 .f.bad textarea,
@@ -1101,6 +1106,7 @@ button {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px);
   overflow: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border-radius: 24px;
   padding: 22px 24px;
@@ -1584,6 +1590,10 @@ button {
 }
 
 @media (max-width: 760px) {
+  /* Under the title, whose start the first app's mark shares. */
+  .home-apps ul {
+    margin-left: -5px;
+  }
   .sections {
     grid-template-columns: 1fr;
   }

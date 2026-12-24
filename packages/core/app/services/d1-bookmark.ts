@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Ref } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { D1_BOOKMARK_HEADER } from "../../shared/d1-bookmark.ts";
+import { EndedSession, notingEndedSession } from "./ended-session.ts";
 
 /**
  * The newest D1 bookmark this tab has seen (bookmarks sort by age), from a
@@ -34,7 +35,8 @@ export class D1Bookmark extends Context.Service<
 
 /**
  * The browser's HTTP client for the workspace's API: each request carries
- * the newest D1 bookmark, and each response's bookmark is kept.
+ * the newest D1 bookmark, each response's bookmark is kept, and a refusal
+ * for want of a sign-in is passed on (`EndedSession`).
  */
 export const BookmarkedHttpClient = Layer.effect(
   HttpClient.HttpClient,
@@ -42,7 +44,7 @@ export const BookmarkedHttpClient = Layer.effect(
     const client = yield* HttpClient.HttpClient;
     const bookmark = yield* D1Bookmark;
 
-    return client.pipe(
+    return (yield* notingEndedSession(client)).pipe(
       HttpClient.mapRequestEffect((request) =>
         Effect.map(bookmark.newest, (newest) =>
           newest === null
@@ -56,6 +58,6 @@ export const BookmarkedHttpClient = Layer.effect(
     );
   })
 ).pipe(
-  Layer.provideMerge(D1Bookmark.layer),
+  Layer.provideMerge(Layer.merge(D1Bookmark.layer, EndedSession.layer)),
   Layer.provide(FetchHttpClient.layer)
 );

@@ -181,6 +181,13 @@ export const headOfResult = <Page>(
     onSome: ({ pages }) => pages[0] ?? null,
   });
 
+/** A Drafts row that is an unsent message of its own: it opens the composer. */
+export const isOwnDraft = (row: ConversationSummary) =>
+  row.draftId === row.conversationId;
+
+/** A row the reader opens: Previous and Next pass over unsent messages. */
+export const isConversation = (row: ConversationSummary) => !isOwnDraft(row);
+
 /** A conversation's neighbours in `rows`. */
 export function placeIn(rows: readonly ConversationSummary[], id: string) {
   const index = rows.findIndex((row) => row.conversationId === id);

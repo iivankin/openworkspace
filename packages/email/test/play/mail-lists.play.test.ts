@@ -140,6 +140,22 @@ test("filters unread mail and applies bulk actions to loaded conversations", () 
   );
 });
 
+test("a selection doesn't follow to another folder", () => {
+  const { api } = setup();
+  const selected = button("Move selected");
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(`Select ${LAUNCH}`));
+      yield* play.expect(selected).toExist();
+      yield* follow(play, folderLink("Archive"));
+      yield* play.expect(selected).toBeAbsent();
+      yield* follow(play, folderLink("Inbox"));
+      yield* play.expect(selected).toBeAbsent();
+    })
+  );
+});
+
 test("Next takes the open conversation's place, and Back after closing reopens it", () => {
   const { api } = setup();
 

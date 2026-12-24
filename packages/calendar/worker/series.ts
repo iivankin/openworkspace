@@ -142,13 +142,22 @@ export function seriesTimes(
   };
 }
 
-/** A series' rule ended just before `occurrence`: the "this and following" split. */
-export function endedBefore(rrule: string, occurrence: number) {
-  const parsed = parseRule(rrule);
+/** A series' rule ended with the occurrence before `occurrence`: the "this and following" split. */
+export function endedBefore(
+  row: Pick<EventRow, "startAt" | "timeZone" | "allDay">,
+  rrule: string,
+  occurrence: number
+) {
+  const series = recurring(row, rrule);
 
-  if ("error" in parsed) return rrule;
+  if (!series) return rrule;
+  const last = startsBetween(series, row.startAt, occurrence).at(-1);
 
-  return formatRule({ ...parsed.rule, count: null, until: occurrence - 1000 });
+  return formatRule({
+    ...series.rule,
+    count: null,
+    until: last ?? occurrence - 1000,
+  });
 }
 
 /**
@@ -373,7 +382,7 @@ export const endedAt = (rows: Rows, occurrence: number) =>
     if (row.recurrenceId >= occurrence) return [];
 
     return row.recurrenceId === 0 && row.rrule !== null
-      ? [{ ...row, rrule: endedBefore(row.rrule, occurrence) }]
+      ? [{ ...row, rrule: endedBefore(row, row.rrule, occurrence) }]
       : [row];
   });
 

@@ -4,6 +4,7 @@ import {
   FormDialog,
   Group,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -190,7 +191,7 @@ export const BlockedSendersNoDeps = Html.component({
           ),
           blockButton
         ),
-      AsyncResult.match(h.queries.list, {
+      AsyncResult.match(keepLoaded(h.queries.list), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           LoadFailed(
@@ -270,6 +271,8 @@ function blockDialog(
         label: "Address or domain",
         value: model.value,
         placeholder: "name@example.com or example.com",
+        inputmode: "email",
+        verbatim: true,
         error:
           model.showInvalid && pattern === null
             ? "Enter an address like name@example.com or a domain like example.com"

@@ -9,6 +9,7 @@ import type { HostShared } from "../modules/contract.ts";
 import { Avatar } from "./avatar.ts";
 import { Brand } from "./brand.ts";
 import { Icon } from "./icon.ts";
+import { PageScroll } from "./page-scroll.ts";
 
 /** One place in the rail: a module's app, or Home. */
 export type RailItem<M> = {
@@ -30,6 +31,8 @@ export const IslandLayout = <M>(
   h: Html.H<M>,
   options: {
     readonly active: string;
+    /** The page's path: another one opens at its top. */
+    readonly path: string;
     readonly user: SessionUser;
     readonly logoUrl: string | null;
     /** Whether the person manages some of the workspace: Administration sits above the photo (desktop). */
@@ -56,6 +59,7 @@ export const IslandLayout = <M>(
   return h.main
     .class("sheet")
     .attr("id", "main")
+    .onMount(PageScroll({ path: options.path }))
     .forward((sheet) =>
       h.div.class("frame").children(
         h.nav

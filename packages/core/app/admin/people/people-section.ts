@@ -17,6 +17,7 @@ import { AppRoute } from "../../routes.ts";
 import { CoreClient } from "../../services/core-client.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
 import {
+  Banner,
   Chip,
   EmptyState,
   Group,
@@ -31,9 +32,10 @@ import {
 } from "../../ui/domain-address.ts";
 import type { DomainAddressState } from "../../ui/domain-address.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { SelectField } from "../../ui/select-field.ts";
-import { TextField } from "../../ui/text-field.ts";
+import { TextField, verbatim } from "../../ui/text-field.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AccessLinkCard } from "./access-link-card.ts";
 
@@ -57,6 +59,8 @@ const Invited = Schema.Struct({
   email: Schema.String,
   url: Schema.String,
   expiresAt: Schema.String,
+  /** Why the teams picked weren't set, if they weren't. */
+  teamsRefused: Schema.NullOr(Schema.String),
 });
 
 const DomainAddress = Schema.Struct({
@@ -119,15 +123,21 @@ export class InvitePerson extends Command.Service<InvitePerson>()(
             payload: { name, email },
           });
 
-          if (teamIds.length > 0) {
-            // The account exists either way; a team that went meanwhile is left out.
-            yield* client.adminTeams
-              .changePersonTeams({
-                params: { userId: accessLink.userId },
-                payload: { add: teamIds, remove: [] },
-              })
-              .pipe(Effect.ignore);
-          }
+          // The account exists either way: a refusal is said beside its link.
+          const teamsRefused =
+            teamIds.length === 0
+              ? null
+              : yield* client.adminTeams
+                  .changePersonTeams({
+                    params: { userId: accessLink.userId },
+                    payload: { add: teamIds, remove: [] },
+                  })
+                  .pipe(
+                    Effect.match({
+                      onSuccess: () => null,
+                      onFailure: failureMessage,
+                    })
+                  );
 
           return PeopleMessage.SucceededInvitePerson({
             invited: {
@@ -135,6 +145,7 @@ export class InvitePerson extends Command.Service<InvitePerson>()(
               email,
               url: accessLink.url,
               expiresAt: accessLink.expiresAt,
+              teamsRefused,
             },
           });
         }).pipe(
@@ -361,7 +372,7 @@ export const PeopleSectionNoDeps = Html.component({
             .on("click", PeopleMessage.ClickedInvite())
             .children(Icon(h, UserPlus), "Invite person")
         ),
-      AsyncResult.match(h.queries.state, {
+      AsyncResult.match(keepLoaded(h.queries.state), {
         onInitial: () => LoadingRows(h, 4),
         onFailure: (failure) =>
           LoadFailed(
@@ -415,7 +426,13 @@ export const PeopleSectionNoDeps = Html.component({
                 .children(
                   `Show ${Math.min(PAGE, people.length - model.shown)} more of ${people.length - model.shown}`
                 ),
-            inviteDialog(h, model, h.props.invite, state.domains, state.teams)
+            inviteDialog(
+              h,
+              model,
+              h.props.invite,
+              state.domains,
+              managesTeams(h.props.user) ? state.teams : []
+            )
           );
         },
       })
@@ -440,8 +457,12 @@ function domainsOf(
     unknown
   >
 ) {
-  return AsyncResult.isSuccess(result) ? result.value.domains : [];
+  return Option.getOrUndefined(AsyncResult.value(result))?.domains ?? [];
 }
+
+/** Whether they may put people on teams. */
+const managesTeams = (user: SessionUser) =>
+  user.role === "admin" || user.permissions.includes("manage_teams");
 
 function matching(users: readonly AdminUser[], search: string) {
   const query = search.trim().toLowerCase();
@@ -505,12 +526,19 @@ function inviteDialog(
       cancel: false,
       onSubmit: PeopleMessage.ClickedDoneInvite(),
       onCancel: PeopleMessage.RequestedCloseInviteDialog(),
-      fields: AccessLinkCard(h, {
-        kind: "invitation",
-        url: invited.url,
-        expiresAt: invited.expiresAt,
-        recipient: invited.email,
-      }),
+      fields: h.div.style({ display: "contents" }).children(
+        invited.teamsRefused !== null &&
+          Banner(h, {
+            title: "They aren't on the teams you picked",
+            detail: `${invited.teamsRefused} Add them from their page.`,
+          }),
+        AccessLinkCard(h, {
+          kind: "invitation",
+          url: invited.url,
+          expiresAt: invited.expiresAt,
+          recipient: invited.email,
+        })
+      ),
     });
   }
 
@@ -560,8 +588,7 @@ function inviteDialog(
               .attrs({
                 type: "text",
                 autocomplete: "off",
-                autocapitalize: "none",
-                spellcheck: "false",
+                ...verbatim,
                 placeholder: "name",
                 "aria-invalid": addressError === null ? undefined : "true",
                 "aria-describedby": "invite-address-note",

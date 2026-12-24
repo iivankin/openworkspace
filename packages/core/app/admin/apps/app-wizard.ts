@@ -9,7 +9,10 @@ import { SamlMetadataDraft } from "../../../shared/api/groups/admin-apps.ts";
 import { Icon } from "../../components/icon.ts";
 import { AppRoute } from "../../routes.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
+import { ActionFailed } from "../../ui/action-failed.ts";
 import { LoadFailed, LoadingRows } from "../../ui/blocks.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
+import { verbatim } from "../../ui/text-field.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import type { SamlValues } from "./app-form.ts";
 import {
@@ -406,7 +409,7 @@ export const AppWizard = Html.component({
     },
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.state, {
+    AsyncResult.match(keepLoaded(h.queries.state), {
       onInitial: () => LoadingRows(h, 3),
       onFailure: () => LoadFailed(h, "the workspace's teams"),
       onSuccess: ({ value: state }) => {
@@ -592,15 +595,10 @@ export const AppWizard = Html.component({
                 })
               ),
             model.error !== null &&
-              h.div
-                .class("banner banner-warn")
-                .attr("role", "alert")
-                .children(
-                  h.div.children(
-                    h.b("The app wasn't added"),
-                    h.small(model.error)
-                  )
-                ),
+              ActionFailed(h, {
+                title: "The app wasn't added",
+                message: model.error,
+              }),
             h.footer.class("form-foot").children(
               h.a
                 .class("btn btn-quiet")
@@ -684,6 +682,7 @@ function MetadataImport(h: Html.H<Message>, model: MetadataModel) {
               "aria-label": "Metadata XML",
               rows: "4",
               placeholder: "<EntityDescriptor …>",
+              ...verbatim,
             })
             .value(model.metadataSource)
             .on("input", ({ value }) =>

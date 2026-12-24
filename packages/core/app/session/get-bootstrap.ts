@@ -1,5 +1,5 @@
 import { CoreApi } from "@open-workspace/core/shared/api";
-import { Layer, Schedule, Schema } from "effect";
+import { Effect, Layer, Schedule, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AsyncResult } from "effect/reactivity";
@@ -44,6 +44,14 @@ export class GetBootstrap extends UiHttpApi.QueryService<GetBootstrap>()(
     tags: [SessionTag],
   }
 ) {}
+
+/** When this page last signed out, or null: a check that fails after it doesn't bring the account back. */
+export class GetSignedOutAt extends Query.Service<GetSignedOutAt>()(
+  "session/GetSignedOutAt",
+  { args: {}, success: Schema.NullOr(Schema.Number), staleTime: "Infinity" }
+) {
+  static readonly layer = this.toLayer(() => Effect.succeed(null));
+}
 
 /**
  * The core client the shell's session check uses: a dropped connection or a

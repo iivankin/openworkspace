@@ -11,7 +11,7 @@ import type {
   AdminTeam,
   ScopeInfo,
 } from "../../../shared/api/groups/admin-people.ts";
-import { TextField } from "../../ui/text-field.ts";
+import { TextField, verbatim } from "../../ui/text-field.ts";
 import type { AccessTeamDraft, OidcValues, SamlValues } from "./app-form.ts";
 import {
   microsoftSamlAttributes,
@@ -133,6 +133,7 @@ const text = <M, K extends string>(
     readonly help?: string | undefined;
     readonly placeholder?: string | undefined;
     readonly type?: "text" | "url";
+    readonly verbatim?: boolean | undefined;
     readonly disabled: boolean;
     readonly onUpdate: (name: K, value: string) => M;
     readonly onBlur: (name: K) => M;
@@ -146,6 +147,7 @@ const text = <M, K extends string>(
     help: options.help,
     placeholder: options.placeholder,
     type: options.type ?? "text",
+    verbatim: options.verbatim,
     disabled: options.disabled,
     onUpdate: (value) => options.onUpdate(options.name, value),
     onBlur: options.onBlur(options.name),
@@ -175,7 +177,7 @@ const textarea = <M, K extends string>(
         .attrs({
           placeholder: options.placeholder,
           rows: "3",
-          spellcheck: "false",
+          ...verbatim,
         })
         .disabled(options.disabled)
         .value(options.value)
@@ -431,6 +433,7 @@ export const SamlConnectionFields = <M>(
       field: fields.entityId,
       help: "The app's own SAML name, shown on its SSO settings page. Also called the audience, audience URI, SP entity ID, identifier, or issuer. Usually a URL, sometimes a name like urn:amazon:webservices.",
       placeholder: "https://app.example.com/saml/metadata",
+      verbatim: true,
       disabled,
       onUpdate: edits.text,
       onBlur: edits.blur,

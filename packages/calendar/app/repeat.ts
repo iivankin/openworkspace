@@ -1,4 +1,5 @@
 /** The editor's Repeat choices, and how a rule reads in words. */
+import type { Occurrence } from "../shared/api";
 import {
   formatRule,
   indexOfWeekday,
@@ -149,7 +150,9 @@ export function presetOf(rrule: string | null, day: number) {
 }
 
 /** The Repeat field's choices for an event starting on `day`. */
-export function repeatOptions(day: number, rrule: string | null) {
+export function repeatOptions(day: number, occurrence: Occurrence | null) {
+  const rrule = occurrence?.rrule ?? null;
+
   const options: (readonly [string, string])[] = [
     ["none", "Doesn't repeat"],
     ["daily", "Every day"],
@@ -163,8 +166,8 @@ export function repeatOptions(day: number, rrule: string | null) {
     ],
   ];
 
-  if (presetOf(rrule, day) === "custom" && rrule !== null) {
-    options.push(["custom", describeRule(rrule)]);
+  if (occurrence && rrule !== null && presetOf(rrule, day) === "custom") {
+    options.push(["custom", describeRule({ ...occurrence, rrule })]);
   }
 
   return options;
@@ -190,13 +193,22 @@ function dayText(entry: string) {
     : `${ordinals[nth - 1] ?? `${nth}th`} ${name}`;
 }
 
-const untilFormat = new Intl.DateTimeFormat(undefined, {
-  timeZone: "UTC",
-  dateStyle: "medium",
-});
+/** The last day of a rule, as the event's own zone has it. */
+const untilText = (until: number, timeZone: string) =>
+  new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "medium" }).format(
+    until
+  );
 
 /** "Every 2 weeks on Monday and Wednesday, 10 times", for the event's details. */
-export function describeRule(rrule: string) {
+export function describeRule({
+  rrule,
+  allDay,
+  timeZone,
+}: {
+  readonly rrule: string;
+  readonly allDay: boolean;
+  readonly timeZone: string;
+}) {
   const parsed = parseRule(rrule);
 
   if ("error" in parsed) return "Repeats";
@@ -232,7 +244,9 @@ export function describeRule(rrule: string) {
     text += rule.count === 1 ? ", once" : `, ${rule.count} times`;
   }
 
-  if (rule.until !== null) text += `, until ${untilFormat.format(rule.until)}`;
+  if (rule.until !== null) {
+    text += `, until ${untilText(rule.until, allDay ? "UTC" : timeZone)}`;
+  }
 
   return text;
 }

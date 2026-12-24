@@ -84,6 +84,10 @@
   border: 1px solid #dfe2e8;
   border-radius: 12px;
 }
+/* The whole box takes a tap, not only the lines written in it. */
+.rich-fields .ow-editor-surface {
+  display: grid;
+}
 .rich-fields .ow-rich-text:focus-within {
   border-color: var(--cobalt);
   box-shadow: 0 0 0 4px #e3e9fb;

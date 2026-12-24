@@ -18,6 +18,7 @@ import { clientModules } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { ShellRoute } from "../shell-routes.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { Avatar } from "./avatar.ts";
 import { RECENT_PREFIX } from "./finder-history.ts";
 
@@ -69,9 +70,9 @@ const sources: readonly FinderSource[] = clientModules.flatMap(
   (module) => module.finderSources ?? []
 );
 
-/** Who may read the directory (GET /api/admin/state): administrators and anyone who manages something. */
+/** Who can open a person (Administration → People), where a result about one leads. */
 const canReadPeople = (user: SessionUser) =>
-  user.role === "admin" || user.permissions.length > 0;
+  user.role === "admin" || user.permissions.includes("manage_people");
 
 /** A module's source failed; its group says so and the others still show. */
 export class FinderSourceFailed extends Schema.TaggedError<FinderSourceFailed>()(
@@ -242,6 +243,12 @@ const focusField = HtmlCommand.focus(SearchInput, () => Component.noop, {
   preventScroll: true,
 });
 
+/** Opened by typing, the field starts with that letter: the next goes after it. */
+const caretAtEnd = (text: string) =>
+  HtmlCommand.select(SearchInput, () => Component.noop, {
+    start: text.length,
+  });
+
 const matches = (text: string, ...fields: readonly string[]) => {
   const needle = text.toLowerCase();
 
@@ -315,7 +322,10 @@ export const FinderPanelNoDeps = Html.component({
         : $.evolve({});
 
     return FinderMessage.match(message, {
-      Opened: () => $.evolve({ scope: "all" }).run(focusField),
+      Opened: () =>
+        $.evolve({ scope: "all" })
+          .run(focusField)
+          .run(caretAtEnd($.props.text)),
       UpdatedQuery: ({ text }) => $.emit(FinderEvents.ChangedText({ text })),
       ClickedClear: () =>
         $.emit(FinderEvents.ChangedText({ text: "" })).run(focusField),
@@ -376,9 +386,11 @@ export const FinderPanelNoDeps = Html.component({
 
     const loading =
       text !== "" &&
-      h.queries.found.some(
-        (entry) => AsyncResult.isInitial(entry.result) || entry.result.waiting
-      );
+      ((searchesPeople(model.scope, user) &&
+        AsyncResult.isInitial(h.queries.people)) ||
+        h.queries.found.some(
+          (entry) => AsyncResult.isInitial(entry.result) || entry.result.waiting
+        ));
 
     const lead = (result: Result) =>
       result.avatar === undefined
@@ -599,6 +611,10 @@ export const FinderPanelNoDeps = Html.component({
   },
 });
 
+/** Whether the text is looked for among people. */
+const searchesPeople = (scope: Scope, user: SessionUser) =>
+  (scope === "all" || scope === "people") && canReadPeople(user);
+
 /**
  * The groups on screen: Recent (nothing typed), People, then each
  * source's, its "Show all" row first.
@@ -643,12 +659,14 @@ function groupsOf(
     });
   }
 
-  if (
-    (model.scope === "all" || model.scope === "people") &&
-    canReadPeople(context.user) &&
-    AsyncResult.isSuccess(queries.people)
-  ) {
-    const people = queries.people.value.users
+  if (searchesPeople(model.scope, context.user)) {
+    // A failed refresh searches the directory it had.
+    const directory = keepLoaded(queries.people);
+    const failed = AsyncResult.isFailure(directory);
+
+    const people = (
+      AsyncResult.isSuccess(directory) ? directory.value.users : []
+    )
       .filter(
         (person) =>
           person.status !== "disabled" &&
@@ -673,8 +691,8 @@ function groupsOf(
         })
       );
 
-    if (people.length > 0) {
-      groups.push({ id: "people", label: "People", rows: people });
+    if (people.length > 0 || failed) {
+      groups.push({ id: "people", label: "People", rows: people, failed });
     }
   }
 

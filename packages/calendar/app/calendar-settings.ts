@@ -1,9 +1,11 @@
 import {
   addToast,
   Icon,
+  keepLoaded,
   LoadFailed,
   LoadingRows,
   PageHeader,
+  RefetchQuery,
   SelectField,
   StepDialog,
 } from "@open-workspace/core/ui";
@@ -25,7 +27,13 @@ import {
 import { CalendarDialog } from "./calendar-dialogs";
 import { zoneOptions, zoneText } from "./zones";
 
+const RetryCalendarSettings = RefetchQuery(
+  "calendar/RetryCalendarSettings",
+  GetCalendars
+);
+
 export const CalendarSettingsMessage = UiSchema.TaggedEnum({
+  ClickedRetry: {},
   PickedZone: { value: Schema.String },
   ClickedUseDeviceZone: { zone: Schema.String },
   PickedWeekStart: { value: Schema.Literals(["monday", "sunday"]) },
@@ -53,6 +61,7 @@ export const CalendarSettingsNoDeps = Html.component({
 }).make({
   init: () => ({}),
   update: {
+    ClickedRetry: ($) => $.run(RetryCalendarSettings.make({})),
     PickedZone: ($, { value }) =>
       $.run(
         savePreferences({ timeZone: value }, `Times are shown in ${value}`)
@@ -96,9 +105,15 @@ export const CalendarSettingsNoDeps = Html.component({
         "Calendar",
         "How your calendar shows time, and the calendars in it."
       ),
-      AsyncResult.match(h.queries.calendars, {
+      AsyncResult.match(keepLoaded(h.queries.calendars), {
         onInitial: () => LoadingRows(h, 3),
-        onFailure: () => LoadFailed(h, "your calendar settings"),
+        onFailure: () =>
+          LoadFailed(
+            h,
+            "your calendar settings",
+            undefined,
+            CalendarSettingsMessage.ClickedRetry()
+          ),
         onSuccess: ({ value }) => [
           preferencesCard(h, value.preferences, value.calendars),
           calendarsList(h, value.calendars),
@@ -165,7 +180,7 @@ function preferencesCard(
             .children("Use it")
         )
     ),
-    h.div.class("cal-pref").children(
+    h.div.class("cal-pref f").children(
       h.span.class("l").attr("id", h.id("week")).children("Weeks start on"),
       h.div
         .class("segm")

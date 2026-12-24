@@ -11,6 +11,7 @@ import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { SessionTag } from "../session/get-bootstrap.ts";
 import { failureMessage } from "../session/sign-in-page.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import {
   Chip,
   EmptyState,
@@ -112,15 +113,10 @@ export const SessionsSectionNoDeps = Html.component({
         "Where you're signed in. Revoke a session to sign that browser out."
       ),
       model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(
-              h.b("The session wasn't revoked"),
-              h.small(model.error)
-            )
-          ),
+        ActionFailed(h, {
+          title: "The session wasn't revoked",
+          message: model.error,
+        }),
       AsyncResult.match(h.queries.sessions, {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your sessions"),

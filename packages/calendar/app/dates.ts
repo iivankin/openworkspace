@@ -172,6 +172,17 @@ export function carriedText(
   return wall.start < day ? `Until ${formatTime(wall.end)}` : null;
 }
 
+/** An event's time in a list of `day`: "3:00 – 4:00 PM", and for one that goes on for days, "From 3:00 PM". */
+export const timesOn = (
+  occurrence: Pick<Occurrence, "allDay">,
+  wall: { start: number; end: number },
+  day: number
+) =>
+  carriedText(occurrence, wall, day) ??
+  (wall.end - wall.start >= DAY_MS
+    ? `From ${formatTime(wall.start)}`
+    : formatTimes(wall));
+
 /** Whether it goes in a day's all-day row: all-day, or across midnight. */
 export const inAllDayRow = (
   occurrence: Occurrence,
@@ -341,9 +352,11 @@ export const formatClock = (wall: number) =>
     .join("")
     .trim();
 
-/** "3:00 – 4:00 PM". */
+/** "3:00 – 4:00 PM"; past midnight too, where a range would add both dates. */
 export const formatTimes = (wall: { start: number; end: number }) =>
-  timeFormat.formatRange(wall.start, wall.end);
+  dayOf(wall.start) === dayOf(wall.end)
+    ? timeFormat.formatRange(wall.start, wall.end)
+    : `${formatTime(wall.start)} – ${formatTime(wall.end)}`;
 
 export const formatHour = (hour: number) => hourFormat.format(hour * 3_600_000);
 export const formatWeekday = (day: number) => weekdayFormat.format(day);

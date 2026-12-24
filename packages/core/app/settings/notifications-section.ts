@@ -8,6 +8,7 @@ import { Bell, BellOff, Smartphone } from "lucide";
 import type { PushConfig } from "../../shared/api/groups/account.ts";
 import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
+import { ActionFailed } from "../ui/action-failed.ts";
 import { Group, PageHeader, Row } from "../ui/blocks.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetPushConfig } from "./account-queries.ts";
@@ -175,15 +176,10 @@ export const NotificationsSectionNoDeps = Html.component({
         "Alerts from your workspace on this device, even when it's closed."
       ),
       model.error !== null &&
-        h.div
-          .class("banner banner-warn")
-          .attr("role", "alert")
-          .children(
-            h.div.children(
-              h.b("Notifications didn't change"),
-              h.small(model.error)
-            )
-          ),
+        ActionFailed(h, {
+          title: "Notifications didn't change",
+          message: model.error,
+        }),
       Group(h).children(
         Row(h, {
           lead: h.span.class("ic2 ic2-blue").children(Icon(h, Smartphone)),

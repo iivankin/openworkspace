@@ -18,7 +18,7 @@ import { Html } from "effect/ui/html";
 import { Inbox, Unplug, UsersRound } from "lucide";
 
 import { mailOauthScopes } from "../../shared/permissions.ts";
-import { ListMailboxes, MailClient, MailVersions } from "../mail/api.ts";
+import { kept, ListMailboxes, MailClient, MailVersions } from "../mail/api.ts";
 
 import "../styles/mail-settings.css";
 
@@ -102,7 +102,7 @@ export const MailAppsSettingsNoDeps = Html.component({
       h.p
         .class("sub-lede")
         .children("Every mailbox you can open shows up as its own account."),
-      AsyncResult.match(h.queries.mailboxes, {
+      AsyncResult.match(kept(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () => LoadFailed(h, "your mailboxes"),
         onSuccess: ({ value: mailboxes }) =>

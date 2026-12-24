@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import type { Scope } from "effect";
-import type { HttpClient } from "effect/http";
+import { HttpClient } from "effect/http";
 import type { HttpApiGroup } from "effect/http-api";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
@@ -9,6 +9,10 @@ import { Locator, TestHost } from "effect/ui/testing";
 
 import { Shell, shellProps } from "../../app/app.ts";
 import { D1Bookmark } from "../../app/services/d1-bookmark.ts";
+import {
+  EndedSession,
+  notingEndedSession,
+} from "../../app/services/ended-session.ts";
 import { ShellRoute } from "../../app/shell-routes.ts";
 import { origin } from "./environment.ts";
 import type { FakeApi } from "./fake-api.ts";
@@ -25,6 +29,7 @@ export type PlayServices =
   | Router.Services
   | HttpClient.HttpClient
   | D1Bookmark
+  | EndedSession
   | Scope.Scope;
 
 /** The browser's side of a Play: its history, and the path it shows. */
@@ -81,7 +86,13 @@ export function playApp<E>(
       routes: ShellRoute,
       history,
     }),
-    options.api.layer,
+    Layer.effect(
+      HttpClient.HttpClient,
+      Effect.flatMap(HttpClient.HttpClient, notingEndedSession)
+    ).pipe(
+      Layer.provide(options.api.layer),
+      Layer.provideMerge(EndedSession.layer)
+    ),
     D1Bookmark.layer,
     TestMediaQueries.layer
   ).pipe(Layer.provideMerge(TestHost.layer()));

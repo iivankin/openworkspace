@@ -5,6 +5,7 @@ import { DatePicker, TimeField, TimeOfDay } from "effect/ui/kit";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide";
 
 import { Icon } from "../components/icon.ts";
+import { parseShortTime } from "./short-time.ts";
 
 /**
  * A wall-clock date and time in this browser's time zone, spelled as
@@ -68,6 +69,9 @@ const DateTimeFieldMessage = UiSchema.TaggedEnum({
   RequestedClose: {},
   RequestedMonth: { month: Schema.DateTimeUtc },
   PickedDate: { date: Schema.NullOr(Schema.DateTimeUtc) },
+  TypedTime: { text: Schema.String },
+  /** Left the time, or pressed Enter in it. */
+  FinishedTime: {},
   CommittedTime: { time: Schema.NullOr(TimeOfDay) },
   ClickedClear: {},
 });
@@ -83,6 +87,8 @@ const DateTimeFieldComponent = Html.component({
     open: Schema.Boolean,
     month: Schema.DateTimeUtc,
     today: Schema.DateTimeUtc,
+    /** What was typed as the time since it was last taken. */
+    timeText: Schema.String,
   }),
   message: DateTimeFieldMessage,
   events: DateTimeFieldEvents,
@@ -93,6 +99,7 @@ const DateTimeFieldComponent = Html.component({
 
     return {
       open: false,
+      timeText: "",
       today,
       month: firstOfMonth(parts === null ? today : dayOf(parts.day)),
     };
@@ -125,6 +132,18 @@ const DateTimeFieldComponent = Html.component({
           value: `${DateTime.formatIsoDateUtc(date)}T${time}`,
         })
       );
+    },
+    TypedTime: ($, { text }) => $.evolve({ timeText: text }),
+    // "3pm" or "1530": what the kit's field reads itself, it commits.
+    FinishedTime: ($) => {
+      const parts = splitLocal($.props.value);
+      const time = parseShortTime($.model.timeText);
+
+      return parts === null || time === null
+        ? $.evolve({ timeText: "" })
+        : $.evolve({ timeText: "" }).emit(
+            DateTimeFieldEvents.Changed({ value: `${parts.day}T${time}` })
+          );
     },
     CommittedTime: ($, { time }) => {
       const parts = splitLocal($.props.value);
@@ -275,10 +294,24 @@ const DateTimeFieldComponent = Html.component({
               DateTimeFieldMessage.CommittedTime({ time }),
           },
           view: (field) =>
-            field.input(h.input.class("dt-time-input")).attrs({
-              "aria-label": `${props.label} time`,
-              placeholder: field.pattern,
-            }),
+            field
+              .input(
+                h.input
+                  .class("dt-time-input")
+                  .on("input", ({ value }) =>
+                    DateTimeFieldMessage.TypedTime({ text: value })
+                  )
+                  .on("blur", DateTimeFieldMessage.FinishedTime())
+                  .on("keydown", ({ key }) =>
+                    key === "Enter"
+                      ? DateTimeFieldMessage.FinishedTime()
+                      : undefined
+                  )
+              )
+              .attrs({
+                "aria-label": `${props.label} time`,
+                placeholder: field.pattern,
+              }),
         }),
       parts !== null &&
         props.dateOnly !== true &&

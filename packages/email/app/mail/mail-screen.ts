@@ -1,4 +1,4 @@
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, StepSearch } from "@open-workspace/core/ui";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -46,6 +46,8 @@ import { ListSplitter } from "./list-splitter.ts";
 import {
   goneConversation,
   headOfResult,
+  isConversation,
+  isOwnDraft,
   listArgs,
   listPlace,
   NavigateMail,
@@ -132,7 +134,8 @@ export const MailScreenProps = Schema.Struct({
 
 export const MailScreenMessage = UiSchema.TaggedEnum({
   /** The app's URL changed. */
-  ChangedRoute: {},
+  /** The URL changed; `moved` when to another folder or conversation. */
+  ChangedRoute: { moved: Schema.Boolean },
   LoadedLocation: {},
   LoadedConversation: {},
   ClickedClearSearch: {},
@@ -202,7 +205,7 @@ function positionOf(
 ) {
   if (!AsyncResult.isSuccess(result)) return { previous: false, next: false };
 
-  const { items } = result.value;
+  const items = result.value.items.filter(isConversation);
   const index = items.findIndex((row) => row.conversationId === id);
 
   const listed = (other: string | null) =>
@@ -433,14 +436,18 @@ export const MailScreenNoDeps = MailScreenDef.make({
   onPropsChange: (props, previous) =>
     props.path === previous.path && props.search === previous.search
       ? undefined
-      : MailScreenMessage.ChangedRoute(),
+      : MailScreenMessage.ChangedRoute({ moved: props.path !== previous.path }),
   update: {
-    ChangedRoute: ($) => {
+    ChangedRoute: ($, { moved }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
 
-      // A conversation open again: no row waits for focus any more.
-      const next =
-        r.conversationId === null ? $.evolve({}) : $.evolve({ focusRow: null });
+      const next = $.evolve({
+        // A conversation open again: no row waits for focus any more.
+        focusRow: r.conversationId === null ? $.model.focusRow : null,
+        // The composer stayed open over another page: closing it stays
+        // there, Back would leave that page.
+        composeEntry: moved ? null : $.model.composeEntry,
+      });
 
       // "/mail" shows the first mailbox under its own address.
       return r.canonical
@@ -500,23 +507,10 @@ export const MailScreenNoDeps = MailScreenDef.make({
         : $.model;
     },
     // The filter is the URL's (`?unread=1`), a step of its own: Back undoes it.
-    // An overlay's param (`?original=`, `?preview=`, `?panel=`): opening
-    // and closing are each a step of their own, so Back undoes either.
-    SteppedSearch: ($, { key, value }) => {
-      const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-
-      return r.mailbox
-        ? $.run(
-            NavigateMail.make({
-              to: mailPlace(r.mailbox.id, r.folder, r.conversationId, {
-                ...r.location.search,
-                [key]: value ?? undefined,
-              }),
-              replace: false,
-            })
-          )
-        : $.model;
-    },
+    // An overlay's param (`?original=`, `?preview=`, `?panel=`): Back closes
+    // it, and closing it leaves nothing for Back to open again.
+    SteppedSearch: ($, { key, value }) =>
+      $.run(StepSearch.make({ key, value }).pipe(Command.asNoop)),
     RequestedOpenConversation: ($, { conversationId }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
       const rows = rowsOfResult($.queries.list);
@@ -526,7 +520,7 @@ export const MailScreenNoDeps = MailScreenDef.make({
       const row = rows.find((item) => item.conversationId === conversationId);
 
       // A Drafts row that is its own draft opens the composer.
-      if (row && row.draftId !== null && row.draftId === row.conversationId) {
+      if (row && row.draftId !== null && isOwnDraft(row)) {
         const open = openCompose(
           $.model,
           r,
@@ -539,7 +533,7 @@ export const MailScreenNoDeps = MailScreenDef.make({
       }
 
       return $.evolve({
-        place: placeIn(rows, conversationId),
+        place: placeIn(rows.filter(isConversation), conversationId),
         focusRow: null,
       }).run(
         NavigateMail.make({
@@ -662,7 +656,7 @@ export const MailScreenNoDeps = MailScreenDef.make({
     },
     RequestedReaderStep: ($, { direction }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-      const rows = rowsOfResult($.queries.list);
+      const rows = rowsOfResult($.queries.list).filter(isConversation);
 
       const target = stepTarget(
         rows,
@@ -955,7 +949,7 @@ function ReaderOf(
     readonly now: number;
   }
 ) {
-  const position = positionOf(list, conversationId, model.place);
+  const position = positionOf(kept(list), conversationId, model.place);
 
   return Reader(h, {
     key: `${mailbox.id}/${conversationId}`,
@@ -1079,6 +1073,7 @@ export const MailScreen = MailScreenNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
       NavigateMail.layer,
+      StepSearch.layer,
       PrefetchConversations.layer,
       RunModuleAction.layer,
       SetMessageRead.layer,
