@@ -1,22 +1,20 @@
 ---
-// Configure it in code: alchemy.run.ts in three steps, as tabs (landing.mjs
-// switches them), next to the admin's Add an app form. The code is
-// hand-highlighted HTML, kept raw so its braces aren't read as expressions.
+// Adding an app, two ways side by side: the admin's Add an app form, and the
+// same app in alchemy.run.ts. The code is hand-highlighted HTML, kept raw so
+// its braces aren't read as expressions.
 ---
 
 <div class="walkthrough" aria-labelledby="walk-title">
-  <h3 id="walk-title">Configure it in code</h3>
+  <h3 id="walk-title">Add apps in the admin, or in code</h3>
   <p class="walk-lede">
-    The whole workspace is declared in <code>alchemy.run.ts</code>, next to the
-    rest of your Cloudflare infrastructure. Change the file and deploy again. Or
-    add apps from the admin, in a short form.
+    The same app both ways. In code, the whole workspace lives in one file.
   </p>
   <div class="pair">
     <figure
       class="formcard"
       aria-label="The admin's Add an app form, filled in for Metabase"
     >
-      <b class="formcard-title">In the admin: Add an app</b>
+      <b class="formcard-title">Add an app</b>
       <span class="field"
         ><span class="field-label">Name</span
         ><span class="in">Metabase</span></span
@@ -37,117 +35,22 @@
       >
       <span class="btn btn-form">Add app</span>
     </figure>
-    <div class="code" data-code-tabs>
-      <div class="code-tabs" role="tablist" aria-label="Configure it in code">
-        <button
-          type="button"
-          role="tab"
-          id="code-tab-0"
-          aria-controls="code-0"
-          aria-selected="true"
-          tabindex="0"
-        >
-          1. Apps
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="code-tab-1"
-          aria-controls="code-1"
-          aria-selected="false"
-          tabindex="-1"
-        >
-          2. Workspace
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="code-tab-2"
-          aria-controls="code-2"
-          aria-selected="false"
-          tabindex="-1"
-        >
-          3. Hand-off
-        </button>
-      </div>
-      <div
-        class="code-panel"
-        id="code-0"
-        role="tabpanel"
-        aria-labelledby="code-tab-0"
-      >
-        <p class="code-step">
-          Declare the apps people sign in to: Cloudflare Access and Grafana over
-          OpenID Connect, a wiki over SAML, with the teams that get in and SCIM
-          for Grafana's accounts.
-        </p>
-        <pre
-          tabindex="0"
-        ><code is:raw><span class="k">const</span> access = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"CloudflareAccess"</span>, {
-  name: <span class="s">"Cloudflare Access"</span>,
-  redirectUris: [<span class="s">"https://acme.cloudflareaccess.com/cdn-cgi/access/callback"</span>],
-  access: <span class="s">"everyone"</span>,
+    <div class="code">
+      <b class="code-title">alchemy.run.ts</b>
+      <pre
+        tabindex="0"
+      ><code is:raw><span class="k">const</span> metabase = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"Metabase"</span>, {
+  name: <span class="s">"Metabase"</span>,
+  redirectUris: [<span class="s">"https://metabase.acme.com/auth/callback"</span>],
+  access: { teams: [<span class="s">"product"</span>] },
 });
-<span class="k">const</span> grafana = <span class="k">yield*</span> <span class="f">OidcClient</span>(<span class="s">"Grafana"</span>, {
-  name: <span class="s">"Grafana"</span>,
-  redirectUris: [<span class="s">"https://grafana.acme.com/login/generic_oauth"</span>],
-  access: { teams: [<span class="s">"engineering"</span>] },
-  provisioning: { baseUrl: <span class="s">"https://grafana.acme.com/api/scim/v2"</span>,
-    token: <span class="k">yield*</span> Config.Redacted(<span class="s">"GRAFANA_SCIM_TOKEN"</span>) },
-});
-<span class="k">const</span> wiki = <span class="k">yield*</span> <span class="f">SamlApp</span>(<span class="s">"Wiki"</span>, {
-  name: <span class="s">"Wiki"</span>,
-  entityId: <span class="s">"https://wiki.acme.com/saml/metadata"</span>,
-  acsUrl: <span class="s">"https://wiki.acme.com/saml/acs"</span>,
-  access: { teams: [<span class="s">"engineering"</span>, <span class="s">"support"</span>] },
-});</code></pre>
-      </div>
-      <div
-        class="code-panel"
-        id="code-1"
-        role="tabpanel"
-        aria-labelledby="code-tab-1"
-        hidden
-      >
-        <p class="code-step">
-          Declare the workspace with its domain, the apps people sign in to, and
-          mail.
-        </p>
-        <pre
-          tabindex="0"
-        ><code is:raw><span class="k">const</span> workspace = <span class="k">yield*</span> <span class="f">OpenWorkspace</span>({
-  hostname: <span class="s">"mail.acme.com"</span>,
+
+<span class="k">yield*</span> <span class="f">OpenWorkspace</span>({
+  hostname: <span class="s">"workspace.acme.com"</span>,
   domains: [<span class="s">"acme.com"</span>],
-  ssoApps: [access, grafana, wiki],
+  ssoApps: [metabase],
   modules: [<span class="f">Email</span>()],
 });</code></pre>
-      </div>
-      <div
-        class="code-panel"
-        id="code-2"
-        role="tabpanel"
-        aria-labelledby="code-tab-2"
-        hidden
-      >
-        <p class="code-step">
-          Hand each app what it needs: Access gets the workspace as its login,
-          Grafana its client and issuer, the wiki its SAML metadata.
-        </p>
-        <pre
-          tabindex="0"
-        ><code is:raw><span class="dim">// Cloudflare Access: the workspace as a login method</span>
-<span class="k">yield*</span> Cloudflare.Access.<span class="f">IdentityProvider</span>(<span class="s">"Workspace"</span>, {
-  type: <span class="s">"oidc"</span>,
-  config: { clientId: access.clientId, authUrl: workspace.oidc.authorizationUrl,
-    <span class="dim">/* secret, token and keys URLs */</span> },
-});
-<span class="k">return</span> {
-  <span class="dim">// Grafana: its generic OAuth settings</span>
-  grafana: { clientId: grafana.clientId, issuer: workspace.oidc.issuer },
-  <span class="dim">// The wiki: the SAML metadata to paste into its admin</span>
-  wiki: workspace.saml.metadataUrl,
-};</code></pre>
-      </div>
       <p class="code-more">
         <a href="/docs/sso#declare-apps-in-code">See declaring apps in code</a>
       </p>

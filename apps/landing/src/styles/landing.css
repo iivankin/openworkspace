@@ -220,6 +220,12 @@ h2 {
   font-weight: 750;
   letter-spacing: -0.045em;
 }
+/* The smallest phones don't fit its first line whole. */
+@media (max-width: 350px) {
+  .hero h1 .nw {
+    white-space: normal;
+  }
+}
 .hero-lede {
   max-width: 44em;
   margin: 14px auto 0;
@@ -705,7 +711,7 @@ h2 {
 }
 .ruled p {
   color: var(--ink-2);
-  font-size: 16px;
+  font-size: 17px;
 }
 .ruled .i {
   width: 26px;
@@ -732,7 +738,7 @@ h2 {
   margin-top: 28px;
 }
 
-/* Configure it in code */
+/* Adding an app: the admin's form and the same in code */
 .walkthrough {
   margin-top: clamp(64px, 9vh, 100px);
 }
@@ -747,12 +753,6 @@ h2 {
   margin-top: 10px;
   color: var(--ink-2);
   font-size: 18px;
-}
-.walk-lede code {
-  padding: 2px 7px;
-  border-radius: 7px;
-  background: var(--surface);
-  font-size: 15px;
 }
 .pair {
   display: grid;
@@ -843,40 +843,19 @@ h2 {
 
 /* Dark code panels */
 .code {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   overflow: hidden;
   border-radius: 24px;
   background: var(--code-bg);
   color: var(--code-ink);
 }
-.code-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 10px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
-}
-.code-tabs button {
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
+.code-title {
+  display: block;
+  padding: 18px 22px 0;
   color: #9aa3b5;
-  font-size: 14px;
-  cursor: pointer;
-}
-.code-tabs button:hover {
-  color: #fff;
-}
-.code-tabs button[aria-selected="true"] {
-  background: rgb(255 255 255 / 0.1);
-  color: #fff;
-}
-.code-step {
-  max-width: 60em;
-  padding: 16px 22px 0;
-  color: #b9c1d2;
-  font-size: 15px;
+  font: 600 13.5px/1.4 var(--mono);
 }
 .code pre {
   padding: 16px 22px 20px;
@@ -884,7 +863,8 @@ h2 {
   font: 13.5px/1.65 var(--mono);
 }
 .code-more {
-  padding: 0 22px 20px;
+  margin-top: auto;
+  padding: 0 22px 24px;
 }
 .code-more a {
   color: #9fb6ff;
@@ -1045,13 +1025,9 @@ h2 {
   width: 14px;
   height: 14px;
 }
-.sorted em.in {
+.sorted em.stays {
   background: var(--tint);
   color: var(--ink-2);
-}
-.cap {
-  color: var(--ink-2);
-  font-size: 14px;
 }
 .agents {
   display: grid;
@@ -1096,9 +1072,6 @@ h2 {
   align-items: center;
   gap: clamp(36px, 5vw, 72px);
   padding-block: clamp(64px, 10vh, 110px);
-}
-.setup .lede {
-  margin-top: 14px;
 }
 .steps {
   display: grid;

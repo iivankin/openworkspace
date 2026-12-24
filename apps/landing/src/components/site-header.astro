@@ -1,7 +1,8 @@
 ---
 // The site's header, on the landing page and the docs: the logo, the site's
-// links, GitHub and X. On the landing page it is a floating glass island that
-// narrows a little once the page scrolls (landing.mjs adds .tight). The docs
+// links, GitHub and X. On the landing page it lies on the page, in line with
+// its column, and becomes a floating glass island once the page scrolls
+// (landing.mjs adds .tight). The docs
 // keep a full-width bar, with the menu button for small screens and search.
 // Its styles are scoped here and built on the shared tokens (tokens.css).
 import { links } from "../site.ts";
@@ -105,30 +106,31 @@ const home = current === "home" ? "" : "/";
     font: 15px/20px var(--ui);
   }
 
-  /* The landing page: a floating island, the same material as the app's rail. */
+  /* The landing page. At the top nothing but the links, the logo in line with
+     the page's column. */
   .is-island {
+    --pad: 14px;
     position: sticky;
-    top: 12px;
-    max-width: 1132px;
+    top: 8px;
+    width: calc(min(100% - 2 * var(--gutter), var(--wrap)) + 2 * var(--pad));
     margin: 12px auto 0;
     border-radius: 22px;
-    background: var(--glass);
-    backdrop-filter: blur(18px) saturate(1.6);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
-    box-shadow: var(--glass-shadow);
     transition:
-      max-width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
-      top 0.4s,
-      box-shadow 0.4s;
+      width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 0.25s,
+      box-shadow 0.25s;
   }
   .is-island .bar {
     height: 56px;
-    padding: 0 8px 0 14px;
+    padding: 0 8px 0 var(--pad);
     transition: height 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+  /* Scrolled: a floating island, the same material as the app's rail. */
   .is-island:global(.tight) {
-    max-width: 960px;
-    top: 8px;
+    width: min(100% - 16px, 960px);
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
     box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.9),
       0 0 0 1px rgb(22 28 43 / 0.07),
@@ -137,18 +139,11 @@ const home = current === "home" ? "" : "/";
   .is-island:global(.tight) .bar {
     height: 50px;
   }
-  @media (max-width: 1180px) {
+  /* Without the script nothing adds .tight: the links stay readable over
+     what scrolls under them. */
+  @media (scripting: none) {
     .is-island {
-      margin-inline: 12px;
-    }
-  }
-  @media (max-width: 640px) {
-    .is-island {
-      top: 8px;
-      margin: 8px 8px 0;
-    }
-    .is-island .bar {
-      padding-left: 12px;
+      background: var(--surface);
     }
   }
 
@@ -352,7 +347,8 @@ const home = current === "home" ? "" : "/";
     }
   }
   @media (prefers-reduced-transparency: reduce) {
-    .site-header {
+    .is-docs,
+    .is-island:global(.tight) {
       background: var(--surface);
       backdrop-filter: none;
       -webkit-backdrop-filter: none;

@@ -2,7 +2,7 @@
 // One account for every service: the modules built on the workspace above
 // the account, the apps people sign in to below it, each opening a detail
 // sheet (hub-sheets.astro); then the apps that work with it, what an account
-// carries, and the walkthrough in code.
+// carries, and adding an app from the admin or in code.
 import AppLogos from "./app-logos.astro";
 import Walkthrough from "./walkthrough.astro";
 
@@ -11,7 +11,7 @@ const modules = [
     id: "mail",
     icon: "i-mail",
     name: "Mail",
-    text: "Shared inboxes, phishing warnings, AI sorting, mail apps over JMAP",
+    text: "Shared inboxes, phishing warnings, AI sorting",
     state: "Available now",
     kind: "ready",
   },
@@ -27,7 +27,7 @@ const modules = [
     id: "drive",
     icon: "i-folder",
     name: "Drive",
-    text: "Files for people and teams, with links to share",
+    text: "Files for people and teams",
     state: "Coming",
     kind: "later",
   },
@@ -35,7 +35,7 @@ const modules = [
     id: "git",
     icon: "i-git-branch",
     name: "Git",
-    text: "Repositories with your teams' access",
+    text: "Repositories for your teams",
     state: "Coming",
     kind: "later",
   },
@@ -43,7 +43,7 @@ const modules = [
     id: "modules",
     icon: "i-plus",
     name: "Your own",
-    text: "Modules you write on the same people and teams",
+    text: "Write a module of your own",
     state: "Build one",
     kind: "yours",
   },
@@ -88,9 +88,8 @@ const apps = [
       One account for every service your team uses
     </h2>
     <p class="lede">
-      Sign in once with your work address, use every app. Offboarding is a
-      single switch. The apps you already use and the ones built in work from
-      the same people and teams.
+      Sign in once with your work address. The built-in apps and the ones you
+      already use share the same people and teams.
     </p>
 
     <figure class="sandwich" aria-labelledby="hub-cap">
@@ -163,24 +162,15 @@ const apps = [
     <ul class="ruled ruled-three">
       <li>
         <h3>Join once</h3>
-        <p>
-          An invitation gives someone an address, their teams' shared inboxes
-          and every app their teams use.
-        </p>
+        <p>One invitation gives someone an address, shared inboxes and apps.</p>
       </li>
       <li>
         <h3>Teams carry access</h3>
-        <p>
-          Put someone on Support and they get support@ and the apps Support
-          signs in to. SCIM creates their accounts there.
-        </p>
+        <p>Add someone to Support and they get support@ and its apps.</p>
       </li>
       <li>
         <h3>Leave once</h3>
-        <p>
-          Turning someone off signs them out of mail and every app with one
-          switch.
-        </p>
+        <p>One switch signs someone out of mail and every app.</p>
       </li>
     </ul>
 

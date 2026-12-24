@@ -1,6 +1,6 @@
 // The landing page's behaviour: copy buttons and the install method, the
-// header that narrows on scroll, the laptop that fits the first screen, the
-// app's screen tabs, the code tabs, the setup console that plays once, and
+// header that becomes an island on scroll, the laptop that fits the first screen, the
+// app's screen tabs, the setup console that plays once, and
 // the detail sheets that grow out of the hub's cards.
 
 import { onPage } from "./page.ts";
@@ -59,7 +59,7 @@ document.addEventListener("change", (event) => {
   }
 });
 
-// The header narrows a little once the page scrolls.
+// The header gets its background, and narrows a little, once the page scrolls.
 function setupHeader(signal) {
   const header = document.querySelector(".site-header.is-island");
 
@@ -179,26 +179,6 @@ function setupScreens(signal) {
     },
     signal
   );
-}
-
-function setupCode(signal) {
-  for (const box of document.querySelectorAll("[data-code-tabs]")) {
-    const tablist = box.querySelector('[role="tablist"]');
-
-    if (!tablist) continue;
-
-    setupTabs(
-      tablist,
-      (tab) => {
-        const id = tab.getAttribute("aria-controls");
-
-        for (const panel of box.querySelectorAll('[role="tabpanel"]')) {
-          panel.hidden = panel.id !== id;
-        }
-      },
-      signal
-    );
-  }
 }
 
 function setupTerminal(signal) {
@@ -354,7 +334,6 @@ onPage((signal) => {
     { passive: true, signal }
   );
   setupScreens(signal);
-  setupCode(signal);
   setupTerminal(signal);
   setupSheets(signal);
 });

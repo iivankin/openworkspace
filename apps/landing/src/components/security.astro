@@ -7,11 +7,6 @@
   <h2 id="security-title">
     Secure from <span class="nw">sign-in</span> to delivery
   </h2>
-  <p class="lede">
-    There are no passwords to phish, in supported browsers a stolen session
-    cookie stops working within minutes, and mail reaches your domains only over
-    encrypted connections.
-  </p>
   <ul class="ruled">
     <li>
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -21,12 +16,7 @@
         <circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle>
       </svg>
       <h3>Passkeys only</h3>
-      <p>
-        Everyone signs in with a passkey. There’s no password to phish, leak or
-        reuse, and a passkey works only on your workspace’s own site. You can
-        also require passkeys that never leave the device they were made on,
-        such as a security key.
-      </p>
+      <p>There’s no password to phish, leak or reuse.</p>
       <span class="chip-ok">Always on · hardware keys can be required</span>
     </li>
     <li>
@@ -38,11 +28,8 @@
       </svg>
       <h3>Sessions locked to the device</h3>
       <p>
-        With Device Bound Session Credentials (DBSC), supported browsers tie
-        each session to a key in the device’s security chip, which no one can
-        copy. If malware steals the session cookie, it stops working elsewhere
-        within minutes. You can also turn away browsers that can’t bind
-        sessions.
+        In supported browsers, a stolen session cookie stops working within
+        minutes.
       </p>
       <span class="chip-ok">Automatic · can be required</span>
     </li>
@@ -56,10 +43,8 @@
       </svg>
       <h3>Mail only over TLS</h3>
       <p>
-        With MTA-STS, Gmail, Microsoft 365 and other mail servers deliver to
-        your domains only over encrypted connections to your real mail servers,
-        so no one in between can read or redirect your mail. Daily reports show
-        what failed and who sends mail as you.
+        Gmail, Microsoft 365 and other servers with MTA-STS deliver to you only
+        over encrypted connections.
       </p>
       <span class="chip-ok">On by default</span>
     </li>
