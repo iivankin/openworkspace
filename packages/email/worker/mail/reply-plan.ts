@@ -156,8 +156,18 @@ export function buildReplyPlan(
     isOwn
   );
 
+  const listTargets = uniqueAddresses(
+    email.listPostAddress
+      ? [{ address: email.listPostAddress, name: null }]
+      : [],
+    isOwn
+  ).slice(0, 1);
+
+  // A newsletter has a List-ID too. With nowhere to post and nobody else on
+  // it, it is a chat with its sender, and an answer stays in it.
   const visibleIsGroup =
-    Boolean(email.listId) || replyAllParticipants.length > 1;
+    (Boolean(email.listId) && listTargets.length > 0) ||
+    replyAllParticipants.length > 1;
 
   const visibleRecipients = [...email.toJson, ...email.ccJson].some(
     (recipient) => isOwn(recipient.address)
@@ -174,13 +184,6 @@ export function buildReplyPlan(
       cc: [],
     },
   ];
-
-  const listTargets = uniqueAddresses(
-    email.listPostAddress
-      ? [{ address: email.listPostAddress, name: null }]
-      : [],
-    isOwn
-  ).slice(0, 1);
 
   if (!email.listId && visibleIsGroup) {
     actions.push({

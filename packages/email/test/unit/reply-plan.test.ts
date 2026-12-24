@@ -172,7 +172,7 @@ describe("buildReplyPlan", () => {
     });
   });
 
-  it("answers a list without List-Post privately", () => {
+  it("answers a newsletter, a list with nowhere to post, in its own chat", () => {
     expect(
       plan({
         from: ["anna@example.net"],
@@ -181,7 +181,7 @@ describe("buildReplyPlan", () => {
       })
     ).toEqual({
       defaultMode: "reply",
-      isGroup: true,
+      isGroup: false,
       participants: ["anna@example.net"],
       actions: [
         { mode: "reply", label: "Reply", to: ["anna@example.net"], cc: [] },

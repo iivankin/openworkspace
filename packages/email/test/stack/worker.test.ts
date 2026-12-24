@@ -1310,6 +1310,46 @@ describe("mail worker", () => {
     );
 
     expect(privateFromGroup).toMatchObject({ detached: true });
+
+    // A newsletter names a list, but nobody else is in the conversation.
+    await mailbox.insertEmail({
+      id: "msg_newsletter",
+      conversationId: "conv_newsletter",
+      direction: "incoming",
+      messageIdHeader: "<newsletter@example.net>",
+      listId: "news.example.net",
+      fromJson: [{ address: "anna@example.net", name: "Anna" }],
+      toJson: [{ address: "admin@example.test", name: null }],
+      subject: "Issue 1",
+      preview: "News.",
+      bodyText: "News.",
+      timelineAt: groupParentAt,
+      transportState: "received",
+    });
+
+    const newsletterReply = await worker.fetch(
+      new Request(
+        "http://example.test/api/mail/messages/msg_newsletter/replies",
+        {
+          method: "POST",
+          headers: { cookie, "content-type": "application/json" },
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            mailboxId: personalMailboxId,
+            mode: "reply",
+            cc: [],
+            bcc: [],
+            bodyText: "Loved this issue.",
+          }),
+        }
+      )
+    );
+
+    expect(newsletterReply.status).toBe(201);
+    expect(await readJson(newsletterReply, composedBody)).toMatchObject({
+      conversationId: "conv_newsletter",
+      detached: false,
+    });
     expect(privateFromGroup.conversationId).not.toBe("conv_group_parent");
     expect(await mailbox.getEmail(privateFromGroup.messageId)).toMatchObject({
       inReplyToJson: ["<group-parent@example.net>"],
