@@ -27,6 +27,11 @@
   color: var(--ink-2);
   font-size: 13.5px;
 }
+.mail-card > header .grow b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .mail-card > header .row-trail,
 .address-panel > header .row-trail {
   display: flex;
@@ -62,15 +67,33 @@
   max-height: 220px;
   overflow: auto;
 }
+.rich-preview .ow-editor {
+  min-height: 0;
+  padding: 0;
+}
 
 /* Fields of mail's dialogs */
 .rich-fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
 }
 .rich-fields .ow-rich-text {
   min-height: 180px;
+  border: 1px solid #dfe2e8;
+  border-radius: 12px;
+}
+.rich-fields .ow-rich-text:focus-within {
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 4px #e3e9fb;
+}
+/* In line with the fields and the icons beside them. */
+.rich-fields .check-row {
+  padding-inline: 0;
+}
+.mail-notifications .check-row {
+  padding: 4px 0;
 }
 .rich-fields .check-row,
 .forward-status .check-row,
@@ -92,9 +115,7 @@
   font-size: 13px;
 }
 .rich-fields .checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 28px;
+  display: grid;
 }
 /* Start and End, one under the other: a date and a time each need the width. */
 .f-dates {
@@ -103,6 +124,7 @@
 }
 .reply-message {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin: 0;
   padding: 14px;
@@ -113,6 +135,7 @@
 }
 .reply-message-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
 }
@@ -213,13 +236,14 @@
   padding: 0;
   list-style: none;
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .scope-cards {
     grid-template-columns: 1fr;
   }
 }
 .scope-cards li {
   display: grid;
+  align-content: start;
   gap: 2px;
   padding: 12px 14px;
   border-radius: 14px;

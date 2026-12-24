@@ -52,7 +52,7 @@ test("direct admin links select loaded SSO and team records", () => {
       yield* play
         .expect(role("heading", { name: "Direct-link application" }))
         .toExist();
-      yield* play.expect(role("link", { name: "‹ Apps" })).toExist();
+      yield* play.expect(role("link", { name: "Back to Apps" })).toExist();
       yield* goto("/admin/teams/team_direct");
       yield* play
         .expect(role("heading", { name: "Direct-link team" }))

@@ -6,7 +6,7 @@
  * value, brings the server's version back.
  */
 import { addToast } from "@open-workspace/core/ui";
-import { Command, Router } from "effect/ui";
+import { Command } from "effect/ui";
 import { ToastProvider } from "effect/ui/kit";
 
 import {
@@ -38,6 +38,7 @@ import {
   draftAttachments,
 } from "./files.ts";
 import type { ComposerFiles, FileIntent } from "./files.ts";
+import { RetryNavigation } from "./leave.ts";
 import { OutboxRequest } from "./outbox-schemas.ts";
 import { MailOutbox } from "./outbox.ts";
 import { showFiles } from "./uploads.ts";
@@ -170,7 +171,7 @@ export function afterSaved($: $, model: ComposerModel) {
     SwitchMailbox: ({ mailboxId }) => startMailboxChange($, next, mailboxId),
     Close: ({ back }) => closeNow($, next, false, back),
     Leave: ({ attempt }) =>
-      $.set(next).run(Router.Retry.make({ attempt }).pipe(Command.asNoop)),
+      $.set(next).run(RetryNavigation.make({ attempt }).pipe(Command.asNoop)),
   });
 }
 

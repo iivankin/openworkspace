@@ -19,6 +19,7 @@ import { normalizedContentId } from "../../../shared/rich-content.ts";
 import { signatureHtmlWithName } from "../../../shared/signature.ts";
 import { EditorSession } from "../../editor/editor-session.ts";
 import type { ComposerContent } from "../../editor/engine.ts";
+import { inertBody } from "../../editor/parse/html.ts";
 import {
   signatureImageUrl,
   storedImagesHtml,
@@ -232,12 +233,11 @@ function textHtml(text: string) {
  * no editor HTML: its cid: images are matched to uploads, text becomes paragraphs.
  */
 export function restoredDraftHtml(draft: SavedDraft) {
-  const doc = new DOMParser().parseFromString(
-    draft.editorHtml ?? draft.bodyHtml ?? textHtml(draft.bodyText),
-    "text/html"
+  const body = inertBody(
+    draft.editorHtml ?? draft.bodyHtml ?? textHtml(draft.bodyText)
   );
 
-  for (const image of doc.querySelectorAll<HTMLImageElement>(
+  for (const image of body.querySelectorAll<HTMLImageElement>(
     'img[data-stored-owner], img[src^="cid:" i]'
   )) {
     const contentId =
@@ -260,13 +260,13 @@ export function restoredDraftHtml(draft: SavedDraft) {
       continue;
     }
 
-    const asset = doc.createElement("span");
+    const asset = body.ownerDocument.createElement("span");
     asset.dataset["composerAsset"] = copy.assetId;
     asset.dataset["composerAssetIntent"] = "inline";
     image.replaceWith(asset);
   }
 
-  return doc.body.innerHTML;
+  return body.innerHTML;
 }
 
 /** A reopened draft's files, already uploaded (inline ones only while its HTML still shows them). */

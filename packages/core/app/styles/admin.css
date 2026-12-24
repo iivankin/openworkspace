@@ -155,13 +155,12 @@
 /* Record pages */
 .back-to-list {
   display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  margin-bottom: 12px;
   color: var(--cobalt);
   font-weight: 600;
-  margin-bottom: 10px;
-}
-.back-to-list::before {
-  content: "‹";
-  margin-right: 6px;
 }
 .person > * + *,
 .team > * + *,
@@ -224,6 +223,9 @@
   gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--line);
+}
+:where(.admin-page) .card-pad > .card-foot {
+  padding: 14px 0 0;
 }
 :where(.admin-page) .card-foot .grow {
   flex: 1;
@@ -499,23 +501,38 @@
 @media (max-width: 760px) {
   .ph-row {
     flex-direction: column;
-    gap: 4px;
+    gap: 10px;
   }
   .ph-row > .btn {
     margin: 0 0 14px;
   }
-  .member-perms {
-    width: 100%;
-    padding-left: 44px;
+  /* Clear of the tab bar when it is scrolled to. */
+  .access-link {
+    scroll-margin-bottom: calc(var(--tab-bar) + 18px);
   }
   :where(.admin-page) .card3 > header {
     flex-wrap: wrap;
   }
 }
 
+/* A phone, or a tablet beside the sections. */
+@media (max-width: 900px) {
+  /* Under the name: what they may do, and Remove at the end of its line. */
+  .member .grow {
+    flex-basis: calc(100% - 46px);
+  }
+  .member-perms {
+    flex: 1;
+    padding-left: 46px;
+  }
+}
+
 /* A record page has its own way back; on a phone the shell's would be a second one. */
 @media (max-width: 760px) {
-  .sections-main:has(.back-to-list) > .sections-back {
+  .sections-main:has(.back-to-list, .sections-back-link) > .sections-back {
     display: none;
+  }
+  .back-to-list {
+    margin-bottom: 0;
   }
 }

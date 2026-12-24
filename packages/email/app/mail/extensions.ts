@@ -1,4 +1,5 @@
 import { Predicate } from "effect";
+import type { IconNode } from "lucide";
 
 import type { MessageDetail } from "../../shared/api/mail-schemas.ts";
 
@@ -20,6 +21,7 @@ export type MessageContext = {
 export type MessageMenuEntry = {
   readonly id: string;
   readonly label: string | ((context: MessageContext) => string);
+  readonly icon: IconNode;
   readonly applies: (context: MessageContext) => boolean;
   /** Entries of one group sit together, after the reader's own. */
   readonly group?: string;

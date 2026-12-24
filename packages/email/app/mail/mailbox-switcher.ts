@@ -1,6 +1,6 @@
 import { Icon } from "@open-workspace/core/ui";
-import { Layer, Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Effect, Layer, Schema } from "effect";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Html as HtmlTypes } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
@@ -308,6 +308,21 @@ function MailboxSheet(h: H, r: Resolved) {
   });
 }
 
+/** The strip scrolls sideways on a phone: the open folder is brought into it. */
+const ShowOpenFolder = Mount.make(
+  "mail/ShowOpenFolder",
+  { args: {} },
+  (pill: HTMLElement) =>
+    Effect.sync(() => {
+      const strip = pill.parentElement;
+
+      if (strip === null) return;
+      const box = strip.getBoundingClientRect();
+      const at = pill.getBoundingClientRect();
+      strip.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
+    }).pipe(Effect.as(Component.noop))
+);
+
 /** The folders of the open mailbox, as links: the current one marked. */
 export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
   const { mailbox } = r;
@@ -324,7 +339,7 @@ export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
         const count = folderCount(folder);
         const current = folder.id === r.folder;
 
-        return h.a
+        const pill = h.a
           .key(folder.id)
           .class("mx-pill", current && "on")
           .attrs({
@@ -343,6 +358,8 @@ export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
             folder.name,
             count > 0 && h.span.class("mx-pill-n").children(String(count))
           );
+
+        return current ? pill.onMount(ShowOpenFolder({})) : pill;
       })
     );
 }

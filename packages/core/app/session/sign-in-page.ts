@@ -4,6 +4,7 @@ import "../styles/access.css";
 
 import { Effect, Layer, Schema } from "effect";
 import { HttpClientError } from "effect/http";
+import { HttpApiClientError } from "effect/http-api";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { KeyRound } from "lucide";
@@ -34,8 +35,13 @@ const hasMessage = Schema.is(Schema.Struct({ message: Schema.String }));
 export function failureMessage(error: { readonly _tag?: string } | ApiFailure) {
   if ("ok" in error && error.ok === false) return error.error.message;
 
-  // A transport or status error's message is for developers ("StatusCodeError (503)").
-  if (hasMessage(error) && !HttpClientError.isHttpClientError(error)) {
+  // A transport or status error's message is for developers ("StatusCodeError (503)");
+  // queries and Commands of the API give their own class of it.
+  if (
+    hasMessage(error) &&
+    !HttpClientError.isHttpClientError(error) &&
+    !(error instanceof HttpApiClientError.HttpApiClientError)
+  ) {
     return error.message;
   }
 

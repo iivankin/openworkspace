@@ -605,7 +605,7 @@ export const AddressPanelNoDeps = Html.component({
             .attr("type", "button")
             .disabled(data === null)
             .on("click", AddressPanelMessage.ClickedAdd())
-            .children(Icon(h, Plus), person ? "Add" : "Add address"),
+            .children(Icon(h, Plus), "Add"),
         }),
         data === null
           ? LoadingRows(h, 2)
@@ -750,7 +750,7 @@ function faceFields(
       }),
       h.small(
         unknownColor
-          ? "How the mailbox shows in Mail. Auto picks its colour when it's saved."
+          ? "How the mailbox shows in Mail. Auto picks its color when it's saved."
           : "How the mailbox shows in Mail"
       )
     ),
@@ -794,7 +794,7 @@ function faceFields(
       })
     ),
     h.div.class("mbx-face-pick").children(
-      h.span.class("l").id(h.id("colour")).children("Colour"),
+      h.span.class("l").id(h.id("colour")).children("Color"),
       h.div
         .class("mbx-swatches")
         .attrs({ role: "group", "aria-labelledby": h.id("colour") })

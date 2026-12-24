@@ -11,6 +11,7 @@ import {
   NoteComposerDraft,
   ReadComposerDraft,
 } from "./drafts.ts";
+import { RetryNavigation } from "./leave.ts";
 import { PrepareComposer, SharedContent } from "./opening.ts";
 import { SettleComposerSend } from "./send.ts";
 import {
@@ -43,7 +44,8 @@ export const composerLayer = Layer.mergeAll(
   InsertComposerSignature.layer,
   FocusComposerText.layer,
   InsertComposerContent.layer,
-  ReadComposerText.layer
+  ReadComposerText.layer,
+  RetryNavigation.layer
 ).pipe(
   Layer.provideMerge(EditorOnFiles),
   Layer.provideMerge(ComposerUploads.layer),

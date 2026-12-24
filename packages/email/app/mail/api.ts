@@ -1,9 +1,11 @@
 // Not the `ui` barrel: it brings the app's module list, which unit tests of
 // mail's client code don't have.
+import { keepLoaded } from "@open-workspace/core/ui/keep-loaded";
 import { ModuleSeeds } from "@open-workspace/core/ui/module-seeds";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
+import type { AsyncResult } from "effect/reactivity";
 import { Query, UiHttpApi } from "effect/ui";
 
 import { MailApi } from "../../shared/api/mail-api.ts";
@@ -70,6 +72,17 @@ const TRANSIENT_CODES: ReadonlySet<string> = new Set([
 
 /** Whether a failure with this code may pass if asked again (the connection, or the server for a moment). */
 export const isTransient = (code: string) => TRANSIENT_CODES.has(code);
+
+/**
+ * A mail query's result as the screens read it: a refresh that failed for a
+ * moment (the connection dropped, say, while a reply is written) keeps what
+ * had loaded. An answer such as "no access any more" doesn't.
+ */
+export const kept = <A>(result: AsyncResult.AsyncResult<A, MailError>) =>
+  keepLoaded(
+    result,
+    Option.exists((error) => isTransient(error.code))
+  );
 
 const mailError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.mapError(effect, toMailError);

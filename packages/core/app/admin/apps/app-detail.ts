@@ -4,7 +4,7 @@ import { Command, Router, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FormFocusInvalid, Switch, Tabs, ToastProvider } from "effect/ui/kit";
-import { FileKey2, RotateCw, Shield, Trash2 } from "lucide";
+import { ChevronLeft, FileKey2, RotateCw, Shield, Trash2 } from "lucide";
 
 import type {
   AdminOidcClient,
@@ -844,11 +844,13 @@ function DetailView(
   return h.div.class("apps-page detail").children(
     h.a
       .class("sections-back-link")
-      .attr(
-        "href",
-        AppRoute.AdminSection.href({ params: { section: "sso-applications" } })
-      )
-      .children("‹ Apps"),
+      .attrs({
+        "aria-label": "Back to Apps",
+        href: AppRoute.AdminSection.href({
+          params: { section: "sso-applications" },
+        }),
+      })
+      .children(Icon(h, ChevronLeft), "Apps"),
     h.header.class("detail-head").children(
       h.span
         .class("app-mark")
@@ -932,14 +934,16 @@ function DetailView(
             .panel({ element: h.div.class("tab-panel"), value: "access" })
             ?.children(
               settingsForm(
-                h.div.children(
-                  h.p
-                    .class("help")
-                    .children(
-                      "Who may sign in to the app, and what it learns about their teams."
-                    ),
-                  access
-                )
+                h.div
+                  .class("form-stack")
+                  .children(
+                    h.p
+                      .class("help")
+                      .children(
+                        "Who may sign in to the app, and what it learns about their teams."
+                      ),
+                    access
+                  )
               )
             ),
           t
@@ -962,12 +966,16 @@ function DetailView(
             .panel({ element: h.div.class("tab-panel"), value: "advanced" })
             ?.children(
               settingsForm(
-                h.div.children(
-                  h.p
-                    .class("help")
-                    .children("Only if the app's instructions mention these."),
-                  advanced
-                )
+                h.div
+                  .class("form-stack")
+                  .children(
+                    h.p
+                      .class("help")
+                      .children(
+                        "Only if the app's instructions mention these."
+                      ),
+                    advanced
+                  )
               )
             )
         ),

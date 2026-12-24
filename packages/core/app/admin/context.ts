@@ -36,4 +36,5 @@ export const formatDate = (value: string | number) =>
   dateFormat.format(new Date(value));
 
 export const formatDateTime = (value: string | number) =>
-  dateTimeFormat.format(new Date(value));
+  // "1:01 AM" stays on one line.
+  dateTimeFormat.format(new Date(value)).replace(/\s(?=[AP]M$)/u, "\u00A0");

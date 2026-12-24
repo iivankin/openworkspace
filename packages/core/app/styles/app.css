@@ -11,7 +11,7 @@
   --line: #e6e8ee;
   --ink: #161c2b;
   --ink-2: #5d6577;
-  --ink-3: #8b92a1;
+  --ink-3: #6c7484;
   --cobalt: #355cd4;
   --cobalt-ink: #2b4bb8;
   --cobalt-soft: #e9eefc;
@@ -31,6 +31,8 @@
     inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 1px rgb(22 28 43 / 0.06),
     0 12px 30px -18px rgb(22 28 43 / 0.35);
   --gap: 10px;
+  /* From the screen's bottom to the top of a phone's floating tab bar. */
+  --tab-bar: calc(max(12px, env(safe-area-inset-bottom)) + 66px);
   color-scheme: light;
 }
 
@@ -44,6 +46,15 @@
 html,
 body {
   height: 100%;
+}
+/* iOS zooms the page in on a field whose text is smaller, and leaves it zoomed. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
 }
 /* No grey flash where a finger presses; hover styles are for pointers that hover. */
 html {
@@ -171,6 +182,8 @@ button {
 /* The frame: a rail island and the page sheet */
 .frame {
   height: 100%;
+  /* Clear of the camera on a phone turned sideways. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
 }
@@ -468,6 +481,7 @@ button {
 .lede {
   color: var(--ink-2);
   font-size: 15px;
+  text-wrap: pretty;
 }
 .signin-card .btn-wide:first-of-type {
   margin-top: 10px;
@@ -555,7 +569,7 @@ button {
     left: 12px;
     right: 12px;
     max-width: none;
-    bottom: calc(100px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tab-bar) + 14px);
   }
 }
 
@@ -571,7 +585,7 @@ button {
     margin: 0;
     border-radius: 0;
     box-shadow: none;
-    padding-bottom: 96px;
+    padding-bottom: calc(var(--tab-bar) + 18px);
   }
   .rail {
     position: fixed;
@@ -624,7 +638,12 @@ button {
   .toasts {
     left: 12px;
     right: 12px;
-    bottom: 92px;
+    bottom: calc(var(--tab-bar) + 14px);
+  }
+  /* Over a sheet, at the top: not on what the sheet shows, such as a secret to copy. */
+  body:has(.dlg) .toasts {
+    top: calc(env(safe-area-inset-top) + 10px);
+    bottom: auto;
   }
   .toast {
     min-width: 0;
@@ -783,6 +802,14 @@ button {
   font-size: 15px;
   font-weight: 600;
 }
+/* A phone, or a tablet beside the sections: the button goes under the text. */
+@media (max-width: 900px) {
+  .dashed {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+}
 .facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -869,7 +896,11 @@ button {
   color: var(--ink);
   font-size: 15px;
 }
+.empty-state > p + * {
+  margin-top: 10px;
+}
 .empty-state p {
+  text-wrap: balance;
   max-width: 34ch;
   font-size: 13.5px;
 }
@@ -1573,7 +1604,7 @@ button {
     font-weight: 400;
   }
   .sections-nav .chev {
-    display: block;
+    display: grid;
   }
   .sections-main {
     display: none;
@@ -1604,21 +1635,32 @@ button {
   .facts > div:first-child + div.pair-end {
     border-top: 1px solid var(--line);
   }
-  .banner,
-  .dashed {
+  .banner {
     align-items: flex-start;
     flex-direction: column;
     gap: 8px;
   }
+  /* In the part of the page above the on-screen keyboard. */
   .viewport {
+    inset: var(--viewport-top, 0px) 0 auto;
+    height: var(--viewport-height, 100%);
     padding: 0;
     place-items: end stretch;
+    overflow: visible;
   }
   .dlg {
     width: 100%;
-    max-height: 92vh;
+    max-height: calc(var(--viewport-height, 100vh) * 0.92);
     border-radius: 24px 24px 0 0;
-    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    /* The home indicator, unless the keyboard covers it. */
+    padding-bottom: max(
+      18px,
+      calc(env(safe-area-inset-bottom) - var(--keyboard, 0px))
+    );
+    /* The sheet goes on behind the browser's bar over the keyboard. */
+    box-shadow:
+      0 80px 0 var(--surface),
+      0 160px 0 var(--surface);
   }
   .dlg footer {
     flex-direction: column-reverse;

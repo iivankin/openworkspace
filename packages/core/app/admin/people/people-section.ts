@@ -3,7 +3,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormFocusInvalid, ToastProvider } from "effect/ui/kit";
+import { FormFocusInvalid } from "effect/ui/kit";
 import { Check, ChevronRight, UserPlus, Users } from "lucide";
 
 import type {
@@ -34,7 +34,6 @@ import { FormDialog } from "../../ui/form-dialog.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { SelectField } from "../../ui/select-field.ts";
 import { TextField } from "../../ui/text-field.ts";
-import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AccessLinkCard } from "./access-link-card.ts";
 
@@ -330,10 +329,7 @@ export const PeopleSectionNoDeps = Html.component({
       );
     },
     SucceededInvitePerson: ($, { invited }) =>
-      $.evolve({ submitting: false, invited }).send(
-        ToastProvider,
-        addToast(`invited-${invited.email}`, `${invited.name} is invited`)
-      ),
+      $.evolve({ submitting: false, invited }),
     FailedInvitePerson: ($, { field, message }) =>
       field === "name"
         ? $.evolve({

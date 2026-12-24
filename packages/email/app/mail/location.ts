@@ -3,12 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Router } from "effect/ui";
 
 import type {
-  ConversationPage,
   ConversationSummary,
   Mailbox,
   MailFolder,
 } from "../../shared/api/mail-schemas.ts";
 import { DRAFTS_FOLDER_ID } from "../../shared/folder-order.ts";
+import { kept } from "./api.ts";
 import type { MailError } from "./api.ts";
 import {
   keptSearch,
@@ -60,14 +60,16 @@ export type Resolved = {
 
 export function resolve(
   props: { readonly path: string; readonly search: string },
-  mailboxesResult: AsyncResult.AsyncResult<readonly Mailbox[], MailError>,
-  foldersResult: AsyncResult.AsyncResult<
+  mailboxesAnswer: AsyncResult.AsyncResult<readonly Mailbox[], MailError>,
+  foldersAnswer: AsyncResult.AsyncResult<
     { readonly folders: readonly MailFolder[] },
     MailError
   > | null
 ) {
   const route = parseMailRoute(props.path, props.search);
   const location = locationOf(route);
+  const mailboxesResult = kept(mailboxesAnswer);
+  const foldersResult = foldersAnswer && kept(foldersAnswer);
 
   const mailboxes = AsyncResult.isSuccess(mailboxesResult)
     ? mailboxesResult.value
@@ -170,13 +172,14 @@ export const rowsOfResult = (
     onSome: ({ items }) => items,
   });
 
-/** A conversation's first page, once it loaded. */
-export const headOfResult = (
-  result: AsyncResult.AsyncResult<
-    { readonly pages: readonly ConversationPage[] },
-    unknown
-  >
-) => (AsyncResult.isSuccess(result) ? (result.value.pages[0] ?? null) : null);
+/** A conversation's first page, once it loaded (kept through a failed refresh). */
+export const headOfResult = <Page>(
+  result: AsyncResult.AsyncResult<{ readonly pages: readonly Page[] }, unknown>
+) =>
+  Option.match(AsyncResult.value(result), {
+    onNone: () => null,
+    onSome: ({ pages }) => pages[0] ?? null,
+  });
 
 /** A conversation's neighbours in `rows`. */
 export function placeIn(rows: readonly ConversationSummary[], id: string) {

@@ -178,7 +178,7 @@ test("adds an OpenID Connect app and shows what to give it", () => {
           allowedScopes: ["openid", "profile", "email", "groups"],
         },
       ]);
-      yield* follow(play, role("link", { name: "‹ Apps" }));
+      yield* follow(play, role("link", { name: "Back to Apps" }));
       yield* play
         .expect(role("link", { name: /Grafana/u }))
         .toHaveText(/OIDC/u);
@@ -374,7 +374,7 @@ test("adds a SAML app from pasted metadata and reopens it from its link", () => 
         );
 
       // Its own link opens it again.
-      yield* follow(play, role("link", { name: "‹ Apps" }));
+      yield* follow(play, role("link", { name: "Back to Apps" }));
       yield* follow(play, role("link", { name: /Metadata wiki/u }));
       expect(browser.path()).toBe(path);
       yield* play.expect(role("heading", { name: "Metadata wiki" })).toExist();

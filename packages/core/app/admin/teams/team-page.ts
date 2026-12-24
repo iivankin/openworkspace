@@ -10,7 +10,7 @@ import {
   Switch,
   ToastProvider,
 } from "effect/ui/kit";
-import { Trash2, UserPlus } from "lucide";
+import { ChevronLeft, Trash2, UserPlus } from "lucide";
 
 import type {
   AdminState,
@@ -402,7 +402,7 @@ const backLink = (h: Html.H<Msg>) =>
   h.a
     .class("back-to-list")
     .attr("href", AppRoute.AdminSection.href({ params: { section: "teams" } }))
-    .children("Back to list");
+    .children(Icon(h, ChevronLeft), "Back to list");
 
 function teamView(
   h: Html.H<Msg>,

@@ -284,6 +284,32 @@ describe("sanitizeEmailHtml CSS", () => {
     expect(body(html)).toBe("<p>x</p>");
   });
 
+  // Shown in light colours whatever the system's: the app has no dark theme.
+  it.each([
+    [
+      "<style>@media screen and (prefers-color-scheme: dark) { .d { color: #fff } }</style><p>x</p>",
+      "<style>@media screen and (max-width: 0) { .d { color: #fff } }</style>",
+    ],
+    [
+      "<style>@media ( PREFERS-COLOR-SCHEME :/**/ Dark ) { .d { color: #fff } }</style><p>x</p>",
+      "<style>@media (max-width: 0) { .d { color: #fff } }</style>",
+    ],
+    [
+      "<style>@media (prefers-color-scheme: light) { .l { color: #000 } }</style><p>x</p>",
+      "<style>@media (min-width: 0) { .l { color: #000 } }</style>",
+    ],
+    [
+      "<style>@media not (prefers-color-scheme:dark) { .l { color: #000 } }</style><p>x</p>",
+      "<style>@media not (max-width: 0) { .l { color: #000 } }</style>",
+    ],
+    [
+      '<style media="(prefers-color-scheme: dark)">.d { color: #fff }</style><p>x</p>',
+      '<style media="(max-width: 0)">.d { color: #fff }</style>',
+    ],
+  ])("%s → %s in the head", (html, expected) => {
+    expect(sanitize(html).srcDoc).toContain(expected);
+  });
+
   it("keeps the sender's <head> styles, scrubbed, in the iframe only", () => {
     const result = sanitize(
       "<html><head><title>Hi</title><style>p { color: red; background: url(https://img.example.net/untokened.png) }</style></head><body><p>x</p></body></html>"

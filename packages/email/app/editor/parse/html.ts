@@ -30,6 +30,18 @@ export function htmlParser() {
   return defaultParser;
 }
 
+/**
+ * HTML in an inert document, as it was written: Safari on an iPhone makes
+ * links of the phone numbers in a page it parses, unless the page says not to,
+ * and those would be sent with the message ("+1 555 0100 (tel:+1 555 0100)").
+ */
+export function inertBody(html: string) {
+  return htmlParser().parseFromString(
+    `<meta name="format-detection" content="telephone=no">${html}`,
+    "text/html"
+  ).body;
+}
+
 function removeWhitespaces(node: Element) {
   const children = node.childNodes;
 
@@ -65,10 +77,7 @@ export function safeStoredImageSrc(src: string) {
 
 /** Stored or draft HTML → document. */
 export function parseHtml(html: string, options: ParseOptions = {}) {
-  const { body } = htmlParser().parseFromString(
-    `<body>${html}</body>`,
-    "text/html"
-  );
+  const body = inertBody(`<body>${html}</body>`);
 
   removeWhitespaces(body);
 
@@ -77,7 +86,7 @@ export function parseHtml(html: string, options: ParseOptions = {}) {
 
 /** Clipboard or dropped HTML → document (prosemirror-view's clipboard rules). */
 export function parsePastedHtml(html: string) {
-  const { body } = htmlParser().parseFromString(html, "text/html");
+  const body = inertBody(html);
 
   // Safari pastes a typed space as `<span class="Apple-converted-space">&nbsp;</span>`.
   for (const span of Array.from(

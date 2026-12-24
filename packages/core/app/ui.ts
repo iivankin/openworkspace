@@ -37,6 +37,8 @@ export { SelectField } from "./ui/select-field.ts";
 
 export { DateTimeField } from "./ui/date-time-field.ts";
 
+export { linkedText } from "./ui/linked-text.ts";
+
 export { ConfirmDialog } from "./ui/confirm-dialog.ts";
 
 export { SectionShell } from "./ui/section-shell.ts";
@@ -61,7 +63,11 @@ export { CodeLoadFailed, lazyFallback } from "./ui/code-load-failed.ts";
 
 export { preloadedLazy } from "./ui/preloaded-lazy.ts";
 
+export { keepLoaded } from "./ui/keep-loaded.ts";
+
 export { RefetchQuery } from "./ui/refetch-query.ts";
+
+export { RefreshFailed } from "./ui/refresh-failed.ts";
 
 export { addToast } from "./ui/toast.ts";
 

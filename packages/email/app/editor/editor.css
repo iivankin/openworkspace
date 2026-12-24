@@ -25,6 +25,10 @@
   caret-color: var(--accent, #355cd4);
   color: var(--ink, #161c2b);
 }
+/* The caret shows where typing goes; the surface would cut a ring off. */
+.ow-editor:focus-visible {
+  outline: none;
+}
 .ow-editor p {
   margin: 0;
 }
@@ -203,6 +207,23 @@
   height: 16px;
   margin: 0 4px;
   background: var(--line, #e6e8ee);
+}
+/* A phone: all the tools in one row. */
+@media (max-width: 760px) {
+  .ow-editor-toolbar {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 4px 8px;
+  }
+  .ow-tool {
+    flex: 0 1 36px;
+    min-width: 0;
+    height: 34px;
+  }
+  .ow-tool-sep {
+    flex: none;
+    margin: 0 2px;
+  }
 }
 .ow-link-popup,
 .ow-inserts-menu {

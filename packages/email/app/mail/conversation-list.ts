@@ -968,7 +968,7 @@ function SelectionBar(
           content: h.span
             .class("mx-selcount")
             .attr("aria-live", "polite")
-            .children(`${n} selected`),
+            .children(String(n), h.span.children(" selected")),
         },
         { content: h.span.class("mx-grow") },
         // In Drafts, discarding is the only action.
@@ -1235,7 +1235,12 @@ function RowView(
             conversationId: row.conversationId,
           })
         )
-        .children(selected ? Icon(h, Check) : initials(row.conversationLabel)),
+        .children(
+          selected
+            ? Icon(h, Check)
+            : // The first of several people.
+              initials(row.conversationLabel.split(", ")[0] ?? "")
+        ),
       // Outside the button, whose contents aren't read out.
       row.isUnread &&
         h.span.class("mx-dot").attrs({

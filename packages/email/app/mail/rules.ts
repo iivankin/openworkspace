@@ -3,9 +3,9 @@
  * editor, also opened from a message as "Filter messages like this".
  */
 import { Icon, SelectField } from "@open-workspace/core/ui";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Switch } from "effect/ui/kit";
 import {
@@ -914,7 +914,15 @@ function describeAction(action: RuleAction, folders: readonly MailFolder[]) {
   return actionLabels[action.type].toLowerCase();
 }
 
-export const RulesTabMessage = UiSchema.TaggedEnum({
+export /**
+ * The editor takes the list's place, and with it the button that had focus:
+ * its title gets it (not the first field, which would open a phone's keyboard).
+ */
+const FocusTitle = Mount.make("mail/FocusRuleTitle", {}, (title: HTMLElement) =>
+  Effect.sync(() => title.focus()).pipe(Effect.as(Component.noop))
+);
+
+const RulesTabMessage = UiSchema.TaggedEnum({
   ClickedNewRule: {},
   ClickedEditRule: { ruleId: Schema.String },
   ToggledRule: { ruleId: Schema.String, enabled: Schema.Boolean },
@@ -1032,6 +1040,8 @@ export const RulesTabNoDeps = Html.component({
       return h.div.class("mx-tab-body").children(
         h.h4
           .class("mx-tab-title")
+          .attr("tabindex", "-1")
+          .onMount(FocusTitle({}))
           .children(rule ? `Edit ${rule.name}` : "New rule"),
         RuleEditor(h, {
           key: `editor-${model.editing}`,

@@ -150,7 +150,7 @@ export function statusLine(model: ComposerModel, reply: boolean) {
       ? "Could not check attachment delivery"
       : null);
 
-  if (error) return { text: error, error: true };
+  if (error) return { text: error, error: true, hint: false };
   const count = files.length;
 
   if (count) {
@@ -159,6 +159,7 @@ export function statusLine(model: ComposerModel, reply: boolean) {
     return {
       text: `${count} file${count === 1 ? "" : "s"} · ${formatBytes(bytes)}`,
       error: false,
+      hint: false,
     };
   }
 
@@ -167,5 +168,6 @@ export function statusLine(model: ComposerModel, reply: boolean) {
       ? "Ctrl + Enter to send"
       : "Drop files into message · up to 500 MB",
     error: false,
+    hint: true,
   };
 }

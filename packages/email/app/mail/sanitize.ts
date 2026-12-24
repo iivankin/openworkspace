@@ -90,6 +90,21 @@ const COMPOSER_ATTRIBUTES = [
 const DANGEROUS_CSS =
   /expression\s*\(|-moz-binding|behavior\s*:|@import|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|image-set\s*\(|\\/giu;
 
+const COLOR_SCHEME_QUERY =
+  /\(\s*prefers-color-scheme\s*(?::\s*([\w-]+)\s*)?\)/giu;
+
+/**
+ * The app is light, on a dark phone too, so a message is shown in its light
+ * colours: half-dark templates put black text on black. Its queries for the
+ * scheme get the light answer instead of the system's.
+ */
+const answerLight = (css: string) =>
+  css.replaceAll(COLOR_SCHEME_QUERY, (_match, scheme: string | undefined) =>
+    scheme === undefined || scheme.toLowerCase() === "light"
+      ? "(min-width: 0)"
+      : "(max-width: 0)"
+  );
+
 /**
  * Keep email layout CSS while blocking scriptable CSS.
  * Remote `url(...)` values are rewritten through the Worker proxy when provided.
@@ -100,7 +115,7 @@ export function sanitizeEmailCss(
 ) {
   const withoutComments = css.replaceAll(/\/\*[\s\S]*?\*\//gu, "");
 
-  const withoutDanger = withoutComments.replaceAll(
+  const withoutDanger = answerLight(withoutComments).replaceAll(
     DANGEROUS_CSS,
     "/* blocked */"
   );
@@ -202,6 +217,10 @@ function scrubStyles(
   }
 
   for (const styleTag of root.querySelectorAll("style")) {
+    const media = styleTag.getAttribute("media");
+
+    if (media) styleTag.setAttribute("media", answerLight(media));
+
     styleTag.textContent = sanitizeEmailCss(
       styleTag.textContent ?? "",
       rewriteRemoteUrl
@@ -439,7 +458,7 @@ export function sanitizeEmailHtml(input: {
       max-width: 100% !important;
       overflow-x: hidden !important;
     }
-    *, *::before, *::after { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; color-scheme: light only !important; }
     table { max-width: 100% !important; }
     img { max-width: 100% !important; height: auto !important; }
   </style>

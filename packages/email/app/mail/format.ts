@@ -71,22 +71,17 @@ export function emptyFolderHint(systemType: string | null | undefined) {
   }
 }
 
+/** Two letters for a face: not of a name's "(Company)", nor of a label's "+2". */
 export function initials(name: string) {
-  const words = name
-    .replaceAll(/[<>"]/gu, " ")
-    .trim()
+  const letters = name
+    .replaceAll(/\([^)]*\)|[<>"]/gu, " ")
     .split(/\s+/u)
-    .filter(Boolean);
+    .flatMap((word) => /^[\p{L}\p{N}]/u.exec(word) ?? []);
 
-  const first = words[0];
-  const last = words.at(-1);
+  const first = letters[0] ?? /[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?";
+  const last = letters.length > 1 ? letters.at(-1) : "";
 
-  const letters =
-    words.length > 1 && first && last
-      ? [first[0], last[0]]
-      : [first?.[0] ?? "?"];
-
-  return letters.join("").toUpperCase();
+  return `${first}${last}`.toUpperCase();
 }
 
 /** Soft tints for faces, chosen by a stable hash so a person keeps their colour. */

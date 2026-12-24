@@ -292,6 +292,9 @@
   font-size: 13.5px;
   max-width: 64ch;
 }
+:where(.settings) .row-trail:empty {
+  display: none;
+}
 :where(.settings) .row-trail > .link:first-child {
   margin-left: -8px;
 }
@@ -349,6 +352,10 @@
   display: grid;
   gap: 8px;
 }
+.group + .hint,
+.scope-cards + .hint {
+  margin-top: 10px;
+}
 .hint {
   color: var(--ink-2);
   font-size: 13.5px;
@@ -376,20 +383,29 @@
   background: rgb(255 255 255 / 0.9);
 }
 
-@media (max-width: 760px) {
-  :where(.settings) .card3 > header .avatar {
-    width: 60px;
-    height: 60px;
-    font-size: 20px;
-  }
+/* A phone, or a tablet beside the sections: a row's actions go under its text. */
+@media (max-width: 900px) {
   .settings .row {
     flex-wrap: wrap;
   }
   .settings .row .grow {
     flex-basis: calc(100% - 60px);
   }
-  :where(.settings) .row-trail {
+  :where(.settings .row) .row-trail {
     margin-left: 54px;
+  }
+}
+@media (max-width: 760px) {
+  :where(.settings) .card3 > header .avatar {
+    width: 60px;
+    height: 60px;
+    font-size: 20px;
+  }
+  :where(.settings) .card3 > header {
+    gap: 12px;
+  }
+  :where(.settings) .card3 > header b {
+    font-size: 16px;
   }
   .sections-nav .signout {
     flex-basis: auto;

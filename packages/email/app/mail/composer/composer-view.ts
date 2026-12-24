@@ -4,7 +4,7 @@
  */
 import { ConfirmDialog, Icon, moduleExtensions } from "@open-workspace/core/ui";
 import { Effect, Queue, Stream } from "effect";
-import { Mount } from "effect/ui";
+import { Component, Mount } from "effect/ui";
 import type { View } from "effect/ui";
 import {
   ChevronDown,
@@ -58,6 +58,40 @@ const PHONE = "(max-width: 760px)";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * On a phone the keyboard comes up over the reply being written: once it has,
+ * the reply's end scrolls into what is left of the page, with the text and Send.
+ */
+const KeepReplyInSight = Mount.make(
+  "mail/KeepReplyInSight",
+  { args: {} },
+  (node: HTMLElement) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const view = node.ownerDocument.defaultView;
+        const viewport = view?.visualViewport;
+        let height = viewport?.height ?? 0;
+
+        const follow = () => {
+          const now = viewport?.height ?? 0;
+          const shrank = now < height;
+          height = now;
+
+          if (!shrank || !view?.matchMedia(PHONE).matches) return;
+
+          if (node.querySelector('[contenteditable="true"]:focus')) {
+            node.scrollIntoView({ block: "end" });
+          }
+        };
+
+        viewport?.addEventListener("resize", follow);
+
+        return () => viewport?.removeEventListener("resize", follow);
+      }),
+      (stop) => Effect.sync(stop)
+    ).pipe(Effect.as(Component.noop))
+);
 
 /**
  * Keys and focus around the window. Escape in it closes it (a field that
@@ -277,7 +311,11 @@ export const composerView = ComposerDef.view((h, model) => {
         .on("click", ComposerMessage.ClickedInsertSignature())
         .children(Icon(h, Signature)),
     h.span
-      .class("cx-status", status.error && "is-error")
+      .class(
+        "cx-status",
+        status.error && "is-error",
+        status.hint && !recipients.feedback && "is-hint"
+      )
       .attr("role", status.error ? "alert" : undefined)
       .children(recipients.feedback ?? status.text),
     reply &&
@@ -416,6 +454,7 @@ export const composerView = ComposerDef.view((h, model) => {
       h.section
         .class("cx-reply", model.dragging && "is-dragging")
         .attrs({ "aria-label": "Reply", "aria-busy": busy ? "true" : "false" })
+        .onMount(KeepReplyInSight({}))
         // Files dropped anywhere on it are added; the text takes its own.
         .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
         .on("dragenter", () => ComposerMessage.ChangedDragging({ over: true }))

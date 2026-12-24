@@ -13,9 +13,12 @@ import { Html } from "effect/ui/html";
 import {
   Ban,
   ExternalLink,
+  ListFilter,
   LoaderCircle,
   MailMinus,
   OctagonAlert,
+  ShieldAlert,
+  ShieldCheck,
   ShieldQuestion,
 } from "lucide";
 
@@ -423,11 +426,13 @@ export const senderSafetyEntries: readonly MessageMenuEntry[] = [
   {
     id: "safety:unsubscribe",
     label: "Unsubscribe",
+    icon: MailMinus,
     group: "sender",
     applies: (context) => canUnsubscribe(context.message),
   },
   {
     id: "safety:unblock",
+    icon: ShieldCheck,
     group: "sender",
     label: (context) =>
       `Unblock “${statusOf(context.message)?.block?.pattern ?? ""}”`,
@@ -441,6 +446,7 @@ export const senderSafetyEntries: readonly MessageMenuEntry[] = [
   },
   {
     id: "safety:block",
+    icon: Ban,
     group: "sender",
     label: (context) => `Block “${senderLabel(context.message)}”`,
     applies: (context) =>
@@ -452,12 +458,14 @@ export const senderSafetyEntries: readonly MessageMenuEntry[] = [
     id: "safety:filter",
     group: "sender",
     label: "Filter messages like this",
+    icon: ListFilter,
     applies: (context) => incoming(context) && context.canOrganize,
   },
   {
     id: "safety:report",
     group: "spam",
     label: "Report spam",
+    icon: ShieldAlert,
     applies: (context) => incoming(context) && !context.message.reported,
   },
 ];

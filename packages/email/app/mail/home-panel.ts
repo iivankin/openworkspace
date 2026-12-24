@@ -1,5 +1,5 @@
 import { Icon, PanelLoading } from "@open-workspace/core/ui";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -8,6 +8,7 @@ import { ChevronRight, Mail } from "lucide";
 import { ConversationSummary } from "../../shared/api/mail-schemas.ts";
 import type { Mailbox } from "../../shared/api/mail-schemas.ts";
 import {
+  kept,
   ListMailboxes,
   MailClient,
   MailDataLayer,
@@ -114,11 +115,13 @@ export const MailHomePanel = Html.component({
     unread: {
       queryMany: ListLatestUnread,
       args: ($) =>
-        AsyncResult.isSuccess($.queries.mailboxes)
-          ? $.queries.mailboxes.value
+        Option.match(AsyncResult.value($.queries.mailboxes), {
+          onNone: () => [],
+          onSome: (mailboxes) =>
+            mailboxes
               .filter((mailbox) => mailbox.unreadCount > 0)
-              .map((mailbox) => ({ mailboxId: mailbox.id }))
-          : [],
+              .map((mailbox) => ({ mailboxId: mailbox.id })),
+        }),
     },
   },
 })
@@ -126,15 +129,22 @@ export const MailHomePanel = Html.component({
     init: () => null,
     update: ($) => $.model,
     view: (h) => {
-      const { mailboxes } = h.queries;
+      const mailboxes = kept(h.queries.mailboxes);
+
+      const unread = h.queries.unread.map(({ args, result }) => ({
+        args,
+        result: kept(result),
+      }));
 
       // Shown once every mailbox's answered: rows arriving mailbox by
       // mailbox would reorder under the pointer.
       const loading =
         !AsyncResult.isSuccess(mailboxes) ||
-        h.queries.unread.some(({ result }) => AsyncResult.isInitial(result));
+        unread.some(({ result }) => AsyncResult.isInitial(result));
 
-      const rows = h.queries.unread
+      const failed = unread.some(({ result }) => AsyncResult.isFailure(result));
+
+      const rows = unread
         .flatMap(({ args, result }) =>
           AsyncResult.isSuccess(result)
             ? result.value.map((row) => ({ mailboxId: args.mailboxId, row }))
@@ -182,7 +192,13 @@ export const MailHomePanel = Html.component({
                       )
                     )
                   ),
-                h.p.class("mx-home-note").children(unreadSummary(value)),
+                h.p
+                  .class("mx-home-note")
+                  .children(
+                    rows.length === 0 && failed
+                      ? "New mail couldn't be loaded. Reload the page to try again."
+                      : unreadSummary(value)
+                  ),
               ],
             })
           : PanelLoading(h, HOME_ROWS)

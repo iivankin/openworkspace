@@ -12,6 +12,7 @@ import { MessageSecurity } from "../../shared/mail-authentication.ts";
 import { baseSubject } from "../../shared/mail.ts";
 import {
   GetConversation,
+  kept,
   MailClient,
   MailDataLayer,
   MailTag,
@@ -32,6 +33,7 @@ import {
 } from "./composer/opening.ts";
 import { sentToast } from "./composer/send.ts";
 import { fullDate } from "./format.ts";
+import { headOfResult } from "./location.ts";
 import { HoldReplyPlace, OpenAtTop } from "./reader-mounts.ts";
 import { LinkDownloads, MessagePrinter, PrintPage } from "./reader-output.ts";
 import {
@@ -340,7 +342,11 @@ function threadOfResult(
     unknown
   >
 ) {
-  return AsyncResult.isSuccess(result) ? threadOf(result.value.pages) : [];
+  // The last answer, also kept by a refresh that failed, as the view shows.
+  return Option.match(AsyncResult.value(result), {
+    onNone: () => [],
+    onSome: ({ pages }) => threadOf(pages),
+  });
 }
 
 export const ReaderNoDeps = Html.component({
@@ -454,7 +460,7 @@ export const ReaderNoDeps = Html.component({
           ),
     RequestedCancelDelete: ($) => $.evolve({ confirmDelete: false }),
     ClickedSendAgain: ($, { id }) => {
-      const { conversation } = $.queries;
+      const conversation = kept($.queries.conversation);
 
       const message = AsyncResult.isSuccess(conversation)
         ? conversation.value.items.find((item) => item.id === id)
@@ -523,7 +529,7 @@ export const ReaderNoDeps = Html.component({
       // Read messages open by default now (the last one) stay open: the
       // sent reply joins below them, and one collapsing then would shorten
       // the page and move the conversation.
-      const kept = openMessages(
+      const stayOpen = openMessages(
         threadOfResult($.queries.conversation),
         $.model,
         $.props.match
@@ -541,7 +547,7 @@ export const ReaderNoDeps = Html.component({
         startedReply: null,
         closedDraft: box ? box.reply.draftId : $.model.closedDraft,
         makingWay: null,
-        kept: (list) => [...new Set([...list, ...kept])],
+        kept: (list) => [...new Set([...list, ...stayOpen])],
       });
     },
     ClosedReply: ($, { draftId }) => {
@@ -591,7 +597,7 @@ export const ReaderNoDeps = Html.component({
     },
     PickedMessageAction: ($, { id, value }) => {
       const next = $.evolve({ menu: null });
-      const { conversation } = $.queries;
+      const conversation = kept($.queries.conversation);
 
       const message = AsyncResult.isSuccess(conversation)
         ? conversation.value.items.find((item) => item.id === id)
@@ -809,7 +815,7 @@ export const ReaderNoDeps = Html.component({
       return row ? $.run(RetryTranslation.make(row.args)) : $.model;
     },
     PressedOriginalShortcut: ($) => {
-      const { conversation } = $.queries;
+      const conversation = kept($.queries.conversation);
 
       if (!AsyncResult.isSuccess(conversation)) return $.model;
 
@@ -848,7 +854,7 @@ export const ReaderNoDeps = Html.component({
   view: (h, model) => {
     const { props } = h;
 
-    return AsyncResult.match(h.queries.conversation, {
+    return AsyncResult.match(kept(h.queries.conversation), {
       onInitial: () => LoadingView(h, props, model),
       onFailure: (failure) => {
         const error = AsyncResult.error(failure);
@@ -1191,9 +1197,7 @@ function savedReplySubscription(
 
 /** The id of the page's saved reply draft, if it has one. */
 function savedReplyId(result: ConversationResult) {
-  const draft = AsyncResult.isSuccess(result)
-    ? result.value.pages[0]?.replyDraft
-    : undefined;
+  const draft = headOfResult(result)?.replyDraft;
 
   return isSavedReply(draft) ? draft.id : null;
 }
@@ -1273,9 +1277,7 @@ function replyBox(
   result: ConversationResult,
   mailbox: (typeof ReaderProps.Type)["mailbox"]
 ) {
-  const head = AsyncResult.isSuccess(result)
-    ? result.value.pages[0]
-    : undefined;
+  const head = headOfResult(result);
 
   return head ? boxOf(model, threadOfResult(result), head, mailbox) : null;
 }

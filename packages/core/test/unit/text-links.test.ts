@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { textLinks } from "../../app/mail/text-links.ts";
+import { textLinks } from "../../app/ui/text-links.ts";
 
 const cases: [string, string[]][] = [
   ["See https://example.com.", ["https://example.com"]],

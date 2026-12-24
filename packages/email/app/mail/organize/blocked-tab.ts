@@ -116,7 +116,7 @@ export const BlockedTabNoDeps = Html.component({
               .class("input")
               .attrs({
                 type: "text",
-                placeholder: "name@example.com or example.com",
+                placeholder: "Address or domain",
                 "aria-label": "Address or domain to block",
                 autocomplete: "off",
               })

@@ -41,24 +41,46 @@ if ("serviceWorker" in navigator) {
 const viewport = window.visualViewport;
 
 if (viewport) {
-  const followKeyboard = () => {
-    // Pinch-zoomed, the viewport shrinks by the zoom, not by a keyboard.
-    const covered =
-      viewport.scale > 1.01
-        ? 0
-        : Math.max(
-            0,
-            window.innerHeight - viewport.height - viewport.offsetTop
-          );
+  let seen = viewport.height;
 
+  const followKeyboard = () => {
+    const shrank = viewport.height < seen;
+    seen = viewport.height;
     const { style } = document.documentElement;
+
+    // Pinch-zoomed, the viewport shrinks by the zoom, not by a keyboard.
+    if (viewport.scale > 1.01) {
+      style.removeProperty("--keyboard");
+      style.removeProperty("--viewport-top");
+      style.removeProperty("--viewport-height");
+
+      return;
+    }
+
+    const covered = Math.max(
+      0,
+      window.innerHeight - viewport.height - viewport.offsetTop
+    );
 
     style.setProperty("--keyboard", `${Math.round(covered)}px`);
     // The part of the page that is on screen: iOS may pan it up to keep a
-    // focused field clear of the keyboard, and the phone's search keeps its
-    // results in this part rather than under the top of the screen.
+    // focused field clear of the keyboard. What covers a phone's screen (the
+    // search, a new message, a dialog) fits in this part.
     style.setProperty("--viewport-top", `${Math.round(viewport.offsetTop)}px`);
     style.setProperty("--viewport-height", `${Math.round(viewport.height)}px`);
+
+    // A dialog that just got shorter keeps the field being filled in sight.
+    const field = document.activeElement;
+
+    if (!shrank || !field?.matches(".dlg input, .dlg textarea")) return;
+    const box = field.getBoundingClientRect();
+
+    if (
+      box.top < viewport.offsetTop ||
+      box.bottom > viewport.offsetTop + viewport.height
+    ) {
+      field.scrollIntoView({ block: "center" });
+    }
   };
 
   viewport.addEventListener("resize", followKeyboard);

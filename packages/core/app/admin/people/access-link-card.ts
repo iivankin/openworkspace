@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { CopyButton } from "../../ui/copy-button.ts";
@@ -6,6 +8,16 @@ const timeFormat = new Intl.DateTimeFormat("en", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+
+/** The link is shown once, so it is brought into sight when it appears. */
+const ShowLink = Mount.make(
+  "admin/ShowLink",
+  { args: {} },
+  (card: HTMLElement) =>
+    Effect.sync(() => card.scrollIntoView({ block: "nearest" })).pipe(
+      Effect.as(Component.noop)
+    )
+);
 
 /**
  * A one-time link to share with someone over a channel you trust: an
@@ -23,6 +35,7 @@ export const AccessLinkCard = <M>(
 ) =>
   h.section
     .class("card3 access-link")
+    .onMount(ShowLink({}))
     .attr(
       "aria-label",
       options.kind === "invitation" ? "Invitation link" : "Recovery link"

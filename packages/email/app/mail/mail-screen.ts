@@ -22,6 +22,7 @@ import type {
 import {
   GetConversation,
   GetFolders,
+  kept,
   ListConversations,
   ListMailboxes,
   MailDataLayer,
@@ -295,7 +296,7 @@ function readCommand(
   isRead: boolean
 ) {
   const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-  const { conversation } = $.queries;
+  const conversation = kept($.queries.conversation);
   const rows = rowsOfResult($.queries.list);
   const head = headOfResult(conversation);
 
@@ -713,7 +714,7 @@ export const MailScreenNoDeps = MailScreenDef.make({
     // Issued here, so it finishes when the reader closes.
     RequestedReaderModuleAction: ($, { actionId, messageId, attachmentId }) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
-      const { conversation } = $.queries;
+      const conversation = kept($.queries.conversation);
 
       const args =
         r.mailboxId !== null && AsyncResult.isSuccess(conversation)
@@ -782,10 +783,16 @@ export const MailScreenNoDeps = MailScreenDef.make({
   },
   view: (h, model) => {
     const r = resolve(h.props, h.queries.mailboxes, h.queries.folders);
-    const { conversation } = h.queries;
+    const conversation = kept(h.queries.conversation);
+
+    // Without the mailboxes there is nothing to read: a phone shows the list,
+    // which says why and has Retry.
+    const reading =
+      r.conversationId !== null &&
+      !AsyncResult.isFailure(kept(h.queries.mailboxes));
 
     return h.div
-      .class("mx-screen", r.conversationId !== null && "reading")
+      .class("mx-screen", reading && "reading")
       .style({
         "--accent": accentOf(r.mailbox ?? undefined),
         "--accent-soft": `color-mix(in srgb, ${accentOf(r.mailbox ?? undefined)} 12%, white)`,
@@ -830,12 +837,13 @@ export const MailScreenNoDeps = MailScreenDef.make({
                   userName: h.props.userName,
                   now: h.props.now,
                 })
-              : h.div
-                  .class("mx-reader-empty")
-                  .children(
-                    h.span.class("empty-icon").children(Icon(h, Mail)),
-                    h.p("Pick a conversation to read it here.")
-                  )
+              : !reading &&
+                  h.div
+                    .class("mx-reader-empty")
+                    .children(
+                      h.span.class("empty-icon").children(Icon(h, Mail)),
+                      h.p("Pick a conversation to read it here.")
+                    )
           ),
         MailNotices(h, { key: "notices" }),
         r.mailbox &&

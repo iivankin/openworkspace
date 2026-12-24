@@ -89,6 +89,7 @@ import {
   took,
 } from "./files.ts";
 import type { FileIntent } from "./files.ts";
+import { RetryNavigation } from "./leave.ts";
 import {
   holdsOnlyOpening,
   loadsSaved,
@@ -1034,7 +1035,7 @@ export const ComposerNoDeps = ComposerDef.make({
         (attempt._tag === "Go" || keepsWindow(attempt, props))
       ) {
         return $.evolve({ passing: true }).run(
-          Router.Retry.make({ attempt }).pipe(
+          RetryNavigation.make({ attempt }).pipe(
             Command.map((outcome) =>
               outcome === "blocked"
                 ? ComposerMessage.PassedNavigation()

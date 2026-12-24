@@ -5,6 +5,7 @@ import {
   Deferred,
   Effect,
   Layer,
+  Option,
   Predicate,
   Queue,
   Schedule,
@@ -336,7 +337,12 @@ const presenceOf = ($: {
 
 const mailboxIdsOf = (
   result: AsyncResult.AsyncResult<readonly { readonly id: string }[], unknown>
-) => (AsyncResult.isSuccess(result) ? result.value.map((item) => item.id) : []);
+) =>
+  // A refresh of the list that failed closes no socket.
+  Option.match(AsyncResult.value(result), {
+    onNone: () => [],
+    onSome: (mailboxes) => mailboxes.map((item) => item.id),
+  });
 
 /**
  * Mail's background: a socket per mailbox the person can open, while they

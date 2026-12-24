@@ -4,14 +4,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { DatabaseBackup } from "lucide";
 
 import type { BackupStatus } from "../../shared/api/groups/admin-workspace.ts";
 import { CoreClient } from "../services/core-client.ts";
 import {
   Banner,
   Chip,
-  EmptyState,
   Facts,
   LoadFailed,
   LoadingRows,
@@ -125,12 +123,16 @@ export const BackupsSectionNoDeps = Html.component({
 });
 
 const off = (h: Html.H<typeof BackupsMessage.Type>) =>
-  EmptyState(h, {
-    icon: DatabaseBackup,
-    title: "Backups are off",
-    detail:
-      "Deploy with OpenWorkspace({ backups: {} }) to keep a daily snapshot in a bucket of its own.",
-  });
+  h.div
+    .class("dashed")
+    .children(
+      h.p.children(
+        h.b("Backups are off"),
+        "Deploy with ",
+        h.code("OpenWorkspace({ backups: {} })"),
+        " to keep a daily snapshot in a bucket of its own."
+      )
+    );
 
 function backupsView(
   h: Html.H<typeof BackupsMessage.Type>,

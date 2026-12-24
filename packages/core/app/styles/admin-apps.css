@@ -17,6 +17,10 @@
   margin-top: 0;
 }
 .sections-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
   color: var(--cobalt);
   font-weight: 600;
   font-size: 13.5px;
@@ -198,6 +202,7 @@ textarea.input {
 }
 .radio-card {
   display: grid;
+  align-content: start;
   gap: 3px;
   text-align: left;
   padding: 12px 14px;
@@ -396,12 +401,17 @@ textarea.input {
   display: none;
 }
 .advanced > summary::before {
-  content: "▸";
-  color: var(--ink-3);
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 0 1px;
+  border: solid var(--ink-2);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(-45deg);
   transition: transform 0.15s;
 }
 .advanced[open] > summary::before {
-  transform: rotate(90deg);
+  transform: translateY(-3px) rotate(45deg);
 }
 .advanced > summary small {
   color: var(--ink-2);
@@ -559,6 +569,10 @@ textarea.input {
 }
 .secret-details dd {
   margin: 0;
+}
+/* As far from the details as they are from each other. */
+.secret-details + .secret-label {
+  margin: -2px 0 -8px;
 }
 .secret-dlg footer {
   display: flex;

@@ -1,5 +1,10 @@
 /** The reader's parts: its bar, the side panel, the loading view and a message. */
-import { ConfirmDialog, Icon, moduleExtensions } from "@open-workspace/core/ui";
+import {
+  ConfirmDialog,
+  Icon,
+  linkedText,
+  moduleExtensions,
+} from "@open-workspace/core/ui";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Mount } from "effect/ui";
@@ -13,6 +18,7 @@ import {
   Download,
   Ellipsis,
   FileText,
+  Folder,
   Forward,
   FolderInput,
   Globe,
@@ -67,7 +73,6 @@ import type {
   TranslationEntry,
 } from "./reader-schema.ts";
 import { senderSafetyEntries, senderSafetyPanel } from "./sender-safety.ts";
-import { textLinks } from "./text-links.ts";
 import {
   BROWSER_LANGUAGE,
   languageChoices,
@@ -172,7 +177,11 @@ export function ReaderBar(
       .filter(
         (folder) => folder.kind === "custom" && folder.id !== props.folder
       )
-      .map((folder) => ({ value: folder.id, label: folder.name })),
+      .map((folder) => ({
+        value: folder.id,
+        label: folder.name,
+        icon: Folder,
+      })),
   ].filter((item) => item.value !== props.folder);
 
   const more = [
@@ -336,28 +345,20 @@ function attachmentHref(
   return `/api/mail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachment.id)}?mailboxId=${encodeURIComponent(mailboxId)}`;
 }
 
-function linkified(h: H, text: string) {
-  if (!/https?:\/\//iu.test(text)) return [text];
-  const parts = [];
-  let last = 0;
-
-  for (const { index, url } of textLinks(text)) {
-    parts.push(
-      text.slice(last, index),
-      h.a
-        .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
-        .children(url)
-    );
-    last = index + url.length;
-  }
-
-  parts.push(text.slice(last));
-
-  return parts;
-}
-
 const mediaType = (contentType: string) =>
   (contentType.split(";")[0] ?? "").trim().toLowerCase();
+
+const isCalendarFile = (file: MessageAttachment) =>
+  ["text/calendar", "application/ics"].includes(mediaType(file.contentType));
+
+/** An invitation comes as a nameless part of the text (stored as "attachment") and again as a file: only the file is listed. */
+const repeatsInvitation = (
+  file: MessageAttachment,
+  all: readonly MessageAttachment[]
+) =>
+  file.filename === "attachment" &&
+  isCalendarFile(file) &&
+  all.some((other) => other.filename !== "attachment" && isCalendarFile(other));
 
 /** Other modules' cards: for a message's parts, each once for its first part (`email.messageCards`), then those on every message (`email.everyMessageCards`). */
 function messageCards(h: H, mailboxId: string, message: MessageDetail) {
@@ -874,7 +875,9 @@ export function MessageView(
     .children(initials(name));
 
   const files = message.attachments.filter(
-    (file) => file.disposition === "attachment" || file.contentId === null
+    (file) =>
+      (file.disposition === "attachment" || file.contentId === null) &&
+      !repeatsInvitation(file, message.attachments)
   );
 
   if (!options.open) {
@@ -1078,6 +1081,7 @@ export function MessageView(
           ...extraEntries.map((entry) => ({
             value: entry.id,
             label: entryLabel(entry, context),
+            icon: entry.icon,
           })),
           ...moduleExtensions("email.messageActions").map((action) => ({
             value: `module:${action.id}`,
@@ -1158,7 +1162,7 @@ export function MessageView(
               "lang",
               shownText === null ? undefined : options.translation?.language
             )
-            .children(...linkified(h, shownText ?? body.value)),
+            .children(...linkedText(h, shownText ?? body.value)),
     quoteText &&
       h.button
         .class("mx-quote-toggle")
@@ -1176,7 +1180,7 @@ export function MessageView(
       !quoteInBody &&
       h.blockquote
         .class("mx-text mx-quoted")
-        .children(...linkified(h, quoteText)),
+        .children(...linkedText(h, quoteText)),
     files.length > 0 &&
       h.ul
         .class("mx-files")

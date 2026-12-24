@@ -221,7 +221,6 @@
 .mx-pill-n {
   font-size: 12px;
   font-weight: 600;
-  opacity: 0.8;
 }
 
 .mx-tools {
@@ -309,6 +308,19 @@
 .mx-selcount {
   font-weight: 600;
   padding: 0 6px;
+}
+/* Phones: every action on one line, and the number alone, read out in full. */
+@media (max-width: 760px) {
+  .mx-selcount > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .mx-selbar .mx-icon-btn {
+    min-width: 38px;
+  }
 }
 .mx-grow {
   flex: 1;
@@ -700,6 +712,11 @@
   .mx-msg-head > .mx-msg-who {
     grid-area: 1 / 2 / 2 / 4;
   }
+  /* The name and address first; badges that don't fit beside them go under. */
+  .mx-who-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   .mx-msg-head > time {
     grid-area: 2 / 2;
     /* In line with the sender's name, past the button's own padding. */
@@ -731,6 +748,8 @@
   flex: 1;
   min-width: 0;
   display: grid;
+  /* Long recipients shorten, rather than run under Reply and More. */
+  grid-template-columns: minmax(0, 1fr);
   /* A button's own, set so the loading header's (a div) lines up with it. */
   padding: 1px 6px;
   text-align: left;
@@ -785,6 +804,8 @@
   color: var(--accent);
 }
 .mx-badge.is-via {
+  /* It shortens along with the sender's name, never pushes it out. */
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1173,7 +1194,7 @@
   .mx-fab {
     position: fixed;
     right: 17px;
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 66px + 14px);
+    bottom: calc(var(--tab-bar) + 14px);
     width: 56px;
     height: 56px;
     padding: 0;
@@ -1189,7 +1210,11 @@
   .mx-screen.reading .mx-reader-pane {
     display: block;
     position: fixed;
-    inset: 0;
+    /* In the part of the page above the on-screen keyboard, so a reply and its
+       Send can scroll into sight; the shadow covers the page behind below it. */
+    inset: var(--viewport-top, 0px) 0 auto;
+    height: var(--viewport-height, 100%);
+    box-shadow: 0 30vh 0 var(--surface);
     z-index: 40;
     background: var(--surface);
     animation: mx-slide 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1202,13 +1227,14 @@
     display: none;
   }
   .mx-doc {
-    padding: 18px 16px 48px;
+    padding: 18px 16px calc(48px + env(safe-area-inset-bottom));
   }
   .mx-subject {
     font-size: 21px;
   }
+  /* Above the new message button, not over it. */
   .mx-notices {
-    bottom: 96px;
+    bottom: calc(var(--tab-bar) + 82px);
   }
 }
 @keyframes mx-slide {
@@ -2043,6 +2069,12 @@ b.grow {
   width: 18px;
   height: 18px;
 }
+/* A phone's dialog scrolls whole, not the list in it. */
+@media (max-width: 760px) {
+  .mx-org-list {
+    max-height: none;
+  }
+}
 @media (max-width: 760px) {
   .mx-faces-more {
     flex: none;
@@ -2148,6 +2180,7 @@ b.grow {
     bottom: 0;
     width: 100%;
     max-height: 70dvh;
+    padding-bottom: env(safe-area-inset-bottom);
     border-radius: 24px 24px 0 0;
     z-index: 45;
   }

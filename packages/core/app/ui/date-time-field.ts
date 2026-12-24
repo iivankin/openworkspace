@@ -39,6 +39,9 @@ export function splitLocal(value: LocalDateTime) {
   return { day: match[1] ?? "", time: match[2] ?? "" };
 }
 
+/** The kit's number for the first day of the week. */
+const weekStarts = { sunday: 0, monday: 1 } as const;
+
 const DateTimeFieldProps = Schema.Struct({
   /** The date input's id, for the form's `<label for>`. */
   id: Schema.String,
@@ -54,6 +57,10 @@ const DateTimeFieldProps = Schema.Struct({
   invalid: Schema.optional(Schema.Boolean),
   /** Just the day (an all-day event's): the time input is left out and the time kept. */
   dateOnly: Schema.optional(Schema.Boolean),
+  /** It always has a date and time: no Clear. */
+  required: Schema.optional(Schema.Boolean),
+  /** The first day of its weeks; the locale's when left out. */
+  weekStart: Schema.optional(Schema.Literals(["monday", "sunday"])),
 });
 
 const DateTimeFieldMessage = UiSchema.TaggedEnum({
@@ -147,6 +154,10 @@ const DateTimeFieldComponent = Html.component({
           month: model.month,
           today: model.today,
           disabled,
+          firstDayOfWeek:
+            props.weekStart === undefined
+              ? undefined
+              : weekStarts[props.weekStart],
         },
         onEmit: {
           Picked: ({ date }) => DateTimeFieldMessage.PickedDate({ date }),
@@ -271,6 +282,7 @@ const DateTimeFieldComponent = Html.component({
         }),
       parts !== null &&
         props.dateOnly !== true &&
+        props.required !== true &&
         h.button
           .class("dt-clear")
           .attrs({ type: "button", "aria-label": `Clear the ${name}` })
@@ -285,7 +297,7 @@ const DateTimeFieldComponent = Html.component({
  * A date and a time: the date typed or picked from a calendar popover, the
  * time typed (in the locale's spelling), both in this browser's time zone.
  * Empty shows `placeholder`, never a made-up date, and a set value can be
- * cleared. The value is a `LocalDateTime` ("" for none); a newly picked day
+ * cleared unless it's `required`. The value is a `LocalDateTime` ("" for none); a newly picked day
  * keeps the time already chosen, else `defaultTime` (09:00).
  */
 export const DateTimeField = <M>(
@@ -302,6 +314,8 @@ export const DateTimeField = <M>(
     readonly disabled?: boolean | undefined;
     readonly invalid?: boolean | undefined;
     readonly dateOnly?: boolean | undefined;
+    readonly required?: boolean | undefined;
+    readonly weekStart?: "monday" | "sunday" | undefined;
   }
 ) =>
   DateTimeFieldComponent(h, {
@@ -316,6 +330,8 @@ export const DateTimeField = <M>(
       disabled: options.disabled,
       invalid: options.invalid,
       dateOnly: options.dateOnly,
+      required: options.required,
+      weekStart: options.weekStart,
     },
     onEmit: {
       Changed: ({ value }) => options.onChange(value),

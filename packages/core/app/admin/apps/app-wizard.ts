@@ -1,9 +1,9 @@
-import { Option, Schema, Struct } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FormFocusInvalid, RadioGroup } from "effect/ui/kit";
-import { Check } from "lucide";
+import { Check, ChevronLeft } from "lucide";
 
 import { SamlMetadataDraft } from "../../../shared/api/groups/admin-apps.ts";
 import { Icon } from "../../components/icon.ts";
@@ -58,6 +58,16 @@ import type { OidcEdits, SamlEdits } from "./forms.ts";
 const AppNavigation = Router.navigable(AppRoute);
 
 const WizardForm = Html.ref("AppWizardForm", "form");
+
+/** The second step is read from its top, not from where "Add app" was pressed. */
+const ShowSecondStep = Mount.make(
+  "admin/ShowSecondStep",
+  { args: {} },
+  (header: HTMLElement) =>
+    Effect.sync(() => header.scrollIntoView({ block: "center" })).pipe(
+      Effect.as(Component.noop)
+    )
+);
 
 const MetadataMode = Schema.Literals(["url", "xml"]);
 
@@ -410,7 +420,9 @@ export const AppWizard = Html.component({
 
           return h.div.class("apps-page").children(
             h.header
+              .key("added")
               .class("ph")
+              .onMount(ShowSecondStep({}))
               .children(
                 h.h1(`${created.name} added`),
                 h.p
@@ -470,13 +482,13 @@ export const AppWizard = Html.component({
             h.header.class("ph").children(
               h.a
                 .class("sections-back-link")
-                .attr(
-                  "href",
-                  AppRoute.AdminSection.href({
+                .attrs({
+                  "aria-label": "Back to Apps",
+                  href: AppRoute.AdminSection.href({
                     params: { section: "sso-applications" },
-                  })
-                )
-                .children("‹ Apps"),
+                  }),
+                })
+                .children(Icon(h, ChevronLeft), "Apps"),
               h.h1("Add an app"),
               h.p
                 .class("lede")

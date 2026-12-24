@@ -212,12 +212,26 @@
   font-size: 14.5px;
   color: var(--ink);
 }
+/* The caret and the label show the field in use; a ring would be cut off by the row. */
+.cx-input:focus-visible {
+  outline: none;
+}
+.cx-field:focus-within .cx-label {
+  color: var(--cobalt);
+}
 .cx-field.is-invalid .cx-input,
 .cx-input.is-invalid {
   color: var(--warn);
 }
+/* After a chip, the empty field keeps to its line. */
+.cx-chip ~ .cx-input:not(:focus) {
+  min-width: 40px;
+}
 .cx-subject .cx-input {
   font-weight: 600;
+}
+.cx-subject .cx-input::placeholder {
+  font-weight: 400;
 }
 .cx-subject .cx-input[readonly] {
   color: var(--ink-2);
@@ -311,7 +325,8 @@
   padding: 6px 12px;
   display: grid;
   gap: 4px;
-  max-height: 150px;
+  /* Three files whole; more scroll, the fourth cut to show it. */
+  max-height: 166px;
   overflow: auto;
   border-top: 1px solid var(--line);
 }
@@ -387,6 +402,12 @@
   color: var(--warn);
   white-space: normal;
 }
+/* Keys and dragged files are for a computer. */
+@media (pointer: coarse) {
+  .cx-status.is-hint {
+    visibility: hidden;
+  }
+}
 .cx-grow {
   flex: 1;
 }
@@ -453,14 +474,23 @@
   .cx-dock {
     right: 12px;
     left: 12px;
-    bottom: calc(84px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tab-bar) + 14px);
     max-width: none;
     flex-direction: column;
     align-items: stretch;
   }
+  /* In the part of the page above the on-screen keyboard, so Send stays in sight. */
   .cx-dock.has-open {
-    inset: 0;
+    inset: var(--viewport-top, 0px) 0 auto;
+    height: var(--viewport-height, 100dvh);
     z-index: 70;
+  }
+  /* The page behind mustn't show around it while the keyboard moves. */
+  .cx-dock.has-open::before {
+    content: "";
+    position: absolute;
+    inset: -100vh 0;
+    background: var(--surface);
   }
   .cx-dock.has-open .cx-slot.is-min {
     display: none;
@@ -477,16 +507,34 @@
   }
   .cx-window {
     width: 100%;
-    height: 100dvh;
+    height: 100%;
     margin: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+  /* Clear of the screen's round corners and home indicator, unless the keyboard covers them. */
+  .cx-window .cx-foot {
+    padding-bottom: max(
+      10px,
+      calc(env(safe-area-inset-bottom) - var(--keyboard, 0px))
+    );
   }
   .cx-minimize {
     display: none;
   }
   .cx-label {
     width: 52px;
+  }
+  /* Room for an address beside Cc, Bcc and Reply-to. */
+  .cx-row > .cx-field {
+    padding-right: 4px;
+  }
+  .cx-row-actions {
+    gap: 0;
+    padding-right: 12px;
+  }
+  .cx-row-actions .cx-link {
+    padding-inline: 5px;
   }
   .cx-suggest {
     left: 12px;

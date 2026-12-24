@@ -142,6 +142,13 @@ test("connected apps stays usable when the directory fails", () => {
   return playApp({ url: "/admin/people", api }, (play) =>
     Effect.gen(function* () {
       yield* play.expect(text("Couldn't load people")).toExist();
+      yield* play
+        .expect(
+          text(
+            "Couldn't reach the workspace. Check your connection and try again."
+          )
+        )
+        .toExist();
       const failed = api.requests("GET", "/api/admin/state").length;
 
       yield* follow(

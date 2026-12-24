@@ -13,6 +13,7 @@ import {
 import { Html } from "effect/ui/html";
 import { FormFocusInvalid, Switch, ToastProvider } from "effect/ui/kit";
 import {
+  ChevronLeft,
   KeyRound,
   Link2Off,
   Monitor,
@@ -798,7 +799,7 @@ const backLink = (h: Html.H<Msg>) =>
   h.a
     .class("back-to-list")
     .attr("href", AppRoute.AdminSection.href({ params: { section: "people" } }))
-    .children("Back to list");
+    .children(Icon(h, ChevronLeft), "Back to list");
 
 const statusLabel = (person: AdminUser) =>
   person.status === "invited"
