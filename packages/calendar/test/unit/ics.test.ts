@@ -331,6 +331,22 @@ describe("reading events", () => {
     expect(readCalendar(text)).toBeNull();
   });
 
+  it("reads an all-day event that ends on its own day as a day long", () => {
+    const read = readCalendar(
+      calendar(
+        ...vevent(
+          "UID:1",
+          "DTSTART;VALUE=DATE:20261224",
+          "DTEND;VALUE=DATE:20261224"
+        )
+      )
+    );
+
+    expect(
+      read?.events.map((event) => [iso(event.start), iso(event.end)])
+    ).toEqual([["2026-12-24T00:00:00.000Z", "2026-12-25T00:00:00.000Z"]]);
+  });
+
   it("unfolds folded lines", () => {
     const read = readCalendar(
       calendar(
@@ -499,7 +515,7 @@ describe("writing events", () => {
     );
   });
 
-  it("writes a one-off timed event in UTC and an all-day one as dates", () => {
+  it("writes a one-off timed event in its zone and an all-day one as dates", () => {
     const lines = writeCalendar([
       {
         ...event,
@@ -527,12 +543,76 @@ describe("writing events", () => {
       .filter((line) => line.startsWith("DTSTART") || line.startsWith("DTEND"));
 
     expect(lines).toEqual([
-      "DTSTART:20261207T080000Z",
-      "DTEND:20261207T081500Z",
+      "DTSTART:20250330T020000",
+      "DTSTART:20251026T030000",
+      "DTSTART;TZID=Europe/Berlin:20261207T090000",
+      "DTEND;TZID=Europe/Berlin:20261207T091500",
       "DTSTART;VALUE=DATE:20261224",
       "DTEND;VALUE=DATE:20261226",
     ]);
   });
+
+  it.each([
+    [
+      "an all-day event's 9:00 on the day",
+      ";VALUE=DATE:20261224",
+      "PT9H",
+      [-540],
+      "TRIGGER:PT540M",
+    ],
+    [
+      "an all-day event's 9:00 the day before",
+      ";VALUE=DATE:20261224",
+      "-PT15H",
+      [900],
+      "TRIGGER:-PT900M",
+    ],
+    [
+      "an all-day event's at midnight",
+      ";VALUE=DATE:20261224",
+      "PT0S",
+      [0],
+      "TRIGGER:-PT0M",
+    ],
+    [
+      "an all-day event's after its day",
+      ";VALUE=DATE:20261224",
+      "P1D",
+      [],
+      undefined,
+    ],
+    [
+      "a timed event's after its start",
+      ":20261224T100000Z",
+      "PT9H",
+      [],
+      undefined,
+    ],
+  ])(
+    "keeps the alert, if it has a use: %s",
+    (_, start, trigger, reminders, written) => {
+      const [read] =
+        readCalendar(
+          calendar(
+            ...vevent(
+              "UID:a",
+              `DTSTART${start}`,
+              "BEGIN:VALARM",
+              "ACTION:DISPLAY",
+              `TRIGGER:${trigger}`,
+              "END:VALARM"
+            )
+          )
+        )?.events ?? [];
+
+      expect(read?.reminders).toEqual(reminders);
+      expect(
+        writeCalendar([{ ...event, ...read }])
+          .split("\r\n")
+          .find((line) => line.startsWith("TRIGGER"))
+      ).toBe(written);
+    }
+  );
 });
 
 describe("a changed occurrence's RECURRENCE-ID", () => {
@@ -620,6 +700,43 @@ describe("vtimezone", () => {
       ],
     ],
   ];
+
+  it.each([
+    // The rules of 2007 for what's after them, the changes before one by one.
+    [
+      "America/New_York",
+      "2006-06-01",
+      "2009-06-01",
+      [
+        "DTSTART:20050403T020000",
+        "DTSTART:20051030T020000",
+        "DTSTART:20060402T020000",
+        "DTSTART:20061029T020000",
+        "DTSTART:20070311T020000",
+        "DTSTART:20071104T020000",
+        "DTSTART:20080309T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+        "DTSTART:20081102T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+      ],
+    ],
+    // On +0400 when the first is, for good on +0300 a year later.
+    [
+      "Europe/Moscow",
+      "2013-06-01",
+      "2026-06-01",
+      ["DTSTART:19700101T000000", "DTSTART:20141026T020000"],
+    ],
+  ])(
+    "gives %s from %s to %s its changes between",
+    (zone, from, to, expected) => {
+      expect(
+        vtimezone(zone, Date.parse(from), Date.parse(to)).filter((line) =>
+          /^(?:DTSTART|RRULE)/u.test(line)
+        )
+      ).toEqual(expected);
+    }
+  );
 
   for (const [zone, from, expected] of cases) {
     it(`gives ${zone} around ${from} its changes`, () => {

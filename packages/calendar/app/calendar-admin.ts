@@ -61,7 +61,7 @@ const closed = {
 } satisfies typeof Model.Type;
 
 const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
+  `${count}\u00A0${count === 1 ? one : many}`;
 
 /**
  * Administration → Calendars: everyone who opened the calendar, what they

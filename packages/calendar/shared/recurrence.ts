@@ -559,6 +559,8 @@ export function* occurrenceStarts(
   to: number,
   from = Number.NEGATIVE_INFINITY
 ) {
+  if (event.start >= to) return;
+
   const { rule, timeZone } = event;
   const start = wallClock(event.start, timeZone);
   const time = { hour: start.hour, minute: start.minute, second: start.second };

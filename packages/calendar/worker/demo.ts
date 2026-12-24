@@ -3,6 +3,7 @@ import type { Database } from "@open-workspace/core/module";
 import { users } from "@open-workspace/core/schema";
 import { eq } from "drizzle-orm";
 
+import { defaultBusy, defaultReminders } from "../shared/module.ts";
 import { DAY_MS } from "../shared/time.ts";
 import { newUid } from "./events.ts";
 import { sendingMailboxes } from "./mail.ts";
@@ -92,7 +93,8 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
       description: fields.description ?? "",
       location: fields.location ?? "",
       lastEndAt: lastEnd(values),
-      reminders: fields.allDay ? [] : [10],
+      busy: defaultBusy(fields.allDay ?? false),
+      reminders: defaultReminders(fields.allDay ?? false),
       organizer: fields.guests ? organizer : null,
       attendees: (fields.guests ?? []).map((name, index) => ({
         address: `${name.toLowerCase().split(" ")[0]}@${domain}`,

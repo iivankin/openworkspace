@@ -67,6 +67,15 @@ const feed = async (path: string) => {
   };
 };
 
+/** The same as the signed-in person. */
+const feedAs = async (path: string) => {
+  const response = await worker.fetch(`${ORIGIN}${path}`, {
+    headers: { cookie },
+  });
+
+  return { status: response.status, text: await response.text() };
+};
+
 describe("a subscription link", () => {
   it("serves the calendar's events without the people in them", async () => {
     const started = await call<{ url: string }>(
@@ -108,7 +117,72 @@ describe("a subscription link", () => {
   });
 });
 
+describe("exporting a calendar", () => {
+  it("keeps its events' reminders and guests", async () => {
+    const { status, text } = await feedAs(
+      `/api/calendar/calendars/${calendarId}/export`
+    );
+
+    expect(status).toBe(200);
+    expect(text).toContain("SUMMARY:Design review");
+    expect(text).toContain("TRIGGER:-PT10M");
+    expect(text.replaceAll("\r\n ", "")).toContain("zoe@partner.example");
+  });
+});
+
 describe("importing a file", () => {
+  it("reads times in no zone where the person is", async () => {
+    const zone = (timeZone: string) =>
+      call(cookie, "/api/calendar/preferences", {
+        method: "PUT",
+        body: { timeZone },
+      });
+
+    expect((await zone("Europe/Berlin")).status).toBe(200);
+
+    const imported = await call(
+      cookie,
+      `/api/calendar/calendars/${calendarId}/import`,
+      {
+        method: "POST",
+        body: {
+          ics: [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//School//EN",
+            "BEGIN:VEVENT",
+            "UID:lesson@school.example",
+            "DTSTAMP:20270101T000000Z",
+            "DTSTART:20270322T090000",
+            "DTEND:20270322T100000",
+            "RRULE:FREQ=WEEKLY;COUNT=2",
+            "SUMMARY:Lesson",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+          ].join("\r\n"),
+        },
+      }
+    );
+
+    expect(imported.body).toMatchObject({ added: 1, skipped: [] });
+
+    // 9:00 in Berlin each week, also after the clocks change on 28 March.
+    const first = Date.UTC(2027, 2, 22, 8);
+
+    expect(
+      (await occurrences(cookie, first - DAY, first + 8 * DAY)).map((item) => [
+        item.title,
+        item.start,
+        item.end,
+      ])
+    ).toEqual([
+      ["Lesson", first, first + HOUR],
+      ["Lesson", first + 7 * DAY - HOUR, first + 7 * DAY],
+    ]);
+    expect((await zone("UTC")).status).toBe(200);
+  });
+
   const file = (summary: string) =>
     [
       "BEGIN:VCALENDAR",

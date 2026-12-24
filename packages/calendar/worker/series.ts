@@ -5,7 +5,15 @@ import {
   shiftRule,
   startsBetween,
 } from "../shared/recurrence.ts";
-import { clockDelta, DAY_MS, moveOnClock, wallClock } from "../shared/time.ts";
+import {
+  clockDelta,
+  DAY_MS,
+  fromWallClockMs,
+  moveOnClock,
+  wallClock,
+  wallClockMs,
+  zonedToUtc,
+} from "../shared/time.ts";
 import type { EventRow } from "./schema.ts";
 
 /**
@@ -24,7 +32,7 @@ export type Change = { readonly before: Rows; readonly after: Rows };
 export const masterOf = (rows: Rows) =>
   rows.find((row) => row.recurrenceId === 0);
 
-/** What a series is checked and expanded with: the start's zone, or UTC for all-day. */
+/** What a series is checked and expanded with. */
 export function recurring(
   event: Pick<EventRow, "startAt" | "timeZone" | "allDay">,
   rrule: string
@@ -35,7 +43,7 @@ export function recurring(
 
   return {
     start: event.startAt,
-    timeZone: event.allDay ? "UTC" : event.timeZone,
+    timeZone: event.timeZone,
     rule: parsed.rule,
   };
 }
@@ -53,6 +61,13 @@ export function lastEnd(
   return last === null ? null : last + (event.endAt - event.startAt);
 }
 
+/** Whether an event (all of a series) is over: that it's off is news to no one. */
+export function isOver(event: Parameters<typeof lastEnd>[0]) {
+  const end = lastEnd(event);
+
+  return end !== null && end <= Date.now();
+}
+
 /** Whether `occurrence` is one of the series' starts, as the calendar shows them. */
 export function holds(master: EventRow, occurrence: number) {
   if (master.exdates.includes(occurrence) || master.rrule === null) {
@@ -68,40 +83,63 @@ export function holds(master: EventRow, occurrence: number) {
 }
 
 /** Where an occurrence is on the calendar: its own row's time once changed. */
-export type Shown = { readonly start: number; readonly end: number };
+export type Shown = {
+  readonly start: number;
+  readonly end: number;
+  readonly allDay: boolean;
+  readonly timeZone: string;
+};
 
-/** The zone an event's clock runs in: UTC for a whole day. */
-export const clockZone = (event: Pick<EventRow, "allDay" | "timeZone">) =>
-  event.allDay ? "UTC" : event.timeZone;
+/** The day a time falls on, on its event's clock, as that clock's midnight. */
+const clockDay = (clockMs: number) => Math.floor(clockMs / DAY_MS) * DAY_MS;
 
 /**
  * A change made on `shown`, carried to the series: it moves by as much as
  * the occurrence did on the clock (they may be on two sides of a clock
- * change), and lasts as much longer or shorter.
+ * change). Made all-day or timed, it's at the time it was given, and only
+ * its day moves along. It lasts as long as it was given, or, when that
+ * wasn't changed, as long as it did.
  */
 export function seriesTimes(
   master: Pick<EventRow, "startAt" | "endAt" | "allDay" | "timeZone">,
   shown: Shown,
-  change: Shown & Pick<EventRow, "allDay" | "timeZone">,
+  change: Shown,
   from: number = master.startAt
 ) {
-  const before = clockZone(master);
-  const after = clockZone(change);
+  const before = master.timeZone;
+  const after = change.timeZone;
 
-  const start = moveOnClock(
-    from,
-    clockDelta(shown.start, before, change.start, after),
-    before,
-    after
-  );
+  const alike =
+    shown.allDay === master.allDay && change.allDay === master.allDay;
 
-  const length =
-    master.endAt -
-    master.startAt +
-    (change.end - change.start) -
-    (shown.end - shown.start);
+  const clock = (ms: number, zone: string) => wallClockMs(wallClock(ms, zone));
 
-  return { start, end: start + length };
+  const start = alike
+    ? moveOnClock(
+        from,
+        clockDelta(shown.start, before, change.start, after),
+        before,
+        after
+      )
+    : zonedToUtc(
+        fromWallClockMs(
+          clockDay(clock(from, before)) -
+            clockDay(clock(shown.start, shown.timeZone)) +
+            clock(change.start, after)
+        ),
+        after
+      );
+
+  const length = change.end - change.start;
+
+  return {
+    start,
+    end:
+      start +
+      (alike && length === shown.end - shown.start
+        ? master.endAt - master.startAt
+        : length),
+  };
 }
 
 /** A series' rule ended just before `occurrence`: the "this and following" split. */
@@ -134,6 +172,27 @@ export function restOfRule(
   });
 }
 
+/** A rule's days, whenever it ends. */
+function daysOf(rrule: string | null) {
+  const parsed = rrule === null ? null : parseRule(rrule);
+
+  return parsed === null || "error" in parsed
+    ? rrule
+    : formatRule({ ...parsed.rule, count: null, until: null });
+}
+
+/**
+ * Whether a series that starts when it did is on other days, or on another
+ * zone's clock, where it's elsewhere after the next clock change. One that
+ * only ends sooner or later is on the same.
+ */
+export const otherDays = (
+  was: Pick<EventRow, "rrule" | "timeZone">,
+  now: Pick<EventRow, "rrule" | "timeZone">
+) =>
+  daysOf(was.rrule) !== daysOf(now.rrule) ||
+  (now.rrule !== null && was.timeZone !== now.timeZone);
+
 /**
  * A series' rule and exceptions once it starts at `to` instead of `from`
  * (its first start, or the occurrence it goes on from). `wanted` is the rule
@@ -149,16 +208,14 @@ function carried(
   from: number = row.startAt,
   rest: string | null = wanted
 ) {
-  const before = clockZone(row);
-  const after = clockZone(to);
+  const before = row.timeZone;
+  const after = to.timeZone;
   const same = wanted === row.rrule;
 
   const moved =
-    !same ||
     to.startAt !== from ||
     to.allDay !== row.allDay ||
-    // On another zone's clock it's elsewhere after the next clock change.
-    before !== after;
+    otherDays(row, { rrule: wanted, timeZone: after });
 
   const asked = same ? rest : wanted;
   const left = row.exdates.filter((exdate) => exdate >= from);
@@ -210,7 +267,7 @@ function movedExdates(
   before: string
 ) {
   if (exdates.length === 0) return [];
-  const after = clockZone(to);
+  const after = to.timeZone;
   const series = recurring(to, to.rrule);
   const sameDay = delta - Math.round(delta / DAY_MS) * DAY_MS;
 
@@ -372,7 +429,8 @@ function following(row: EventRow, was: EventRow, now: EventRow) {
 
 /**
  * The whole event changed: what its start takes along moves (`carried`),
- * changed occurrences that no longer match go, and the others follow.
+ * changed occurrences that no longer match go, as do those past an end
+ * that's sooner now, and the others follow.
  */
 export function changedWhole(rows: Rows, to: Asked) {
   const master = masterOf(rows);
@@ -381,9 +439,15 @@ export function changedWhole(rows: Rows, to: Asked) {
   const { rrule, exdates, moved } = carried(master, to, to.rrule);
   const now = { ...master, ...to, rrule, exdates };
 
-  return moved
-    ? [now]
-    : rows.map((row) => (row === master ? now : following(row, master, now)));
+  if (moved) return [now];
+
+  return rows.flatMap((row) => {
+    if (row === master) return [now];
+
+    return rrule === master.rrule || holds(now, row.recurrenceId)
+      ? [following(row, master, now)]
+      : [];
+  });
 }
 
 /**
@@ -430,93 +494,92 @@ export function split(rows: Rows, occurrence: number, to: Asked, uid: string) {
   ];
 }
 
-/** Whether a row's change is one guests see as another event: its time, what it's called, where it is, whether it's on. */
-const significant = (was: EventRow, now: EventRow) =>
-  was.startAt !== now.startAt ||
-  was.endAt !== now.endAt ||
-  was.allDay !== now.allDay ||
-  was.rrule !== now.rrule ||
-  // On another zone's clock a series is elsewhere after the next clock change.
-  (now.rrule !== null && was.timeZone !== now.timeZone) ||
-  was.title !== now.title ||
-  was.location !== now.location ||
-  was.status !== now.status ||
-  // One it leaves out is cancelled alone: raised for it, the series would be
-  // ahead of what its guests have, and their answers taken for old ones.
-  was.exdates.some((start) => !now.exdates.includes(start));
-
-/** The guests on `was` who aren't on `now`. */
-const lost = (was: EventRow, now: EventRow) =>
-  was.attendees.filter(
-    ({ address }) => !now.attendees.some((guest) => guest.address === address)
-  );
-
-/** Whether guests have something to hear of a row's change: also a new SEQUENCE alone, or their answers would be taken for old ones. */
-export const seen = (was: EventRow, now: EventRow) =>
-  significant(was, now) ||
-  was.sequence !== now.sequence ||
-  was.description !== now.description ||
-  was.organizer?.address !== now.organizer?.address ||
-  was.organizer?.mailboxId !== now.organizer?.mailboxId ||
-  lost(was, now).length > 0 ||
-  lost(now, was).length > 0;
-
-/** The SEQUENCE a cancellation has: past every row's, as a changed occurrence may be ahead of its series. */
-export const cancelling = (rows: Rows) =>
-  Math.max(-1, ...rows.map((row) => row.sequence)) + 1;
+export type Expanded = {
+  readonly row: EventRow;
+  readonly start: number;
+  readonly end: number;
+  /** The series start it stands for; null for a one-off. */
+  readonly occurrence: number | null;
+  /**
+   * The occurrence's key: the series' id and the start, the same once the
+   * occurrence is changed (its own row); the event's id for a one-off.
+   */
+  readonly key?: string;
+  /** For a changed occurrence, its series: what "every event" is about. */
+  readonly series?: EventRow | undefined;
+};
 
 /**
- * A change by the event's organizer, with the SEQUENCE of its rows: a row
- * guests see as another goes up, and an occurrence's first own row starts
- * past its series, or their calendars would take it for an old one. A row
- * a guest is taken off is level with their cancellation, and so is one a
- * guest taken off the series stays on: asked again, they'd have a newer
- * version than the one they were taken off.
+ * The occurrences of `rows` that overlap `[from, to)`: one-off events as
+ * they are, a series' starts less its exceptions and the occurrences an
+ * override replaces, and the overrides themselves.
  */
-export function revised({ before, after }: Change) {
-  const master = masterOf(before);
-  const now = masterOf(after);
-  const off = master && now ? lost(master, now) : [];
+export function expand(rows: readonly EventRow[], from: number, to: number) {
+  const overridden = new Map<string, Set<number>>();
+  const masters = new Map<string, EventRow>();
 
-  return {
-    before,
-    after: after.map((row) => {
-      const was = before.find((item) => item.id === row.id);
-      const from = was ?? (row.recurrenceId === 0 ? undefined : master);
+  for (const row of rows) {
+    if (row.recurrenceId === 0) {
+      masters.set(`${row.calendarId}\0${row.uid}`, row);
+      continue;
+    }
 
-      if (!from) return row;
+    const key = `${row.calendarId}\0${row.uid}`;
+    const set = overridden.get(key) ?? new Set<number>();
+    set.add(row.recurrenceId);
+    overridden.set(key, set);
+  }
 
-      const cancelled =
-        lost(from, row).length > 0 ||
-        off.some((guest) =>
-          row.attendees.some(({ address }) => address === guest.address)
-        );
+  const overlaps = (start: number, end: number) =>
+    start < to && Math.max(end, start + 1) > from;
 
-      // One guests see no change of keeps its own, whatever a CalDAV app counts.
-      if (was && !cancelled && !significant(was, row)) {
-        return { ...row, sequence: was.sequence };
+  const found: Expanded[] = [];
+
+  for (const row of rows) {
+    const duration = row.endAt - row.startAt;
+
+    if (row.recurrenceId !== 0 || !row.rrule) {
+      if (overlaps(row.startAt, row.endAt)) {
+        const master = masters.get(`${row.calendarId}\0${row.uid}`);
+
+        found.push({
+          row,
+          start: row.startAt,
+          end: row.endAt,
+          occurrence: row.recurrenceId === 0 ? null : row.recurrenceId,
+          key:
+            row.recurrenceId === 0
+              ? row.id
+              : `${master?.id ?? row.id}:${row.recurrenceId}`,
+          series: row.recurrenceId === 0 ? undefined : master,
+        });
       }
 
-      return {
-        ...row,
-        sequence: Math.max(
-          row.sequence,
-          from.sequence + 1,
-          cancelled ? cancelling(before) : 0
-        ),
-      };
-    }),
-  };
-}
+      continue;
+    }
 
-/** A row with one guest's answer. */
-export const answeredBy = (
-  row: EventRow,
-  address: string | null,
-  status: EventRow["attendees"][number]["status"]
-) => ({
-  ...row,
-  attendees: row.attendees.map((guest) =>
-    guest.address === address ? { ...guest, status } : guest
-  ),
-});
+    const series = recurring(row, row.rrule);
+
+    if (!series) continue;
+
+    const skipped = new Set([
+      ...row.exdates,
+      ...(overridden.get(`${row.calendarId}\0${row.uid}`) ?? []),
+    ]);
+
+    for (const start of startsBetween(series, from - duration, to)) {
+      if (skipped.has(start) || !overlaps(start, start + duration)) continue;
+      found.push({
+        row,
+        start,
+        end: start + duration,
+        occurrence: start,
+        key: `${row.id}:${start}`,
+      });
+    }
+  }
+
+  return found.sort(
+    (a, b) => a.start - b.start || a.row.title.localeCompare(b.row.title)
+  );
+}

@@ -176,7 +176,7 @@ export const invitations = sqliteTable(
     fromAddress: text("from_address"),
     /** Whether the sender's domain passed DMARC, so its From can be trusted. */
     verified: integer("verified", { mode: "boolean" }).notNull().default(false),
-    /** What happened to a reply or a cancellation when it arrived. */
+    /** What it changed is saved: the event running again leaves it. */
     applied: integer("applied", { mode: "boolean" }).notNull().default(false),
     /** For a request: what this mailbox answered. */
     answer: text("answer"),
@@ -328,8 +328,8 @@ export const mailEvents = sqliteTable(
     location: text("location").notNull().default(""),
     /** The message's subject, for the event's description. */
     subject: text("subject").notNull().default(""),
-    /** Read from the message's schema.org markup, or by the AI model named. */
-    source: text("source", { enum: ["schema", "ai"] }).notNull(),
+    /** Read from the file attached to the message, its schema.org markup, or by the AI model named. */
+    source: text("source", { enum: ["file", "schema", "ai"] }).notNull(),
     model: text("model"),
     createdAt: createdAt(),
   },

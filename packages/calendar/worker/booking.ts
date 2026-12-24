@@ -29,12 +29,13 @@ import {
   zonedToUtc,
 } from "../shared/time.ts";
 import { newUid } from "./events.ts";
-import { guestMails, sendMails, whenOf, writable } from "./itip.ts";
+import { guestMails, whenOf, writable } from "./itip.ts";
 import type { ItipMail } from "./itip.ts";
-import { mailboxAccessOf } from "./mail.ts";
+import { mailboxAccessOf, sendMails } from "./mail.ts";
+import { cancelling, revised } from "./scheduling.ts";
 import { bookings, bookingTypes, events, preferences } from "./schema.ts";
 import type { BookingTypeRow, EventRow } from "./schema.ts";
-import { cancelling, changedWhole, masterOf, revised } from "./series.ts";
+import { changedWhole, isOver, masterOf } from "./series.ts";
 import type { Rows } from "./series.ts";
 import { availableSlots, hostDay, slotOpen, validHours } from "./slots.ts";
 import {
@@ -153,7 +154,8 @@ export async function saveType(
     }
   }
 
-  if (input.mailboxId !== null) {
+  // A page whose address the person lost can still be turned off.
+  if (input.mailboxId !== null && input.enabled) {
     const access = await mailboxAccessOf(env, {
       userId,
       mailboxId: input.mailboxId,
@@ -865,7 +867,7 @@ export async function book(
   await sendPush(env, host.userId, {
     title: `${guest.name} booked ${type.title}`,
     body: whenOf(values),
-    url: `/calendar?date=${new Date(start).toISOString().slice(0, 10)}&dialog=event:${values.id}`,
+    url: `/calendar?date=${hostDay(start, type.timeZone)}&dialog=event:${values.id}`,
     tag: `booking-${bookingId}`,
   });
   announce(env, BOOKING_CREATED_EVENT, {
@@ -936,7 +938,7 @@ async function cancelOnce(
   await commit(env, {
     changes: stored ? [{ before: rows, after: [] }] : [],
     mails: () => [
-      ...(by === "host" && event?.organizer?.mailboxId
+      ...(by === "host" && event?.organizer?.mailboxId && !isOver(event)
         ? [
             {
               method: "CANCEL" as const,
@@ -1076,10 +1078,13 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
   const { saved } = await commit(env, {
     changes: own
       ? [
-          revised({
-            before: rows,
-            after: changedWhole(rows, { ...own, startAt: start, endAt: end }),
-          }),
+          revised(
+            {
+              before: rows,
+              after: changedWhole(rows, { ...own, startAt: start, endAt: end }),
+            },
+            booking.guestEmail
+          ),
         ]
       : [],
     mails: ([change]) => {
@@ -1111,7 +1116,7 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
   await sendPush(env, booking.hostUserId, {
     title: `${booking.guestName} moved ${type.title}`,
     body: event ? whenOf(event) : "",
-    url: `/calendar?date=${new Date(start).toISOString().slice(0, 10)}`,
+    url: `/calendar?date=${hostDay(start, type.timeZone)}`,
     tag: `booking-${booking.id}`,
   });
 }

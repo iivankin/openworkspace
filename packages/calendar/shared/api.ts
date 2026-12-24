@@ -24,6 +24,7 @@ import {
   MAX_GUESTS,
   MAX_LOCATION,
   MAX_REMINDER_MINUTES,
+  MIN_REMINDER_MINUTES,
   MAX_REMINDERS,
   MAX_TITLE,
   MANAGE_CALENDARS_SCOPE,
@@ -88,6 +89,12 @@ export const Organizer = Schema.Struct({
 
 export const EventStatus = Schema.Literals(eventStatuses);
 
+const RemovalNews = Schema.Struct({
+  hears: Schema.NullOr(Schema.Literals(["organizer", "guests"])),
+  /** Once it's over that it's off is news to no one; null when it never ends. */
+  until: Schema.NullOr(Schema.Number),
+});
+
 /** One occurrence as the calendar shows it: a one-off event, or one start of a series. */
 export const Occurrence = Schema.Struct({
   /** Unique per occurrence: the event's id, with the start for a series. */
@@ -119,6 +126,8 @@ export const Occurrence = Schema.Struct({
       guestEmail: Schema.String,
     })
   ),
+  /** Who hears by email when it's taken off the calendar: this one, or all of its series. */
+  removal: Schema.Struct({ this: RemovalNews, all: RemovalNews }),
 });
 
 export type Occurrence = typeof Occurrence.Type;
@@ -167,12 +176,15 @@ export const EventInput = Schema.Struct({
   rrule: Schema.optional(Schema.NullOr(Schema.String)),
   status: Schema.optional(EventStatus),
   busy: Schema.optional(Schema.Boolean),
-  /** Minutes before the start. */
+  /** Minutes before the start; below zero, after an all-day event's midnight (-540 is 9:00 on the day). Left out, a new event has the usual one and a changed one what it had. */
   reminders: Schema.optional(
     Schema.Array(
       Schema.Number.check(
         Schema.isInt(),
-        Schema.isBetween({ minimum: 0, maximum: MAX_REMINDER_MINUTES })
+        Schema.isBetween({
+          minimum: MIN_REMINDER_MINUTES,
+          maximum: MAX_REMINDER_MINUTES,
+        })
       )
     ).check(
       Schema.isMaxLength(
@@ -233,6 +245,22 @@ export const Skipped = Schema.Struct({
 
 export const InvitationAnswer = Schema.Literals(invitationAnswers);
 
+/**
+ * Where a message about an event stands: it holds; a newer invitation
+ * replaced it (or a reply answers no version or guest the event has); the
+ * organizer cancelled the event (or this is the cancellation); or, for a
+ * reply or a cancellation, its sender didn't check out and it changed
+ * nothing.
+ */
+export const InvitationState = Schema.Literals([
+  "open",
+  "outdated",
+  "cancelled",
+  "unverified",
+]);
+
+export type InvitationState = typeof InvitationState.Type;
+
 /** An invitation a message carries, as its card shows it. */
 export const Invitation = Schema.Struct({
   method: Schema.Literals(["REQUEST", "REPLY", "CANCEL"]),
@@ -257,14 +285,9 @@ export const Invitation = Schema.Struct({
       end: Schema.Number,
     })
   ),
-  /** A newer invitation for the same event replaced it. */
-  outdated: Schema.Boolean,
-  /** The organizer cancelled it (or this is the cancellation). */
-  cancelled: Schema.Boolean,
+  state: InvitationState,
   /** Whether the person can answer from this mailbox. */
   canAnswer: Schema.Boolean,
-  /** Why a reply or a cancellation wasn't applied: its sender didn't check out. */
-  unverified: Schema.Boolean,
 });
 
 export type Invitation = typeof Invitation.Type;

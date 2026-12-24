@@ -1,5 +1,6 @@
+import { cancelling, seen } from "./scheduling.ts";
 import type { EventRow, StoredAttendee } from "./schema.ts";
-import { cancelling, holds, masterOf, occurrenceOf, seen } from "./series.ts";
+import { holds, masterOf, occurrenceOf } from "./series.ts";
 import type { Change, Rows } from "./series.ts";
 
 /**
@@ -52,6 +53,14 @@ function wholeFor(rows: Rows, address: string) {
   });
 }
 
+/**
+ * The rows as messages name them: a series with its changed occurrences in
+ * one, occurrences without it one by one, as calendars read a single event
+ * out of a message.
+ */
+const perMessage = (rows: Rows) =>
+  masterOf(rows) ? [rows] : rows.map((row) => [row]);
+
 function newsFor(change: Change, address: string) {
   const { before, after } = change;
   const was = masterOf(before);
@@ -66,16 +75,19 @@ function newsFor(change: Change, address: string) {
   });
 
   const cancel = (rows: Rows) =>
-    (rows.length === 0
-      ? []
-      : [
-          { method: "CANCEL", rows: rows.map(cancelled), updated: true },
-        ]) satisfies News[];
+    perMessage(rows).map(
+      (named) =>
+        ({
+          method: "CANCEL",
+          rows: named.map(cancelled),
+          updated: true,
+        }) satisfies News
+    );
 
   const request = (rows: Rows, updated: boolean) =>
-    (rows.length === 0
-      ? []
-      : [{ method: "REQUEST", rows, updated }]) satisfies News[];
+    perMessage(rows).map(
+      (named) => ({ method: "REQUEST", rows: named, updated }) satisfies News
+    );
 
   // Cancelling the event cancels its occurrences: only the event is named.
   if (isOn.length === 0) {

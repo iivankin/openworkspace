@@ -51,7 +51,7 @@ const escape = (value: string) =>
  * in OpenWorkspace's colors: the app's canvas, cobalt and glass-edged cards.
  */
 const STYLE = `
-:root{color-scheme:light;--page:#eef1f6;--card:#fff;--ink:#161c2b;--ink-2:#5d6577;--ink-3:#8b92a1;--line:#e6e8ee;--line-2:#d6dae3;--muted:#f4f6f9;--emph:#e9eefc;--brand:#355cd4;--brand-deep:#2b4bb8;--brand-ink:#fff;--danger:#b5481d;--danger-soft:#fff3eb;--ok:#2c6e45;--ok-soft:#e6f4ea;--shadow:inset 0 0 0 1px rgb(255 255 255/.9),0 0 0 1px rgb(22 28 43/.06),0 12px 30px -18px rgb(22 28 43/.35)}
+:root{color-scheme:light;--page:#eef1f6;--card:#fff;--ink:#161c2b;--ink-2:#5d6577;--ink-3:#6c7484;--line:#e6e8ee;--line-2:#d6dae3;--muted:#f4f6f9;--emph:#e9eefc;--brand:#355cd4;--brand-deep:#2b4bb8;--brand-ink:#fff;--danger:#b5481d;--danger-soft:#fff3eb;--ok:#2c6e45;--ok-soft:#e6f4ea;--shadow:inset 0 0 0 1px rgb(255 255 255/.9),0 0 0 1px rgb(22 28 43/.06),0 12px 30px -18px rgb(22 28 43/.35)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;background:radial-gradient(1200px 600px at 0 0,#f7efe6 0,transparent 60%),var(--page);background-attachment:fixed;color:var(--ink);-webkit-font-smoothing:antialiased}
@@ -155,9 +155,11 @@ textarea{min-height:96px;resize:vertical}
 .center{text-align:center}
 .lead{color:var(--ink-2);margin-top:8px}
 .rows{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;gap:20px 16px;margin:28px 0 0;padding:28px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);text-align:left}
+.rows:last-child{padding-bottom:0;border-bottom:0}
 .rows dt{font-weight:600}
 .rows dd{margin:0;color:var(--ink-2);min-width:0;overflow-wrap:anywhere}
 .rows dd b{display:block;color:var(--ink);font-weight:500}
+.rows a{color:var(--brand)}
 .rows s{color:var(--ink-3)}
 .pill{display:inline-block;margin-left:6px;padding:0 7px;border-radius:6px;background:var(--emph);color:var(--brand-deep);font-size:12px;font-weight:500}
 .change{margin-top:24px;color:var(--ink)}
@@ -391,6 +393,12 @@ const placeLabel = (location: string) => {
     return location;
   }
 };
+
+/** Where the meeting is, for its guest: a call's address to open. */
+const placeHtml = (location: string) =>
+  /^https?:\/\/\S+$/iu.test(location)
+    ? `<a href="${escape(location)}" target="_blank" rel="noopener noreferrer">${escape(location)}</a>`
+    : escape(location);
 
 /** Who, what, how long and where: the left side of every booking step. */
 function infoPanel(props: {
@@ -749,7 +757,7 @@ function managePage(
       "Who",
       `<b>${escape(hostName)}<span class="pill">Host</span></b><b>${escape(booking.guestName)}</b>${escape(booking.guestEmail)}`,
     ],
-    ...(type.location ? [["Where", escape(type.location)]] : []),
+    ...(type.location ? [["Where", placeHtml(type.location)]] : []),
     ...(booking.notes ? [["Notes", escape(booking.notes)]] : []),
   ]
     .map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`)

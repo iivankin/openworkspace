@@ -839,14 +839,18 @@ describe("booking pages", () => {
       "the type"
     );
 
-    expect(
+    const save = async (change: Partial<typeof input>) =>
       (
         await call(cookie, `/api/calendar/booking-types/${id}`, {
           method: "PUT",
-          body: { ...input, enabled: false },
+          body: { ...input, ...change },
         })
-      ).status
-    ).toBe(200);
+      ).status;
+
+    // One that mails from an address the person lost can only be turned off.
+    expect(await save({ mailboxId: "mbx_lost" })).toBe(403);
+    expect(await save({ mailboxId: "mbx_lost", enabled: false })).toBe(200);
+    expect(await save({ enabled: false })).toBe(200);
 
     const response = await worker.fetch(`${ORIGIN}${page}`);
     expect(response.status).toBe(404);
@@ -905,7 +909,7 @@ describe("booking pages on a hostname of their own", () => {
         slug: "elsewhere",
         title: "Elsewhere",
         description: "",
-        location: "",
+        location: "https://meet.example/ada?a=1&b=2",
         duration: 30,
         interval: 30,
         bufferBefore: 0,
@@ -987,7 +991,11 @@ describe("booking pages on a hostname of their own", () => {
     });
 
     expect(shown.status).toBe(200);
-    expect(await shown.text()).toContain("This meeting is scheduled");
+    const managed = await shown.text();
+
+    expect(managed).toContain("This meeting is scheduled");
+    // The call opens from the page: a guest may have no email of it.
+    expect(managed).toContain('href="https://meet.example/ada?a=1&amp;b=2"');
   });
 
   it("are where /book on the workspace's hostname leads", async () => {

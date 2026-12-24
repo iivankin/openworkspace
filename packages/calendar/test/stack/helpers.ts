@@ -82,9 +82,14 @@ export type Occurrence = {
   busy: boolean;
   rrule: string | null;
   status: string;
+  reminders: number[];
   answer: string | null;
   attendees: { address: string; status: string }[];
   booking: { id: string } | null;
+  removal: Record<
+    "this" | "all",
+    { hears: "organizer" | "guests" | null; until: number | null }
+  >;
 };
 
 /** The occurrences between two times, earliest first. */

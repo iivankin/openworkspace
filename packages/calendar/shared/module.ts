@@ -131,6 +131,41 @@ export const MAX_REMINDERS = 5;
 /** Four weeks: the furthest ahead a reminder can be. */
 export const MAX_REMINDER_MINUTES = 40_320;
 
+/** The latest a reminder of an all-day event comes, as minutes before its midnight: 23:59 on the day. */
+export const MIN_REMINDER_MINUTES = -1439;
+
+/** Whether an event makes the person busy unless told: an all-day one (a birthday, a holiday) leaves the day bookable. */
+export const defaultBusy = (allDay: boolean) => !allDay;
+
+/** What an event reminds of unless told: ten minutes before; an all-day one nothing, as that's late the evening before. */
+export const defaultReminders = (allDay: boolean) => (allDay ? [] : [10]);
+
+/** The reminders an event can have: after its start only an all-day one's ("on the day at 9:00"). */
+export const fittingReminders = (
+  allDay: boolean,
+  reminders: readonly number[]
+) => reminders.filter((minutes) => allDay || minutes >= 0);
+
+/**
+ * The reminders of an event that's changed with no word of them. One made
+ * all-day or timed starts over if it had what such an event starts with, or
+ * one only an all-day event has; any other was picked, and stays.
+ */
+export function keptReminders(
+  allDay: boolean,
+  was: { readonly allDay: boolean; readonly reminders: readonly number[] }
+) {
+  if (allDay === was.allDay) return was.reminders;
+  const [first] = was.reminders;
+
+  const unpicked =
+    was.reminders.length <= 1 && first === defaultReminders(was.allDay)[0];
+
+  return unpicked || (first ?? 0) < 0
+    ? defaultReminders(allDay)
+    : was.reminders;
+}
+
 /** The longest range one read of events may cover. */
 export const MAX_RANGE_DAYS = 400;
 export const MAX_BOOKING_TYPES = 20;

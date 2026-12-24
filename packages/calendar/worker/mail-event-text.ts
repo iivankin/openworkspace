@@ -2,15 +2,17 @@ import { z } from "zod";
 
 import {
   DAY_MS,
+  isoDate,
   isTimeZone,
   parseIsoDate,
   zonedToUtc,
 } from "../shared/time.ts";
+import { readCalendar } from "./ics.ts";
 
 /**
- * Reading an appointment out of a message, before any model: schema.org
- * markup (the JSON-LD Gmail reads for bookings and tickets), and the times
- * it or the model gives.
+ * Reading an appointment out of a message, before any model: the calendar
+ * file attached to it, schema.org markup (the JSON-LD Gmail reads for
+ * bookings and tickets), and the times these or the model give.
  */
 
 /** An appointment as a message gives it; times as `normalizeWhen` keeps them. */
@@ -121,6 +123,49 @@ function instant(value: string, zone: string) {
   );
 }
 
+/** UTC under a name files don't use: a time in no zone reads as in it. */
+const NO_ZONE = "Etc/GMT";
+
+/**
+ * The appointment a calendar file is for, when it's for one: a file of
+ * several (both ways of a trip, a season's matches) or a series isn't one
+ * to add.
+ */
+export function fileEvent(text: string) {
+  const calendar = readCalendar(text, NO_ZONE);
+  const event = calendar?.events[0];
+
+  if (
+    !event ||
+    calendar.events.length + calendar.skipped.length > 1 ||
+    event.rrule !== null ||
+    event.status === "cancelled"
+  ) {
+    return null;
+  }
+
+  const { start, end, allDay, timeZone } = event;
+  const floating = timeZone === NO_ZONE;
+
+  const time = (ms: number) =>
+    normalizeWhen(
+      new Date(ms).toISOString().slice(0, floating ? 16 : undefined)
+    );
+
+  const from = allDay ? isoDate(start) : time(start);
+
+  if (from === null) return null;
+
+  return {
+    title: event.title.replaceAll(/\s+/gu, " ").slice(0, 200),
+    start: from,
+    // The last day; and one that ends as it starts gave no end.
+    end: allDay ? isoDate(end - DAY_MS) : end === start ? null : time(end),
+    timeZone: allDay || floating || timeZone === "UTC" ? null : timeZone,
+    location: event.location.slice(0, 300),
+  } satisfies FoundEvent;
+}
+
 // schema.org, as JSON-LD: what a node may say, every field optional, and
 // anything else (numbers where text goes, unknown shapes) left out.
 
@@ -129,6 +174,8 @@ type LdNode = {
   readonly graph: readonly LdNode[];
   readonly name?: string | undefined;
   readonly url?: string | undefined;
+  readonly reservationStatus?: string | undefined;
+  readonly eventStatus?: string | undefined;
   readonly iataCode?: string | undefined;
   readonly flightNumber?: string | undefined;
   readonly streetAddress?: string | undefined;
@@ -183,6 +230,8 @@ const ldNode: z.ZodType<LdNode> = z.lazy(() => {
       "@graph": ldDocument,
       name: someText,
       url: someText,
+      reservationStatus: someText,
+      eventStatus: someText,
       iataCode: someText,
       flightNumber: someText,
       streetAddress: someText,
@@ -327,8 +376,17 @@ function found(
     : null;
 }
 
+/** "http://schema.org/ReservationCancelled", "EventCancelled", "Cancelled". */
+const isCancelled = (node: LdNode | undefined) =>
+  [node?.reservationStatus, node?.eventStatus].some(
+    (status) => status !== undefined && /cancell?ed$/iu.test(status)
+  );
+
 function eventOf(node: LdNode) {
   const { types: kinds, reservationFor: trip } = node;
+
+  // The mail that says it's off names the same booking and times.
+  if (isCancelled(node) || isCancelled(trip)) return null;
 
   if (kinds.includes("FlightReservation") && trip) {
     const from = named(trip.departureAirport);

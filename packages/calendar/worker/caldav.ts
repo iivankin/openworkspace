@@ -28,7 +28,7 @@ import {
   answerEvent,
   cancelBookingOf,
   deleteCalendar,
-  removalTells,
+  knownToOthers,
   removeEvent,
   removeWhole,
 } from "./events.ts";
@@ -39,6 +39,7 @@ import { replayMail } from "./inbound.ts";
 import { guestMails, replyMails, writable } from "./itip.ts";
 import { sendingMailboxes } from "./mail.ts";
 import { deferRemoval, removalFits, takeRemoval } from "./removals.ts";
+import { revised } from "./scheduling.ts";
 import { calendars, events, invitations } from "./schema.ts";
 import type {
   CalendarRow,
@@ -46,7 +47,7 @@ import type {
   StoredAttendee,
   StoredOrganizer,
 } from "./schema.ts";
-import { holds, masterOf, NEW, revised } from "./series.ts";
+import { holds, masterOf, NEW } from "./series.ts";
 import {
   busyBlocks,
   CalendarError,
@@ -1462,7 +1463,9 @@ async function putOwn(
       guests(item).every((guest) => had.has(guest.address))
     );
 
-  const organizer = unmailed ? null : inviter;
+  // Without guests it has none, as one made in the web app, unless the app names one.
+  const invited = invites || master?.organizer || named !== undefined;
+  const organizer = unmailed || !invited ? null : inviter;
 
   // Someone else's event, kept as the app had it; only the person's own are scheduled.
   const theirs =
@@ -1654,7 +1657,7 @@ async function removeOnce(dav: Dav, target: Target) {
   // As deleting in the app: guests hear of it, an invitation is declined,
   // a booking cancelled. But a little later: an app moving the event to
   // another calendar PUTs it there next, which takes it back unnoticed.
-  if ((await removalTells(dav.db, found.rows)) && removalFits(found.rows)) {
+  if ((await knownToOthers(dav.db, found.rows)) && removalFits(found.rows)) {
     await deferRemoval(dav.c.env, dav.actor.id, found.rows);
   } else {
     // One that tells no one, or is too big to keep for the grace.

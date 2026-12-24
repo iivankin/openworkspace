@@ -28,6 +28,12 @@ export const HOUR = 3_600_000;
 
 export const DAY = 24 * HOUR;
 
+/** Who hears when an event is taken off, and until when; of a series, the same for this one and all. */
+export const removal = (
+  hears: Occurrence["removal"]["this"]["hears"],
+  until: number
+) => ({ this: { hears, until }, all: { hears, until } });
+
 /** An occurrence with everything a test doesn't care about filled in. */
 export function occurrence(
   fields: Partial<Occurrence> & Pick<Occurrence, "title" | "start" | "end">
@@ -53,6 +59,7 @@ export function occurrence(
     attendees: [],
     answer: null,
     booking: null,
+    removal: removal(null, fields.end),
     ...fields,
   };
 

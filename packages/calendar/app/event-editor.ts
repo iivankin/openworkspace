@@ -12,7 +12,12 @@ import { Switch } from "effect/ui/kit";
 
 import { Calendar, Occurrence } from "../shared/api";
 import type { EventInput } from "../shared/api";
-import { MAX_DESCRIPTION } from "../shared/module";
+import {
+  defaultBusy,
+  defaultReminders,
+  keptReminders,
+  MAX_DESCRIPTION,
+} from "../shared/module";
 import { DAY_MS, isoDate, parseIsoDate } from "../shared/time";
 import {
   CalendarClient,
@@ -34,6 +39,9 @@ import { presetFrom, presetOf, repeatOptions, ruleOf } from "./repeat";
 import { scopeOptions, scopesFor } from "./scopes";
 
 const reminderChoices = [0, 5, 10, 15, 30, 60, 1440] as const;
+
+/** Reminders as the form's choice: the first of them. */
+const reminderValue = ([first]: readonly number[]) => String(first ?? "none");
 
 const Values = Schema.Struct({
   title: Schema.String,
@@ -64,6 +72,8 @@ const Errors = Schema.Struct({
 
 const EditorModel = Schema.Struct({
   values: Values,
+  /** The times a timed event had before "All day": into its day, and how long. */
+  clock: Schema.Struct({ at: Schema.Number, length: Schema.Number }),
   errors: Errors,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
@@ -111,9 +121,12 @@ const EventEditorProps = Schema.Struct({
   timeZone: Schema.String,
   calendars: Schema.Array(Calendar),
   defaultCalendarId: Schema.NullOr(Schema.String),
+  weekStart: Schema.Literals(["monday", "sunday"]),
 });
 
 type Props = typeof EventEditorProps.Type;
+
+const HOUR_MS = 3_600_000;
 
 const isoDay = (value: string) => value.slice(0, 10);
 
@@ -127,7 +140,7 @@ function initialValues(props: Props) {
     "";
 
   if (occurrence === null) {
-    const end = props.allDay ? props.start : props.start + 3_600_000;
+    const end = props.allDay ? props.start : props.start + HOUR_MS;
 
     return {
       title: "",
@@ -138,9 +151,9 @@ function initialValues(props: Props) {
       calendarId,
       location: "",
       guests: "",
-      reminder: props.allDay ? "none" : "10",
+      reminder: reminderValue(defaultReminders(props.allDay)),
       description: "",
-      busy: !props.allDay,
+      busy: defaultBusy(props.allDay),
       mailboxId: "",
       scope: "this",
       notify: true,
@@ -158,10 +171,7 @@ function initialValues(props: Props) {
     calendarId,
     location: occurrence.location,
     guests: occurrence.attendees.map((guest) => guest.address).join(", "),
-    reminder:
-      occurrence.reminders[0] === undefined
-        ? "none"
-        : String(occurrence.reminders[0]),
+    reminder: reminderValue(occurrence.reminders),
     description: occurrence.description,
     busy: occurrence.busy,
     mailboxId: occurrence.organizer?.mailboxId ?? "",
@@ -407,6 +417,8 @@ export const EventEditorNoDeps = Html.component({
 }).make({
   init: ({ props }) => ({
     values: initialValues(props),
+    // One made or opened all-day: 9 to 10, once it isn't.
+    clock: { at: 9 * HOUR_MS, length: HOUR_MS },
     errors: { title: null, end: null, guests: null },
     saving: false,
     error: null,
@@ -431,15 +443,38 @@ export const EventEditorNoDeps = Html.component({
     ToggledAllDay: ($, { checked }) => {
       const { values } = $.model;
       const start = isoDay(values.start);
-      const end = isoDay(values.end);
+      const starts = parseLocal(values.start);
+      const ends = parseLocal(values.end);
+
+      const clock =
+        checked && !values.allDay && starts !== null && ends !== null
+          ? { at: starts - dayOf(starts), length: ends - starts }
+          : $.model.clock;
+
+      // The times it had, on the day it's on now.
+      const timed = (parseIsoDate(start) ?? dayOf($.props.start)) + clock.at;
+
+      // One until midnight is over by the next day.
+      const end =
+        ends === null || values.allDay || isoDay(values.end) === start
+          ? isoDay(values.end)
+          : isoDay(localValue(ends - 60_000));
 
       return $.evolve({
+        clock,
         values: {
           ...values,
           allDay: checked,
-          start: checked ? `${start}T00:00` : `${start}T09:00`,
-          end: checked ? `${end}T00:00` : `${start}T10:00`,
-          busy: !checked,
+          start: checked ? `${start}T00:00` : localValue(timed),
+          end: checked ? `${end}T00:00` : localValue(timed + clock.length),
+          busy: defaultBusy(checked),
+          reminder: reminderValue(
+            keptReminders(checked, {
+              allDay: values.allDay,
+              reminders:
+                values.reminder === "none" ? [] : [Number(values.reminder)],
+            })
+          ),
         },
         errors: { ...$.model.errors, end: null },
       });
@@ -562,6 +597,16 @@ export const EventEditorNoDeps = Html.component({
       onSubmit: EventEditorMessage.Submitted(),
       onCancel: EventEditorMessage.Cancelled(),
       fields: h.div.class("fields cal-fields").children(
+        // First, as it says which of the fields below can change.
+        reach.picksScope &&
+          select(
+            h,
+            "scope",
+            "Apply the changes to",
+            values.scope,
+            scopeOptions(props.occurrence, "change"),
+            "scope"
+          ),
         !invitation &&
           TextField(h, {
             key: "title",
@@ -584,6 +629,8 @@ export const EventEditorNoDeps = Html.component({
                 label: values.allDay ? "First day" : "Start",
                 value: values.start,
                 dateOnly: values.allDay,
+                required: true,
+                weekStart: props.weekStart,
                 onChange: (value) =>
                   EventEditorMessage.Changed({ field: "start", value }),
               })
@@ -599,6 +646,8 @@ export const EventEditorNoDeps = Html.component({
                 label: values.allDay ? "Last day" : "End",
                 value: values.end,
                 dateOnly: values.allDay,
+                required: true,
+                weekStart: props.weekStart,
                 invalid: errors.end !== null,
                 describedBy: h.id("end-error"),
                 onChange: (value) =>
@@ -717,15 +766,6 @@ export const EventEditorNoDeps = Html.component({
               .on("input", ({ value }) =>
                 EventEditorMessage.Changed({ field: "description", value })
               )
-          ),
-        reach.picksScope &&
-          select(
-            h,
-            "scope",
-            "Apply the changes to",
-            values.scope,
-            scopeOptions(props.occurrence, "change"),
-            "scope"
           ),
         !invitation &&
           (guests.length > 0 || hadGuests) &&

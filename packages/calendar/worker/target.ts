@@ -95,8 +95,15 @@ export async function resolveTarget(
       ? {
           start: occurrence,
           end: occurrence + (master.endAt - master.startAt),
+          allDay: master.allDay,
+          timeZone: master.timeZone,
         }
-      : { start: named.startAt, end: named.endAt };
+      : {
+          start: named.startAt,
+          end: named.endAt,
+          allDay: named.allDay,
+          timeZone: named.timeZone,
+        };
 
   const scope = asked.scope ?? "this";
 

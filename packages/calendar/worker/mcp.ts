@@ -16,8 +16,15 @@ import {
   MAX_DESCRIPTION,
   MAX_LOCATION,
   MAX_TITLE,
+  MIN_REMINDER_MINUTES,
 } from "../shared/module.ts";
-import { DAY_MS, wallClock, wallClockMs } from "../shared/time.ts";
+import {
+  DAY_MS,
+  isTimeZone,
+  parseInstant,
+  wallClock,
+  wallClockMs,
+} from "../shared/time.ts";
 
 /**
  * The calendar's MCP tools. Each calls the calendar's own API in-process,
@@ -28,7 +35,7 @@ import { DAY_MS, wallClock, wallClockMs } from "../shared/time.ts";
 const time = z
   .string()
   .describe(
-    "An ISO 8601 date-time with its offset, e.g. 2026-12-08T14:00:00+01:00."
+    "An ISO 8601 date-time, e.g. 2026-12-08T14:00:00+01:00. Without an offset it's in the timeZone given with it, or the person's."
   );
 
 const ms = (value: string) => {
@@ -40,6 +47,17 @@ const ms = (value: string) => {
 
   return parsed;
 };
+
+/** The instant an ISO time names, in `timeZone` when it has no offset. */
+function instant(value: string, timeZone: string) {
+  if (!isTimeZone(timeZone)) throw new Error(`“${timeZone}” isn't a time zone`);
+
+  const parsed = parseInstant(value, timeZone);
+
+  if (parsed === null) throw new Error(`${value} isn't an ISO 8601 date-time`);
+
+  return parsed;
+}
 
 /** The day an ISO time names where it was written, as an all-day event keeps it: midnight UTC. */
 const day = (value: string) => ms(`${value.slice(0, 10)}T00:00:00Z`);
@@ -84,10 +102,18 @@ const eventFields = {
     .optional()
     .describe("An RRULE value such as FREQ=WEEKLY;BYDAY=MO,WE, or null."),
   reminders: z
-    .array(z.number().int().min(0))
+    .array(z.number().int().min(MIN_REMINDER_MINUTES))
     .max(5)
     .optional()
-    .describe("Minutes before the start."),
+    .describe(
+      "Minutes before the start; without it, a new event reminds ten minutes before (an all-day one doesn't), and a changed one as it did. For an all-day event, below zero is after its midnight: -540 is 9:00 on the day."
+    ),
+  busy: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether it makes the person busy: colleagues see it, and booking pages offer no times then. Without it, a timed event does and an all-day one doesn't."
+    ),
   guests: z
     .array(z.string().email())
     .max(50)
@@ -104,6 +130,9 @@ const eventFields = {
     .optional()
     .describe("Which calendar (list_calendars); the default one if left out."),
 };
+
+/** How long a day given a time lasts when its end isn't given. */
+const HOUR_MS = 3_600_000;
 
 /** What the API answered, checked against its own schema. */
 const CalendarList = Schema.decodeUnknownSync(
@@ -164,24 +193,30 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     description?: string | undefined;
     rrule?: string | null | undefined;
     reminders?: number[] | undefined;
+    busy?: boolean | undefined;
     guests?: string[] | undefined;
     mailboxId?: string | undefined;
     calendarId?: string | undefined;
   }) => {
     const fallback = await defaults();
     const allDay = fields.allDay ?? false;
+    const timeZone = fields.timeZone ?? fallback.timeZone;
+
+    const read = (value: string) =>
+      allDay ? day(value) : instant(value, timeZone);
 
     return {
       calendarId: fields.calendarId ?? fallback.calendarId,
       title: fields.title,
       description: fields.description ?? "",
       location: fields.location ?? "",
-      start: allDay ? day(fields.start) : ms(fields.start),
-      end: allDay ? day(fields.end) : ms(fields.end),
+      start: read(fields.start),
+      end: read(fields.end),
       allDay,
-      timeZone: fields.timeZone ?? fallback.timeZone,
+      timeZone,
       rrule: fields.rrule ?? null,
-      reminders: fields.reminders ?? [10],
+      reminders: fields.reminders,
+      busy: fields.busy,
       guests: (fields.guests ?? []).map((address) => ({ address })),
       mailboxId: fields.mailboxId ?? null,
     };
@@ -223,9 +258,11 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     },
     ({ from, to, query }) =>
       runTool(async () => {
+        const { timeZone } = await defaults();
+
         const params = new URLSearchParams({
-          from: String(ms(from)),
-          to: String(ms(to)),
+          from: String(instant(from, timeZone)),
+          to: String(instant(to, timeZone)),
         });
 
         if (query) params.set("q", query);
@@ -253,9 +290,11 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     },
     ({ people, from, to }) =>
       runTool(async () => {
+        const { timeZone } = await defaults();
+
         const params = new URLSearchParams({
-          from: String(ms(from)),
-          to: String(ms(to)),
+          from: String(instant(from, timeZone)),
+          to: String(instant(to, timeZone)),
           people: people.join(","),
         });
 
@@ -305,7 +344,7 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     {
       title: "Change an event",
       description:
-        "Change an event; fields left out keep their value. For a repeating event, scope says which repeats: this one, following ones, or all. Without a scope, a repeat named by its occurrence (its start, as list_events gives it), or a changed repeat's own eventId, changes alone; anything else changes whole. Guests get the update by email.",
+        "Change an event; fields left out keep their value, and a start without an end moves it, as long as it was. For a repeating event, scope says which repeats: this one, following ones, or all. Without a scope, a repeat named by its occurrence (its start, as list_events gives it), or a changed repeat's own eventId, changes alone; anything else changes whole. Guests get the update by email.",
       inputSchema: z
         .object(eventFields)
         .partial()
@@ -333,8 +372,12 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
           )
         );
 
+        const home = (await defaults()).timeZone;
+
         const occurrence =
-          fields.occurrence === undefined ? null : ms(fields.occurrence);
+          fields.occurrence === undefined
+            ? null
+            : instant(fields.occurrence, home);
 
         // An occurrence of the series the id names; a changed one is where it is.
         const shift =
@@ -343,8 +386,14 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
             : occurrence - event.start;
 
         const allDay = fields.allDay ?? event.allDay;
-        const read = allDay ? day : ms;
-        const timeZone = fields.timeZone ?? event.timeZone;
+
+        // A day has no zone of its own: given a time, it's in the person's.
+        const timeZone =
+          fields.timeZone ?? (event.allDay ? home : event.timeZone);
+
+        // The person says a time in their own zone, wherever the event is.
+        const read = (value: string) =>
+          allDay ? day(value) : instant(value, fields.timeZone ?? home);
 
         // A timed event made all-day takes the days it's on.
         const dayOf = (at: number) =>
@@ -357,19 +406,21 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
               })
             : at;
 
-        const start =
-          fields.start === undefined
-            ? dayOf(event.start + shift)
-            : read(fields.start);
+        const was = event.start + shift;
+        const ended = event.end + shift;
 
-        const lasts = event.end + shift;
+        const start =
+          fields.start === undefined ? dayOf(was) : read(fields.start);
+
+        const length =
+          allDay === event.allDay
+            ? ended - was
+            : allDay
+              ? dayOf(Math.max(was, ended - 1)) + DAY_MS - dayOf(was)
+              : HOUR_MS;
 
         const end =
-          fields.end === undefined
-            ? allDay && !event.allDay
-              ? dayOf(Math.max(event.start + shift, lasts - 1)) + DAY_MS
-              : lasts
-            : read(fields.end);
+          fields.end === undefined ? start + length : read(fields.end);
 
         // An invitation's words and guests are its organizer's.
         const own = event.answer === null;
@@ -390,7 +441,8 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
               allDay,
               timeZone,
               rrule: fields.rrule === undefined ? event.rrule : fields.rrule,
-              reminders: fields.reminders ?? [...event.reminders],
+              reminders: fields.reminders,
+              busy: fields.busy,
               guests: own
                 ? (
                     fields.guests ??
@@ -432,7 +484,11 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
 
         if (scope) params.set("scope", scope);
 
-        if (occurrence) params.set("occurrence", String(ms(occurrence)));
+        if (occurrence) {
+          const { timeZone } = await defaults();
+          params.set("occurrence", String(instant(occurrence, timeZone)));
+        }
+
         await api.json(
           `/calendar/events/${encodeURIComponent(eventId)}?${params}`,
           { method: "DELETE" }
@@ -462,13 +518,15 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
       },
     },
     ({ eventId, answer, scope, occurrence }) =>
-      runTool(() =>
+      runTool(async () =>
         api.json(`/calendar/events/${encodeURIComponent(eventId)}/answer`, {
           method: "POST",
           json: {
             answer,
             scope,
-            occurrence: occurrence ? ms(occurrence) : null,
+            occurrence: occurrence
+              ? instant(occurrence, (await defaults()).timeZone)
+              : null,
           },
         })
       )

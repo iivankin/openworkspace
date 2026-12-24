@@ -159,3 +159,53 @@ test("a page that emailed guests saves once the workspace has no mail", () => {
     })
   );
 });
+
+test("a booking page opened by its address starts from the page, and its hours' zone can change", () => {
+  const calendar = new FakeCalendar();
+  const api = calendarApi(sam, calendar.fakes());
+  let stored = introCall;
+
+  api.answer({
+    booking: {
+      types: () => ({
+        ok: true,
+        handle: "sam",
+        base: "https://example.com/book",
+        types: [stored],
+      }),
+      updateType: ({ payload }) => {
+        stored = { ...stored, ...payload };
+
+        return { ok: true, type: stored };
+      },
+    },
+  });
+
+  return playApp(
+    { url: "/settings/booking?dialog=type:bt_intro", api },
+    (play) =>
+      Effect.gen(function* () {
+        const dialog = role("dialog", { name: "Edit booking page" });
+        yield* play
+          .expect(inside(dialog, label("Title")))
+          .toHaveValue("Intro call");
+        yield* play.click(
+          inside(dialog, role("combobox", { name: "Time zone" }))
+        );
+        yield* play.click(role("option", { name: "Europe/Berlin" }));
+        yield* play.click(inside(dialog, role("button", { name: "Save" })));
+        yield* play.expect(dialog).toBeAbsent();
+        // The calendar is in UTC: hours of another zone say so.
+        yield* play.expect(text("(Europe/Berlin)")).toExist();
+        expect(
+          api.bodies("PUT", "/api/calendar/booking-types/bt_intro")
+        ).toMatchObject([
+          {
+            title: "Intro call",
+            timeZone: "Europe/Berlin",
+            weekly: introCall.weekly,
+          },
+        ]);
+      })
+  );
+});

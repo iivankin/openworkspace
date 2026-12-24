@@ -9,6 +9,7 @@ import {
   HOUR,
   occurrences,
   ownMailbox,
+  sentSubjects,
   signIn,
 } from "./helpers.ts";
 
@@ -108,6 +109,24 @@ describe("saving events", () => {
     expect(await occurrences(cookie, start - HOUR, start + 5 * DAY)).toEqual(
       []
     );
+  });
+
+  it("tells guests an event is off only while it's still to come", async () => {
+    const past = await create(eventOf("Last week", Date.now() - 7 * DAY));
+    const coming = await create(eventOf("Next week", Date.now() + 7 * DAY));
+
+    for (const eventId of [past, coming]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one after another
+      const removed = await call(cookie, `/api/calendar/events/${eventId}`, {
+        method: "DELETE",
+      });
+
+      expect(removed.status).toBe(200);
+    }
+
+    const sent = await sentSubjects(cookie, mailboxId);
+    expect(sent).toContain("Cancelled: Next week");
+    expect(sent).not.toContain("Cancelled: Last week");
   });
 
   it("refuses a change guests would hear of from a mailbox the person lost", async () => {

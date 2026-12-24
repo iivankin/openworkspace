@@ -14,6 +14,7 @@ import {
   calendarWebhookEvents,
   MANAGE_CALENDARS,
 } from "../shared/module";
+import { BookingSettings, CalendarSettings } from "./sections";
 
 // Each screen is its own chunk, loaded before it first shows.
 const CalendarPage = preloadedLazy("CalendarPage", () =>
@@ -36,14 +37,6 @@ const CalendarAdmin = preloadedLazy("CalendarAdmin", () =>
   import("./calendar-admin.ts").then((m) => m.CalendarAdmin)
 );
 
-const CalendarSettings = preloadedLazy("CalendarSettings", () =>
-  import("./calendar-settings.ts").then((m) => m.CalendarSettings)
-);
-
-const BookingSettings = preloadedLazy("BookingSettings", () =>
-  import("./booking-settings.ts").then((m) => m.BookingSettings)
-);
-
 const calendarScreen = <M>(h: Html.H<M>, context: ScreenContext) =>
   CalendarPage(h, {
     key: "calendar",
@@ -60,8 +53,8 @@ const calendar: ClientModule = {
   name: CALENDAR_MODULE,
   app: { label: "Calendar", icon: CalendarDays, path: CALENDAR_PATH },
   routes: [{ prefix: CALENDAR_PATH, view: calendarScreen }],
-  // The calendar's view and day (`?view=week&date=2026-12-24`).
-  search: ["view", "date"],
+  // The calendar's view and day (`?view=week&date=2026-12-24`), and what's open in its place (`?page=booking`).
+  search: ["view", "date", "page"],
   homePanels: [
     {
       id: "today",

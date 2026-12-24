@@ -49,12 +49,12 @@ import { answerInvitation, invitationCard } from "./invitations.ts";
 import { addMailEvent, mailEventCard } from "./mail-events.ts";
 import { mailInstalled, sendingMailboxes } from "./mail.ts";
 import { bookings, bookingTypes, calendars, preferences } from "./schema.ts";
+import { expand } from "./series.ts";
 import {
   bookingLinks,
   busyBlocks,
   CalendarError,
   createCalendar,
-  expand,
   listCalendars,
   ownCalendar,
   ownEvent,

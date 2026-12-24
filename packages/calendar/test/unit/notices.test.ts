@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { noticesOf } from "../../worker/notices.ts";
+import { revised } from "../../worker/scheduling.ts";
 import type { EventRow } from "../../worker/schema.ts";
 import {
   changedOccurrence,
   changedWhole,
   endedAt,
-  revised,
   split,
   withoutOccurrence,
 } from "../../worker/series.ts";
@@ -191,7 +191,12 @@ describe("whom a change is news to", () => {
       "deleted, with guests of only some occurrences",
       [series, onlyCat, dayOnly],
       [],
-      ["ann, ben cancelled: series", "cat cancelled: day 1, day 3"],
+      [
+        "ann, ben cancelled: series",
+        // One message each: calendars read a single event out of one.
+        "cat cancelled: day 1",
+        "cat cancelled: day 3",
+      ],
     ],
     [
       "one of two occurrences a guest is on deleted",

@@ -5,10 +5,13 @@
  * services come from core (`moduleServices`), not from importing the
  * package, so a workspace without mail doesn't need it.
  */
-import { moduleServices } from "@open-workspace/core/module";
+import { createId, moduleServices } from "@open-workspace/core/module";
 import type { ModuleEvent } from "@open-workspace/core/module";
 // Types only: declares mail's services in `ModuleServices`.
 import type { ModuleMail } from "@open-workspace/email/module";
+
+import { messageOf } from "./itip.ts";
+import type { ItipMail } from "./itip.ts";
 
 /** Whether this workspace has mail. */
 export const mailInstalled = () => moduleServices("email") !== undefined;
@@ -63,4 +66,32 @@ export async function sendMail(env: Env, message: ModuleMail) {
     if (mail.isMailSendError(error)) return error.message;
     throw error;
   }
+}
+
+/**
+ * Sends messages about a change that's saved, in order; why any was
+ * refused. One that fails is logged: the change stands without it.
+ */
+export async function sendMails(env: Env, mails: readonly ItipMail[]) {
+  const refused: string[] = [];
+
+  for (const mail of mails) {
+    try {
+      const message = messageOf(mail);
+
+      const refusal = message
+        ? // oxlint-disable-next-line eslint/no-await-in-loop -- in order: a cancellation before what's asked instead
+          await sendMail(env, {
+            ...message,
+            idempotencyKey: `calendar:${createId("itip")}`,
+          })
+        : null;
+
+      if (refusal !== null) refused.push(refusal);
+    } catch (error) {
+      console.error("An event's mail failed", error);
+    }
+  }
+
+  return refused;
 }

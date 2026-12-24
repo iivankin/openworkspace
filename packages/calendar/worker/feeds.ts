@@ -18,7 +18,7 @@ import { readCalendar, writeCalendar } from "./ics.ts";
 import type { IcsSkipped } from "./ics.ts";
 import { writable } from "./itip.ts";
 import { calendars, events } from "./schema.ts";
-import { CalendarError, icsRowValues, ownCalendar } from "./store.ts";
+import { CalendarError, icsRowValues, ownCalendar, setUp } from "./store.ts";
 
 /**
  * A calendar's subscription link, which phones and other calendars poll,
@@ -86,7 +86,7 @@ export async function exportCalendar(
 
   return {
     body: writeCalendar(
-      rows.map((row) => writable(row)),
+      rows.map((row) => writable(row, { reminders: row.reminders })),
       { name: calendar.name }
     ),
     filename: `${name.replaceAll(/\s+/gu, "-") || "calendar"}.ics`,
@@ -149,7 +149,8 @@ export const feedRoutes = new Hono<AppEnv>().get(
 /**
  * Adds a file's events to a calendar, or updates the ones it added before
  * (the same UID). Guests and organizers are left out: an imported event is
- * the person's own, and changing it emails no one.
+ * the person's own, and changing it emails no one. Times in no zone are
+ * read in theirs.
  */
 export async function importIcs(
   db: Database,
@@ -158,7 +159,8 @@ export async function importIcs(
   text: string
 ) {
   await ownCalendar(db, userId, calendarId);
-  const calendar = readCalendar(text);
+  const { timeZone } = await setUp(db, userId);
+  const calendar = readCalendar(text, timeZone);
 
   if (!calendar) {
     return {

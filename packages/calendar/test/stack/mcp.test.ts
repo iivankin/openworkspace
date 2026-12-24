@@ -38,7 +38,7 @@ const toolAnswer = z.looseObject({
 });
 
 /** Calls one of the calendar's tools as an agent would. */
-async function callTool(name: string, args: Record<string, string>) {
+async function callTool(name: string, args: Record<string, string | boolean>) {
   const response = await worker.fetch(
     new Request(`${MCP_TEST_ORIGIN}/mcp`, {
       method: "POST",
@@ -182,6 +182,87 @@ describe("the calendar's tools", () => {
     });
     expect(await occurrences(cookie, day, day + 7 * DAY)).toMatchObject([
       { title: "Fair", start: day + 2 * DAY, end: day + 4 * DAY },
+    ]);
+  });
+
+  it("make a timed event all-day as the app does: no reminder the evening before, and the day stays free", async () => {
+    const day = Date.UTC(2027, 7, 16);
+
+    await callTool("create_event", {
+      title: "Offsite",
+      start: "2027-08-16T09:00:00Z",
+      end: "2027-08-16T10:00:00Z",
+    });
+
+    const [made] = await occurrences(cookie, day, day + DAY);
+
+    expect(made).toMatchObject({
+      title: "Offsite",
+      reminders: [10],
+      busy: true,
+    });
+
+    await callTool("update_event", {
+      eventId: made?.eventId ?? "",
+      allDay: true,
+    });
+    expect(await occurrences(cookie, day, day + DAY)).toMatchObject([
+      { title: "Offsite", allDay: true, reminders: [], busy: false },
+    ]);
+  });
+
+  it("read a time without an offset in the person's zone, and move an event by its start alone", async () => {
+    const zone = (timeZone: string) =>
+      call(cookie, "/api/calendar/preferences", {
+        method: "PUT",
+        body: { timeZone },
+      });
+
+    expect((await zone("Asia/Tokyo")).status).toBe(200);
+
+    const day = Date.UTC(2027, 9, 11);
+    const there = () => occurrences(cookie, day, day + DAY);
+
+    await callTool("create_event", {
+      title: "Review",
+      start: "2027-10-11T14:00:00",
+      end: "2027-10-11T15:00:00",
+    });
+
+    // 14:00 in Tokyo is 05:00 UTC.
+    const [made] = await there();
+
+    expect(made).toMatchObject({
+      start: day + 5 * HOUR,
+      end: day + 6 * HOUR,
+    });
+
+    const { eventId } = required(made, "the event");
+
+    await callTool("update_event", { eventId, start: "2027-10-11T18:00:00" });
+    expect(await there()).toMatchObject([
+      { start: day + 9 * HOUR, end: day + 10 * HOUR },
+    ]);
+
+    await callTool("update_event", { eventId, start: "2027-10-11T11:00:00" });
+    expect(await there()).toMatchObject([
+      { start: day + 2 * HOUR, end: day + 3 * HOUR },
+    ]);
+
+    expect((await zone("UTC")).status).toBe(200);
+  });
+
+  it("make an all-day event that ends on its own day a day long", async () => {
+    const day = Date.UTC(2027, 10, 8);
+
+    await callTool("create_event", {
+      title: "Day off",
+      start: "2027-11-08",
+      end: "2027-11-08",
+      allDay: true,
+    });
+    expect(await occurrences(cookie, day, day + DAY)).toMatchObject([
+      { title: "Day off", start: day, end: day + DAY },
     ]);
   });
 

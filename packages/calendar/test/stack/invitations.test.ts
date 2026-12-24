@@ -197,9 +197,7 @@ type Card = {
   answer: string | null;
   eventId: string | null;
   canAnswer: boolean;
-  cancelled: boolean;
-  outdated: boolean;
-  unverified: boolean;
+  state: "open" | "outdated" | "cancelled" | "unverified";
   conflicts: { title: string; start: number; end: number }[];
 };
 
@@ -247,7 +245,7 @@ describe("an invitation someone sends", () => {
       answer: null,
       eventId: null,
       canAnswer: true,
-      cancelled: false,
+      state: "open",
     });
     expect(await onCalendar()).toEqual([]);
 
@@ -302,7 +300,7 @@ describe("an invitation someone sends", () => {
 
     expect(await card(forged)).toMatchObject({
       method: "CANCEL",
-      unverified: true,
+      state: "unverified",
     });
 
     // Verified, but not from the organizer.
@@ -320,6 +318,7 @@ describe("an invitation someone sends", () => {
     );
 
     expect(other.applied).toBe(false);
+    expect(await card(other)).toMatchObject({ state: "unverified" });
     expect((await onCalendar()).map((event) => event.status)).toEqual([
       "confirmed",
     ]);
@@ -344,7 +343,7 @@ describe("an invitation someone sends", () => {
     ]);
     // The first invitation is outdated now: no answering it.
     expect(await card(request)).toMatchObject({
-      outdated: true,
+      state: "outdated",
       canAnswer: false,
     });
 
@@ -429,6 +428,8 @@ describe("a guest's reply", () => {
     const other = await deliver("eve@guest.example", reply);
 
     expect(other.applied).toBe(false);
+    // The card says it wasn't counted, but not that its sender is a fake.
+    expect(await card(other)).toMatchObject({ state: "outdated" });
     expect(await guestStatus()).toBe("NEEDS-ACTION");
   });
 
@@ -443,7 +444,112 @@ describe("a guest's reply", () => {
     const answered = await deliver(guest, reply);
 
     expect(answered.applied).toBe(true);
+    expect(await card(answered)).toMatchObject({ state: "open" });
     expect(await guestStatus()).toBe("ACCEPTED");
+  });
+
+  it("stays when the event is renamed, and is asked for again once it moved", async () => {
+    const change = async (title: string, start: number) => {
+      const { status } = await call(cookie, `/api/calendar/events/${eventId}`, {
+        method: "PUT",
+        body: {
+          calendarId,
+          title,
+          start,
+          end: start + HOUR,
+          allDay: false,
+          timeZone: "UTC",
+        },
+      });
+
+      expect(status).toBe(200);
+
+      return (await onCalendar(title))[0]?.attendees.map(
+        (attendee) => attendee.status
+      );
+    };
+
+    expect(await change("Planning (rooms)", START)).toEqual(["ACCEPTED"]);
+    expect(await change("Planning (rooms)", START + HOUR)).toEqual([
+      "NEEDS-ACTION",
+    ]);
+  });
+
+  it("to a whole series is one to its changed days too, and stays when the series ends sooner", async () => {
+    const start = Date.UTC(2028, 9, 2, 9);
+
+    const fields = {
+      calendarId,
+      title: "Rehearsal",
+      start,
+      end: start + HOUR,
+      allDay: false,
+      timeZone: "UTC",
+      rrule: "FREQ=DAILY;COUNT=4",
+      mailboxId: mailbox.mailboxId,
+      guests: [{ address: guest }],
+    };
+
+    const created = await call<{ event: { eventId: string } }>(
+      cookie,
+      "/api/calendar/events",
+      { method: "POST", body: fields }
+    );
+
+    const series = created.body.event.eventId;
+
+    // The second day is an hour later: a newer version than the series'.
+    await call(cookie, `/api/calendar/events/${series}`, {
+      method: "PUT",
+      body: {
+        ...fields,
+        start: start + DAY + HOUR,
+        end: start + DAY + 2 * HOUR,
+        scope: "this",
+        occurrence: start + DAY,
+      },
+    });
+
+    const { uid } = z
+      .object({ uid: z.string() })
+      .parse(
+        await env.DB.prepare("SELECT uid FROM calendar_events WHERE id = ?")
+          .bind(series)
+          .first()
+      );
+
+    const declined = await deliver(
+      guest,
+      ics({
+        method: "REPLY",
+        uid,
+        organizer: mailbox.address,
+        attendees: [{ address: guest, status: "DECLINED" }],
+      })
+    );
+
+    expect(declined.applied).toBe(true);
+
+    const answers = async () =>
+      (await occurrences(cookie, start - HOUR, start + 5 * DAY)).map(
+        (item) => item.attendees[0]?.status
+      );
+
+    expect(await answers()).toEqual([
+      "DECLINED",
+      "DECLINED",
+      "DECLINED",
+      "DECLINED",
+    ]);
+
+    const removed = await call(
+      cookie,
+      `/api/calendar/events/${series}?scope=following&occurrence=${start + 2 * DAY}`,
+      { method: "DELETE" }
+    );
+
+    expect(removed.status).toBe(200);
+    expect(await answers()).toEqual(["DECLINED", "DECLINED"]);
   });
 });
 
@@ -840,20 +946,22 @@ describe("a series someone invites to", () => {
     );
 
     expect(await card(request)).toMatchObject({
-      cancelled: false,
+      state: "open",
       canAnswer: true,
     });
 
     // All of it off: no answering.
-    await deliver(
+    const off = await deliver(
       organizer,
       ics({ method: "CANCEL", uid, organizer, sequence: 2, attendees: [] })
     );
 
     expect(await card(request)).toMatchObject({
-      cancelled: true,
+      state: "cancelled",
       canAnswer: false,
     });
+    // Nothing on the calendar to cancel, but it is the organizer's.
+    expect(await card(off)).toMatchObject({ state: "cancelled" });
 
     const refused = await call(cookie, "/api/calendar/invitations/answer", {
       method: "POST",
@@ -862,14 +970,15 @@ describe("a series someone invites to", () => {
 
     expect(refused.status).toBe(409);
 
-    // Asked to again: the new invitation can be answered.
+    // Asked to again, as a guest added back is, at the cancellation's
+    // SEQUENCE: the new invitation can be answered.
     const again = await deliver(
       organizer,
       ics({
         method: "REQUEST",
         uid,
         organizer,
-        sequence: 3,
+        sequence: 2,
         title: "Weekly",
         start: SERIES,
         rrule: "FREQ=WEEKLY;COUNT=4",
@@ -878,7 +987,7 @@ describe("a series someone invites to", () => {
     );
 
     expect(await card(again)).toMatchObject({
-      cancelled: false,
+      state: "open",
       canAnswer: true,
     });
   });
@@ -1008,6 +1117,12 @@ describe("a series someone invites to", () => {
       "the declined one"
     );
 
+    // The organizer has that answer; of the series they'd still hear.
+    expect(declined.removal).toMatchObject({
+      this: { hears: null, until: SERIES + DAY + HOUR },
+      all: { hears: "organizer" },
+    });
+
     // Its own row now, the same occurrence to the calendar (an open dialog keeps it).
     expect(declined.eventId).not.toBe(id);
     expect(declined.key).toBe(before.key);
@@ -1113,6 +1228,41 @@ describe("a series someone invites to", () => {
     expect(
       (await series("Site visit")).map((item) => [item.start, item.answer])
     ).toEqual([[SERIES + 5 * HOUR, "ACCEPTED"]]);
+  });
+
+  it("reminds as of a timed event once the organizer gave its day a time", async () => {
+    const event = {
+      method: "REQUEST" as const,
+      uid: "hold-1@partner.example",
+      organizer,
+      title: "Hold the date",
+      start: SERIES,
+      attendees: [{ address: mailbox.address }],
+    };
+
+    const date = (ms: number) => stamp(ms).slice(0, 8);
+
+    // All day, with an alert at 9:00 on the day.
+    const held = ics(event)
+      .replace(/DTSTART:.+/u, `DTSTART;VALUE=DATE:${date(SERIES)}`)
+      .replace(/DTEND:.+/u, `DTEND;VALUE=DATE:${date(SERIES + DAY)}`)
+      .replace(
+        "END:VEVENT",
+        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:PT9H\r\nEND:VALARM\r\nEND:VEVENT"
+      );
+
+    await accept(await deliver(organizer, held));
+    expect(
+      (await series("Hold the date")).map((item) => item.reminders)
+    ).toEqual([[-540]]);
+
+    await deliver(organizer, ics({ ...event, sequence: 1 }));
+    expect(
+      (await series("Hold the date")).map((item) => [
+        item.start,
+        item.reminders,
+      ])
+    ).toEqual([[SERIES, [10]]]);
   });
 
   it("keeps an answer to one occurrence when the organizer only renames the series", async () => {
@@ -1335,6 +1485,48 @@ describe("a series someone invites to", () => {
     expect(removed.status).toBe(200);
     expect((await series("Guest day")).map((item) => item.start)).toEqual([
       SERIES + 2 * DAY,
+    ]);
+  });
+
+  it("to one occurrence, then to all of it at another time: the one doesn't stay behind", async () => {
+    const uid = "guestday-2@partner.example";
+
+    await accept(
+      await deliver(
+        organizer,
+        ics({
+          method: "REQUEST",
+          uid,
+          organizer,
+          title: "Open day",
+          start: SERIES + DAY,
+          recurrenceId: SERIES + DAY,
+          sequence: 1,
+          attendees: [{ address: mailbox.address }],
+        })
+      )
+    );
+
+    await accept(
+      await deliver(
+        organizer,
+        ics({
+          method: "REQUEST",
+          uid,
+          organizer,
+          title: "Open day",
+          start: SERIES + 2 * HOUR,
+          rrule: "FREQ=DAILY;COUNT=3",
+          sequence: 2,
+          attendees: [{ address: mailbox.address }],
+        })
+      )
+    );
+
+    expect((await series("Open day")).map((item) => item.start)).toEqual([
+      SERIES + 2 * HOUR,
+      SERIES + DAY + 2 * HOUR,
+      SERIES + 2 * DAY + 2 * HOUR,
     ]);
   });
 

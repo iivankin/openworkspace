@@ -3,26 +3,30 @@ import type { Database } from "@open-workspace/core/module";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
+import {
+  defaultBusy,
+  defaultReminders,
+  keptReminders,
+} from "../shared/module.ts";
 import type { EditScope, InvitationAnswer } from "../shared/module.ts";
 import { cancelBooking } from "./booking.ts";
-import { guestMails, replyMails } from "./itip.ts";
+import { toDecline, whoHears } from "./hearing.ts";
+import { declineMails, guestMails, replyMails } from "./itip.ts";
 import { mailboxAccessOf, mailInstalled } from "./mail.ts";
 import { removalFits, removalOf } from "./removals.ts";
+import { answered, revised } from "./scheduling.ts";
 import { bookings, bookingTypes, calendars, events } from "./schema.ts";
 import type { EventRow, StoredAttendee, StoredOrganizer } from "./schema.ts";
 import {
-  answeredBy,
   changedOccurrence,
   changedWhole,
   endedAt,
   masterOf,
   NEW,
   occurrenceOf,
-  revised,
   seriesTimes,
   split,
   withoutOccurrence,
-  withRow,
 } from "./series.ts";
 import type { Asked, Change, Rows, Shown } from "./series.ts";
 import {
@@ -65,12 +69,10 @@ export type EventInputFields = Partial<EventFields> &
     readonly uid?: string | undefined;
   };
 
-const NEW_EVENT = { status: "confirmed", busy: true } as const;
-
-/** What an event is made or changed to; a change that doesn't say keeps its status, and whether it's busy. */
+/** What an event is made or changed to; a change that doesn't say keeps its status, and as long as it stays all-day or timed, whether it's busy and its reminders. */
 const fieldsOf = (
   input: EventInputFields,
-  current: Pick<EventFields, "status" | "busy"> = NEW_EVENT
+  current: Pick<EventRow, "status" | "busy" | "allDay" | "reminders"> | null
 ) => ({
   title: input.title,
   description: input.description ?? "",
@@ -80,9 +82,17 @@ const fieldsOf = (
   allDay: input.allDay,
   timeZone: input.timeZone,
   rrule: input.rrule ?? null,
-  status: input.status ?? current.status,
-  busy: input.busy ?? current.busy,
-  reminders: input.reminders ?? [],
+  status: input.status ?? current?.status ?? "confirmed",
+  busy:
+    input.busy ??
+    (current?.allDay === input.allDay
+      ? current.busy
+      : defaultBusy(input.allDay)),
+  reminders:
+    input.reminders ??
+    (current === null
+      ? defaultReminders(input.allDay)
+      : keptReminders(input.allDay, current)),
 });
 
 /** The UID other calendars know the event by. */
@@ -149,7 +159,7 @@ async function commitOwn(
   asked: readonly Change[],
   notify: boolean
 ) {
-  const changes = asked.map(revised);
+  const changes = asked.map((change) => revised(change));
 
   const mails = (done: readonly Change[]) =>
     notify && mailInstalled()
@@ -188,7 +198,7 @@ export async function createEvent(
   const db = createDb(env.DB);
   await setUp(db, actor.id);
   await ownCalendar(db, actor.id, input.calendarId);
-  const values = rowValues(fieldsOf(input));
+  const values = rowValues(fieldsOf(input, null));
 
   const attendees = mergeGuests([], input.guests ?? []).filter(
     (attendee) => attendee.address !== actor.email.toLowerCase()
@@ -457,14 +467,6 @@ function remaining(target: Target) {
     : [];
 }
 
-/** Whether taking an invitation's row off the calendar is an answer its organizer doesn't have yet. */
-const declines = (row: EventRow) =>
-  row.status !== "cancelled" &&
-  row.replyMailboxId !== null &&
-  row.attendees.some(
-    (guest) => guest.address === row.replyAddress && guest.status !== "DECLINED"
-  );
-
 /**
  * Deletes an event, one occurrence of a series, or a series from an
  * occurrence on. An invitation is declined with it; "from here on" of one
@@ -520,10 +522,7 @@ async function removeOnce(
 
   await commit(env, {
     changes: [change],
-    mails: () =>
-      notify && declines(gone)
-        ? replyMails(actor, gone, "DECLINED", masterOf(rows))
-        : [],
+    mails: () => (notify ? declineMails(actor, [gone], masterOf(rows)) : []),
   });
 }
 
@@ -556,26 +555,16 @@ async function bookingOf(db: Database, rows: readonly EventRow[]) {
   return booked ?? null;
 }
 
-/** The invitations among an event's rows whose organizers hear when it's deleted: the event's own, or each lone occurrence's. */
-function toDecline(rows: Rows) {
-  const master = masterOf(rows);
-
-  return (master ? [master] : rows).filter(
-    (row) => row.replyAddress !== null && declines(row)
-  );
-}
-
 /**
- * Whether deleting a whole event (its rows) tells anyone: its booking's
- * guest, its guests, or the organizer of an invitation not yet declined.
+ * Whether others know of a whole event (its rows), so its deletion may
+ * concern them: its booking's guest, its guests, or the organizer of an
+ * invitation not yet declined. Also of one that's over, though they aren't
+ * told then: a move of it isn't a new event to them either.
  */
-export async function removalTells(db: Database, rows: Rows) {
+export async function knownToOthers(db: Database, rows: Rows) {
   return (
     (await bookingOf(db, rows))?.status === "confirmed" ||
-    toDecline(rows).length > 0 ||
-    rows.some(
-      (row) => Boolean(row.organizer?.mailboxId) && row.attendees.length > 0
-    )
+    whoHears(rows) !== null
   );
 }
 
@@ -616,9 +605,7 @@ export async function tellRemoval(
       booked
         ? []
         : [
-            ...toDecline(rows).flatMap((row) =>
-              replyMails(actor, row, "DECLINED")
-            ),
+            ...declineMails(actor, toDecline(rows)),
             ...guestMails(actor.id, { before: rows, after: [] }),
           ],
     also,
@@ -679,7 +666,7 @@ export async function deleteCalendar(
 
   const told = (
     await Promise.all(
-      all.map(async (rows) => ((await removalTells(db, rows)) ? rows : null))
+      all.map(async (rows) => ((await knownToOthers(db, rows)) ? rows : null))
     )
   ).filter((rows) => rows !== null);
 
@@ -734,25 +721,17 @@ async function answerOnce(
     throw new CalendarError("BAD_REQUEST", "You organize this event");
   }
 
-  // An answer to the whole event is each occurrence's too; each keeps its own guests.
-  const one =
-    target.kind === "occurrence"
-      ? (target.override ?? occurrenceOf(row, target.occurrence))
-      : target.kind === "event"
-        ? row
-        : null;
+  const occurrence =
+    target.kind === "occurrence" ? target.occurrence : row.recurrenceId;
 
-  const after =
-    one === null
-      ? rows.map((item) => answeredBy(item, item.replyAddress, answer))
-      : withRow(rows, answeredBy(one, one.replyAddress, answer));
+  const after = answered(rows, occurrence, answer);
 
   const { refused } = await commit(env, {
     changes: [{ before: rows, after }],
     mails: () =>
       replyMails(
         actor,
-        answeredBy(one ?? row, row.replyAddress, answer),
+        after.find((item) => item.recurrenceId === occurrence) ?? row,
         answer,
         masterOf(rows)
       ),

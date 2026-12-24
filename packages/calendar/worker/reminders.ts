@@ -4,9 +4,12 @@ import { and, eq, gte, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { MAX_REMINDER_MINUTES } from "../shared/module.ts";
 import { DAY_MS, isoDate } from "../shared/time.ts";
+import { attends } from "./hearing.ts";
 import { dayLead, lead } from "./reminder-text.ts";
 import { calendars, events, preferences, reminderState } from "./schema.ts";
-import { dayStart, expand } from "./store.ts";
+import { expand } from "./series.ts";
+import { hostDay } from "./slots.ts";
+import { dayStart } from "./store.ts";
 
 /**
  * Reminders, as push notifications to the person's devices. A sweep every
@@ -95,11 +98,7 @@ export async function sendReminders(env: Env, now = Date.now()) {
   )) {
     const { row } = item;
 
-    const mine = row.attendees.find(
-      (attendee) => attendee.address === row.replyAddress
-    );
-
-    if (row.status === "cancelled" || mine?.status === "DECLINED") continue;
+    if (!attends(row)) continue;
 
     const owner = owners.get(row.id);
 
@@ -114,7 +113,10 @@ export async function sendReminders(env: Env, now = Date.now()) {
       const due = startsAt - minutes * 60_000;
 
       if (due <= from || due > to) continue;
-      const day = isoDate(row.allDay ? item.start : startsAt);
+
+      const day = row.allDay
+        ? isoDate(item.start)
+        : hostDay(startsAt, owner.timeZone);
 
       pushes.push(
         sendPush(env, owner.userId, {

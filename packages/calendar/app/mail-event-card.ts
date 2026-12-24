@@ -1,4 +1,4 @@
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, linkedText } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -135,7 +135,9 @@ function card(
         h.b.class("cal-invite-title").children(event.title),
         h.span.children(
           whenText(wall, event.allDay),
-          !event.allDay && timeZone !== event.timeZone
+          !event.allDay &&
+            timeZone !== event.timeZone &&
+            event.timeZone !== "UTC"
             ? h.small
                 .class("cal-muted")
                 .children(` (your time; ${event.timeZone})`)
@@ -144,7 +146,10 @@ function card(
         event.location !== "" &&
           h.span
             .class("cal-invite-line")
-            .children(Icon(h, MapPin), event.location),
+            .children(
+              Icon(h, MapPin),
+              h.span.children(...linkedText(h, event.location))
+            ),
         model.error !== null &&
           h.span
             .class("cal-invite-error")

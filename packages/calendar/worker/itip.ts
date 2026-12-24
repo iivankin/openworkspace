@@ -1,13 +1,11 @@
-import { createId } from "@open-workspace/core/module";
-
 import type { InvitationAnswer } from "../shared/module.ts";
+import { toDecline } from "./hearing.ts";
 import { writeCalendar } from "./ics.ts";
 import type { WritableEvent } from "./ics.ts";
-import { sendMail } from "./mail.ts";
 import { noticesOf } from "./notices.ts";
 import type { EventRow } from "./schema.ts";
-import { masterOf } from "./series.ts";
-import type { Change } from "./series.ts";
+import { isOver, masterOf } from "./series.ts";
+import type { Change, Rows } from "./series.ts";
 
 /**
  * Invitations over mail (iTIP, RFC 5546): a REQUEST to guests when an event
@@ -129,11 +127,11 @@ export type ItipMail = {
   readonly subject: string;
 };
 
-/** Sends one iTIP message; a refusal (the sender can no longer send from the mailbox) is returned, not thrown. */
-function sendItip(env: Env, mail: ItipMail) {
+/** The message an iTIP mail is: its words, and the event as `invite.ics`; null with nothing to name. */
+export function messageOf(mail: ItipMail) {
   const [main] = mail.events;
 
-  if (!main) return Promise.resolve(null);
+  if (!main) return null;
 
   const facts = [
     `When: ${when(main)}`,
@@ -160,10 +158,9 @@ function sendItip(env: Env, mail: ItipMail) {
       : `<p>${escapeHtml(description).replaceAll("\n", "<br>")}</p>`,
   ].join("");
 
-  return sendMail(env, {
+  return {
     mailboxId: mail.mailboxId,
     userId: mail.userId,
-    idempotencyKey: `calendar:${createId("itip")}`,
     to: [...mail.to],
     subject: mail.subject,
     text,
@@ -177,7 +174,7 @@ function sendItip(env: Env, mail: ItipMail) {
         ),
       },
     ],
-  });
+  };
 }
 
 /** The answer as a verb: "accepted". */
@@ -187,27 +184,6 @@ const answered = (status: string) =>
     : status === "TENTATIVE"
       ? "tentatively accepted"
       : "declined";
-
-/**
- * Sends messages about a change that's saved, in order; why any was
- * refused. One that fails is logged: the change stands without it.
- */
-export async function sendMails(env: Env, mails: readonly ItipMail[]) {
-  const refused: string[] = [];
-
-  for (const mail of mails) {
-    try {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- in order: a cancellation before what's asked instead
-      const refusal = await sendItip(env, mail);
-
-      if (refusal !== null) refused.push(refusal);
-    } catch (error) {
-      console.error("An event's mail failed", error);
-    }
-  }
-
-  return refused;
-}
 
 /**
  * What the guests of an event the person organizes hear of a change (made,
@@ -223,7 +199,8 @@ export function guestMails(
 ) {
   const { before, after } = change;
   const current = after.length > 0 ? after : before;
-  const series = masterOf(after) ?? masterOf(before);
+  const was = masterOf(before);
+  const now = masterOf(after);
   const organizer = (masterOf(current) ?? current[0])?.organizer;
 
   return noticesOf(change).flatMap(({ method, rows, guests, updated }) => {
@@ -233,6 +210,8 @@ export function guestMails(
     const sender = row?.organizer?.mailboxId ? row.organizer : organizer;
 
     if (!row || !sender?.mailboxId || to.length === 0) return [];
+
+    if (method === "CANCEL" && rows.every(isOver)) return [];
 
     const from = sender.name ?? sender.address;
     const off = method === "CANCEL" && after.some((r) => r.id === row.id);
@@ -264,7 +243,8 @@ export function guestMails(
         events: rows.map((item) =>
           writable(item, {
             organizer: { address: sender.address, name: sender.name },
-            series: clockOf(series),
+            // What's cancelled is named as the guests have it.
+            series: clockOf(method === "CANCEL" ? (was ?? now) : (now ?? was)),
             ...(method === "CANCEL" && {
               updatedAt: Date.now(),
               attendees: to.map((guest) => ({
@@ -328,3 +308,17 @@ export function replyMails(
     } satisfies ItipMail,
   ];
 }
+
+/**
+ * The declines that taking invitations off the calendar sends: each to an
+ * organizer who doesn't have that answer yet, of what isn't over.
+ * `series` is that of an occurrence taken off alone.
+ */
+export const declineMails = (
+  actor: { readonly id: string; readonly name: string },
+  rows: Rows,
+  series?: EventRow
+) =>
+  toDecline(rows).flatMap((row) =>
+    isOver(row) ? [] : replyMails(actor, row, "DECLINED", series)
+  );

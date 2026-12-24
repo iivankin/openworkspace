@@ -4,8 +4,9 @@ import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
-import { sendMails } from "./itip.ts";
+import { fittingReminders } from "../shared/module.ts";
 import type { ItipMail } from "./itip.ts";
+import { sendMails } from "./mail.ts";
 import { bookings, events } from "./schema.ts";
 import type { EventRow } from "./schema.ts";
 import { lastEnd, NEW, same } from "./series.ts";
@@ -113,7 +114,13 @@ function prepared({ before, after }: Change, now: number) {
   return {
     before,
     after: after.map((item) => {
-      const row = { ...item, lastEndAt: lastEnd(item) };
+      const row = {
+        ...item,
+        lastEndAt: lastEnd(item),
+        // Whoever made an all-day event timed: its organizer, or an app.
+        reminders: fittingReminders(item.allDay, item.reminders),
+      };
+
       const was = before.find((other) => other.id === row.id);
 
       if (!was) {

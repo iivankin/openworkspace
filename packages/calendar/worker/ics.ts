@@ -1,3 +1,4 @@
+import { MAX_DESCRIPTION, MAX_LOCATION, MAX_TITLE } from "../shared/module.ts";
 import {
   icsUtc,
   monthDaysOf,
@@ -238,7 +239,7 @@ export type IcsTime = {
   readonly ms: number;
   /** A DATE value: the day, as midnight UTC. */
   readonly allDay: boolean;
-  /** The zone the time was written in; null for UTC, floating or a date. */
+  /** The zone the time is in; null for UTC or a date. */
   readonly timeZone: string | null;
   /** Its TZID wasn't one the calendar knows, so it was read as UTC. */
   readonly unknownZone: boolean;
@@ -299,7 +300,7 @@ export function parseTime(
   return {
     ms: zonedToUtc(clock, zone ?? "UTC"),
     allDay: false,
-    timeZone: tzid === undefined ? null : zone,
+    timeZone: zone === "UTC" ? null : zone,
     unknownZone: tzid !== undefined && zone === null,
   };
 }
@@ -412,9 +413,10 @@ function conferenceUrl(component: IcsComponent) {
   return "";
 }
 
-/** A VEVENT as the calendar keeps it, or why it can't. */
+/** A VEVENT as the calendar keeps it, or why it can't; its times in no zone are `floating`'s. */
 export function readEvent(
-  component: IcsComponent
+  component: IcsComponent,
+  floating: string
   // oxlint-disable-next-line landmines/no-explicit-return-types -- a discriminated result: inferred, its two shapes merge and `"event" in` no longer tells them apart
 ): { readonly event: IcsEvent } | { readonly skipped: IcsSkipped } {
   const title = text(component, "SUMMARY") || "Untitled";
@@ -425,7 +427,8 @@ export function readEvent(
   const startProperty = first(component, "DTSTART");
 
   const start =
-    startProperty && parseTime(startProperty.value, startProperty.params);
+    startProperty &&
+    parseTime(startProperty.value, startProperty.params, floating);
 
   if (!start) return skip("It has no start time");
 
@@ -440,7 +443,11 @@ export function readEvent(
   let end: number;
 
   if (endProperty) {
-    const parsed = parseTime(endProperty.value, endProperty.params);
+    const parsed = parseTime(
+      endProperty.value,
+      endProperty.params,
+      start.timeZone ?? floating
+    );
 
     if (!parsed) return skip("Its end time can't be read");
     end = parsed.ms;
@@ -458,6 +465,9 @@ export function readEvent(
   }
 
   if (end < start.ms) return skip("It ends before it starts");
+
+  // Some apps end a one-day event on the day itself.
+  if (start.allDay) end = Math.max(end, start.ms + DAY_MS);
 
   for (const unsupported of ["RDATE", "EXRULE"]) {
     if (first(component, unsupported)) {
@@ -519,7 +529,8 @@ export function readEvent(
 
       const offset = parseDuration(trigger.value);
 
-      return offset === null || offset > 0
+      // One after the start is only an all-day event's: "on the day at 9:00".
+      return offset === null || offset >= (start.allDay ? DAY_MS : 1)
         ? []
         : [Math.round(-offset / 60_000)];
     });
@@ -602,8 +613,17 @@ export function mainAndOverrides(items: readonly IcsEvent[]) {
   };
 }
 
+/** A file's words, as long as the calendar keeps them: a backup takes no longer ones. */
+export const clippedText = (
+  event: Pick<IcsEvent, "title" | "description" | "location">
+) => ({
+  title: event.title.slice(0, MAX_TITLE),
+  description: event.description.slice(0, MAX_DESCRIPTION),
+  location: event.location.slice(0, MAX_LOCATION),
+});
+
 /** A file's METHOD (iTIP: REQUEST, REPLY, CANCEL…) and its events. */
-export function readCalendar(source: string) {
+export function readCalendar(source: string, floating = "UTC") {
   const roots = parseIcs(source);
 
   if (!roots) return null;
@@ -616,7 +636,7 @@ export function readCalendar(source: string) {
 
     for (const component of calendar.components) {
       if (component.name !== "VEVENT") continue;
-      const read = readEvent(component);
+      const read = readEvent(component, floating);
 
       if ("event" in read) events.push(read.event);
       else skipped.push(read.skipped);
@@ -750,27 +770,67 @@ function yearlyRule(timeZone: string, change: OffsetChange) {
 }
 
 /**
- * A VTIMEZONE for `timeZone` around `from`, so a calendar that doesn't
- * know IANA names (Outlook) still places the times: the changes of its
- * offset in the year before, with the yearly rules they follow, so a series
- * keeps its time however long it runs. A zone without such rules gets the
- * changes up to two years after, one by one.
+ * A zone's changes from one year to another, the last ones with the yearly
+ * rules they follow. A zone without such rules gives the changes up to two
+ * years after, one by one.
  */
-export function vtimezone(timeZone: string, from: number) {
-  const year = new Date(from).getUTCFullYear();
-  const start = Date.UTC(year - 1, 0, 1);
+function zoneChanges(timeZone: string, firstYear: number, lastYear: number) {
+  const between = (start: number, end: number) =>
+    offsetChanges(timeZone, Date.UTC(start, 0, 1), Date.UTC(end, 0, 1));
+
+  /** A year's changes, if each is by a yearly rule (which holds ten years at least). */
+  const ruled = (year: number) => {
+    const found = between(year, year + 1).map((change) => ({
+      change,
+      rule: yearlyRule(timeZone, change),
+    }));
+
+    return found.length > 0 && found.every(({ rule }) => rule !== null)
+      ? found
+      : null;
+  };
+
+  const single = (change: OffsetChange) => ({ change, rule: null });
+  const early = lastYear - firstYear <= 10 ? ruled(firstYear) : null;
+
+  if (early !== null) return early;
+  const late = ruled(lastYear);
+
+  return late === null
+    ? between(firstYear, lastYear + 3).map(single)
+    : [...between(firstYear, lastYear).map(single), ...late];
+}
+
+/** Changes worked out already: an app's first sync writes the same zone for each of its events. */
+const worked = new Map<string, ReturnType<typeof zoneChanges>>();
+
+/**
+ * A VTIMEZONE for `timeZone` for times between `from` and `to`, so a
+ * calendar that doesn't know IANA names (Outlook) still places them: the
+ * changes of its offset since the year before, with the rules they follow,
+ * so a series keeps its time however long it runs.
+ */
+export function vtimezone(timeZone: string, from: number, to = from) {
+  const firstYear = new Date(from).getUTCFullYear() - 1;
+  const lastYear = new Date(to).getUTCFullYear() - 1;
   const lines = ["BEGIN:VTIMEZONE", `TZID:${timeZone}`];
+  const key = `${timeZone} ${firstYear} ${lastYear}`;
+  const changes = worked.get(key) ?? zoneChanges(timeZone, firstYear, lastYear);
 
-  const yearly = offsetChanges(timeZone, start, Date.UTC(year, 0, 1)).map(
-    (change) => ({ change, rule: yearlyRule(timeZone, change) })
-  );
+  if (worked.size > 500) worked.clear();
+  worked.set(key, changes);
 
-  const changes =
-    yearly.length > 0 && yearly.every(({ rule }) => rule !== null)
-      ? yearly
-      : offsetChanges(timeZone, start, Date.UTC(year + 2, 0, 1)).map(
-          (change) => ({ change, rule: null })
-        );
+  // The offset before any of the changes, if a time is.
+  if ((changes[0]?.change.at ?? Number.POSITIVE_INFINITY) > from) {
+    const offset = offsetText(zoneOffset(from, timeZone));
+    lines.push(
+      "BEGIN:STANDARD",
+      "DTSTART:19700101T000000",
+      `TZOFFSETFROM:${offset}`,
+      `TZOFFSETTO:${offset}`,
+      "END:STANDARD"
+    );
+  }
 
   for (const { change, rule } of changes) {
     const kind = change.to > change.from ? "DAYLIGHT" : "STANDARD";
@@ -781,17 +841,6 @@ export function vtimezone(timeZone: string, from: number) {
       `TZOFFSETTO:${offsetText(change.to)}`,
       ...(rule === null ? [] : [rule]),
       `END:${kind}`
-    );
-  }
-
-  if (changes.length === 0) {
-    const offset = offsetText(zoneOffset(start, timeZone));
-    lines.push(
-      "BEGIN:STANDARD",
-      "DTSTART:19700101T000000",
-      `TZOFFSETFROM:${offset}`,
-      `TZOFFSETTO:${offset}`,
-      "END:STANDARD"
     );
   }
 
@@ -913,7 +962,7 @@ function eventLines(event: WritableEvent, zoned: boolean) {
       "BEGIN:VALARM",
       "ACTION:DISPLAY",
       `DESCRIPTION:${escapeText(event.title)}`,
-      `TRIGGER:-PT${minutes}M`,
+      `TRIGGER:${minutes < 0 ? "" : "-"}PT${Math.abs(minutes)}M`,
       "END:VALARM"
     );
   }
@@ -924,9 +973,9 @@ function eventLines(event: WritableEvent, zoned: boolean) {
 }
 
 /**
- * A VCALENDAR of the events. Repeating timed events are written in their
- * zone (with its VTIMEZONE), so they keep their wall-clock time across DST
- * changes; the rest in UTC or as dates.
+ * A VCALENDAR of the events. Timed events are written in their zone (with
+ * its VTIMEZONE), so they keep their wall-clock time across DST changes,
+ * also when an app makes a one-off repeat; all-day ones as dates.
  */
 export function writeCalendar(
   written: readonly WritableEvent[],
@@ -956,18 +1005,21 @@ export function writeCalendar(
   if (options.name) lines.push(`X-WR-CALNAME:${escapeText(options.name)}`);
 
   const zoned = (event: WritableEvent) =>
-    !event.allDay &&
-    event.timeZone !== "UTC" &&
-    (event.rrule !== null || event.recurrenceId !== null);
+    !event.allDay && event.timeZone !== "UTC";
 
-  const zones = new Map<string, number>();
+  // Each zone, with the first and last time in it.
+  const zones = new Map<string, readonly [number, number]>();
+
+  const use = (timeZone: string, ...times: readonly number[]) => {
+    const all = [...(zones.get(timeZone) ?? []), ...times];
+    zones.set(timeZone, [Math.min(...all), Math.max(...all)]);
+  };
 
   for (const event of events) {
     if (zoned(event)) {
-      zones.set(
-        event.timeZone,
-        Math.min(zones.get(event.timeZone) ?? event.start, event.start)
-      );
+      // A series goes on: its zone is as it is today.
+      const now = event.rrule === null ? event.start : Date.now();
+      use(event.timeZone, event.start, Math.max(event.start, now));
     }
 
     // The zone its RECURRENCE-ID is in.
@@ -976,13 +1028,17 @@ export function writeCalendar(
       !event.series.allDay &&
       event.series.timeZone !== "UTC"
     ) {
-      const { timeZone } = event.series;
-      const at = Math.min(event.start, event.recurrenceId ?? event.start);
-      zones.set(timeZone, Math.min(zones.get(timeZone) ?? at, at));
+      use(
+        event.series.timeZone,
+        event.start,
+        event.recurrenceId ?? event.start
+      );
     }
   }
 
-  for (const [zone, from] of zones) lines.push(...vtimezone(zone, from));
+  for (const [zone, [from, to]] of zones) {
+    lines.push(...vtimezone(zone, from, to));
+  }
 
   for (const event of events) lines.push(...eventLines(event, zoned(event)));
   lines.push("END:VCALENDAR");

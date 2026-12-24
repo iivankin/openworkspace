@@ -172,7 +172,7 @@ describe("an appointment a message names", () => {
     ).filter((occurrence) => occurrence.title === "Trattoria Sole");
 
     expect(found).toHaveLength(1);
-    expect(found[0]?.start).toBe(START);
+    expect(found[0]).toMatchObject({ start: START, reminders: [10] });
 
     const after = await card(cookie, message);
 
@@ -246,6 +246,52 @@ describe("an appointment a message names", () => {
   });
 });
 
+describe("a message with a calendar file that isn't an invitation", () => {
+  it("offers the file's event, before the markup's", async () => {
+    await deliver("Your ticket", page("Your ticket", "Ticket"), [
+      "--b1",
+      'Content-Type: application/octet-stream; name="ticket.ics"',
+      'Content-Disposition: attachment; filename="ticket.ics"',
+      "",
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        "UID:ticket-1@sole.example",
+        "DTSTAMP:20270101T000000Z",
+        "DTSTART;TZID=Asia/Tokyo:20270601T190000",
+        "DTEND;TZID=Asia/Tokyo:20270601T210000",
+        "SUMMARY:Night concert",
+        "LOCATION:Hall 2",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    ]);
+
+    const message = await kept("Your ticket");
+    const start = Date.UTC(2027, 5, 1, 10);
+
+    expect((await card(cookie, message)).body.event).toEqual({
+      title: "Night concert",
+      location: "Hall 2",
+      allDay: false,
+      start,
+      end: start + 2 * HOUR,
+      timeZone: "Asia/Tokyo",
+      eventId: null,
+    });
+
+    expect((await add(cookie, message)).status).toBe(200);
+
+    const found = await occurrences(cookie, start - HOUR, start + 3 * HOUR);
+
+    expect(found.map((occurrence) => occurrence.title)).toEqual([
+      "Night concert",
+    ]);
+  });
+});
+
 describe("a message with an invitation", () => {
   it("gets the invitation's card, not a second one", async () => {
     const uid = `dinner-${crypto.randomUUID()}@sole.example`;
@@ -272,9 +318,6 @@ describe("a message with an invitation", () => {
       ].join("\r\n"),
     ]);
 
-    // Both calendar handlers run on the message together; the appointment
-    // one returns before its first await for a message with a calendar
-    // file, so once the invitation is kept, it has had its turn.
     const invitation = await eventually(
       async () =>
         messageRow
@@ -293,6 +336,10 @@ describe("a message with an invitation", () => {
       mailboxId: invitation.mailbox_id,
       messageId: invitation.message_id,
     };
+
+    // Once a later message's appointment is kept, this one had its turn.
+    await deliver("After the invitation", page("Dinner", "Dinner"));
+    await kept("After the invitation");
 
     expect((await card(cookie, message)).body.event).toBeNull();
 

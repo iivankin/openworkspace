@@ -343,6 +343,78 @@ describe("events", () => {
     ]);
   });
 
+  it("gives every event the times it was given, picked on an occurrence that lasts longer or is all-day", async () => {
+    const monday = MONDAY + 168 * DAY;
+    const tuesday = monday + DAY;
+    const midnight = tuesday - 9 * HOUR;
+
+    const id = await create({
+      title: "Retreat",
+      start: monday,
+      end: monday + HOUR,
+      rrule: "FREQ=DAILY;COUNT=3",
+    });
+
+    const days = async () =>
+      (await occurrences(cookie, monday - 2 * DAY, monday + 5 * DAY))
+        .filter((occurrence) => occurrence.title === "Retreat")
+        .map(
+          ({ start, end }) =>
+            `${new Date(start).toISOString().slice(5, 16)} ${(end - start) / HOUR}h`
+        );
+
+    const change = async (fields: Partial<EventChange>) => {
+      const named = (
+        await occurrences(cookie, tuesday - DAY, tuesday + DAY)
+      ).find((item) => item.occurrence === tuesday);
+
+      const { status } = await call(
+        cookie,
+        `/api/calendar/events/${named?.eventId ?? id}`,
+        {
+          method: "PUT",
+          body: event({
+            title: "Retreat",
+            rrule: "FREQ=DAILY;COUNT=3",
+            occurrence: tuesday,
+            ...fields,
+          }),
+        }
+      );
+
+      expect(status).toBe(200);
+    };
+
+    // Tuesday's is later and longer, then an hour like the others' for all.
+    const later = tuesday + 3 * HOUR;
+    await change({ start: later, end: later + 3 * HOUR, scope: "this" });
+    await change({ start: later, end: later + HOUR, scope: "all" });
+    expect(await days()).toEqual([
+      "08-16T09:00 1h",
+      "08-17T12:00 3h",
+      "08-18T09:00 1h",
+    ]);
+
+    // Tuesday's takes the whole day, and then all of them do.
+    await change({
+      start: later,
+      end: later + 3 * HOUR,
+      allDay: false,
+      scope: "this",
+    });
+    await change({
+      start: midnight,
+      end: midnight + DAY,
+      allDay: true,
+      scope: "all",
+    });
+    expect(await days()).toEqual([
+      "08-16T00:00 24h",
+      "08-17T00:00 24h",
+      "08-18T00:00 24h",
+    ]);
+  });
+
   it("keeps a changed occurrence where it is, however often it's saved", async () => {
     const monday = MONDAY + 28 * DAY;
     const tuesday = monday + DAY;
@@ -817,7 +889,7 @@ describe("preferences", () => {
 });
 
 describe("a person's all-day events", () => {
-  it("make them busy from midnight to midnight where they are", async () => {
+  it("make them busy, when they say so, from midnight to midnight where they are", async () => {
     const day = Date.UTC(2027, 11, 24);
 
     const zoned = await call(cookie, "/api/calendar/preferences", {
@@ -830,6 +902,15 @@ describe("a person's all-day events", () => {
       title: "Vacation",
       start: day,
       end: day + DAY,
+      allDay: true,
+      busy: true,
+    });
+
+    // One that doesn't say leaves the day free.
+    await create({
+      title: "Birthday",
+      start: day - DAY,
+      end: day,
       allDay: true,
     });
 

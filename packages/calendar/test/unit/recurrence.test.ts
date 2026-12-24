@@ -365,6 +365,21 @@ describe("a long-running series' starts in a range", () => {
       ["2026-01-01T00:00:00Z", "2033-01-01T00:00:00Z"],
       ["2028-02-29T12:00:00.000Z", "2032-02-29T12:00:00.000Z"],
     ],
+    // Up to its first start, and before it: none.
+    [
+      "FREQ=WEEKLY;COUNT=5",
+      "2027-05-03T09:00:00Z",
+      "UTC",
+      ["2027-04-01T00:00:00Z", "2027-05-03T09:00:00Z"],
+      [],
+    ],
+    [
+      "FREQ=DAILY",
+      "2027-05-03T09:00:00Z",
+      "UTC",
+      ["2027-03-01T00:00:00Z", "2027-04-01T00:00:00Z"],
+      [],
+    ],
   ])("%s from %s", (rrule, start, timeZone, [from, to], expected) => {
     const parsed = parseRule(rrule);
 

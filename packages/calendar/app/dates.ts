@@ -25,7 +25,7 @@ export type WeekStart = "monday" | "sunday";
 /** How many days Agenda lists from its date. */
 export const AGENDA_DAYS = 30;
 
-export const HOUR_PX = 48;
+export const HOUR_PX = 56;
 
 /** The wall number of an instant in `timeZone`. */
 export const toWall = (ms: number, timeZone: string) =>
@@ -159,11 +159,48 @@ export function rangeOf(days: readonly number[], timeZone: string) {
 export const onDay = (wall: { start: number; end: number }, day: number) =>
   wall.start < day + DAY_MS && (wall.end > day || wall.start === day);
 
+/** For an event in a list of `day` that doesn't start on it, or takes all of it: "All day", or until when; else null. */
+export function carriedText(
+  { allDay }: Pick<Occurrence, "allDay">,
+  wall: { start: number; end: number },
+  day: number
+) {
+  if (allDay || (wall.start < day && wall.end >= day + DAY_MS)) {
+    return "All day";
+  }
+
+  return wall.start < day ? `Until ${formatTime(wall.end)}` : null;
+}
+
 /** Whether it goes in a day's all-day row: all-day, or across midnight. */
 export const inAllDayRow = (
   occurrence: Occurrence,
   wall: { start: number; end: number }
 ) => occurrence.allDay || dayOf(wall.start) !== dayOf(wall.end - 1);
+
+/**
+ * What's on now, or else what starts next: the events the screen fills in.
+ * Only ones the person goes to, by the clock.
+ */
+export function upNext(
+  occurrences: readonly Occurrence[],
+  now: number,
+  timeZone: string
+) {
+  const coming = occurrences.filter(
+    (occurrence) =>
+      occurrence.end > now &&
+      occurrence.status !== "cancelled" &&
+      (occurrence.answer === null || occurrence.answer === "ACCEPTED") &&
+      !inAllDayRow(occurrence, wallOf(occurrence, timeZone))
+  );
+
+  const first = Math.max(now, Math.min(...coming.map(({ start }) => start)));
+
+  return new Set(
+    coming.flatMap(({ start, key }) => (start <= first ? [key] : []))
+  );
+}
 
 export type Placed<T> = {
   readonly item: T;
@@ -267,6 +304,8 @@ const format = (options: Intl.DateTimeFormatOptions) =>
 const timeFormat = format({ hour: "numeric", minute: "2-digit" });
 const hourFormat = format({ hour: "numeric" });
 const weekdayFormat = format({ weekday: "short" });
+const longWeekdayFormat = format({ weekday: "long" });
+const monthDayFormat = format({ month: "long", day: "numeric" });
 
 const longDayFormat = format({
   weekday: "long",
@@ -281,14 +320,50 @@ const shortDayFormat = format({
 });
 
 const monthFormat = format({ month: "long", year: "numeric" });
-const monthDayFormat = format({ month: "short", day: "numeric" });
+
+const daysFormat = format({ month: "short", day: "numeric", year: "numeric" });
 
 export const formatTime = (wall: number) => timeFormat.format(wall);
+
+const twelveHours = timeFormat.resolvedOptions().hour12 === true;
+
+/** A start where there's little room: "11 AM", "2:30 PM"; "11:00" where the day has 24 hours. */
+export const formatStart = (wall: number) =>
+  twelveHours && wall % 3_600_000 === 0
+    ? hourFormat.format(wall)
+    : timeFormat.format(wall);
+
+/** The clock beside the hours, which say AM and PM: "11:24". */
+export const formatClock = (wall: number) =>
+  timeFormat
+    .formatToParts(wall)
+    .map(({ type, value }) => (type === "dayPeriod" ? "" : value))
+    .join("")
+    .trim();
+
+/** "3:00 – 4:00 PM". */
+export const formatTimes = (wall: { start: number; end: number }) =>
+  timeFormat.formatRange(wall.start, wall.end);
+
 export const formatHour = (hour: number) => hourFormat.format(hour * 3_600_000);
 export const formatWeekday = (day: number) => weekdayFormat.format(day);
 export const formatLongDay = (day: number) => longDayFormat.format(day);
 export const formatShortDay = (day: number) => shortDayFormat.format(day);
-export const formatMonth = (day: number) => monthFormat.format(day);
+
+/** Agenda's day: "Today" and "Wed, Dec 23", else "Friday" and "December 25". */
+export function dayNames(day: number, today: number) {
+  if (day === today || day === today + DAY_MS) {
+    return {
+      name: day === today ? "Today" : "Tomorrow",
+      date: shortDayFormat.format(day),
+    };
+  }
+
+  return {
+    name: longWeekdayFormat.format(day),
+    date: monthDayFormat.format(day),
+  };
+}
 
 /** The header's title: "December 2026", "Dec 7 – 13, 2026", "Thursday, December 24". */
 export function titleOf(
@@ -310,7 +385,7 @@ export function titleOf(
 
     case "week":
     case "agenda": {
-      return `${monthDayFormat.format(first)} – ${monthDayFormat.format(last)}, ${new Date(last).getUTCFullYear()}`;
+      return daysFormat.formatRange(first, last);
     }
 
     default: {
@@ -349,8 +424,10 @@ export function durationText(minutes: number) {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/** "10 minutes before", "1 day before", for a reminder. */
+/** "10 minutes before", "1 day before", for a reminder; "On the day at 9:00 AM" for one after an all-day event's midnight. */
 export function reminderText(minutes: number) {
+  if (minutes < 0) return `On the day at ${formatTime(-minutes * 60_000)}`;
+
   if (minutes === 0) return "At the start";
 
   if (minutes % 1440 === 0) {

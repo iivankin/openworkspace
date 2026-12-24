@@ -167,4 +167,26 @@ export function parseIsoDate(value: string) {
   return isoDate(ms) === value ? ms : null;
 }
 
+/**
+ * The instant an ISO 8601 date-time names, on the clock in `timeZone` when
+ * it has no offset of its own ("2026-12-08T14:00", "2026-12-08"); null for
+ * anything else.
+ */
+export function parseInstant(value: string, timeZone: string) {
+  const text = value.trim();
+  const timed = /\d{2}:\d{2}/u.test(text);
+
+  if (/\d{2}:\d{2}.*(?:z|[+-]\d{2}(?::?\d{2})?)$/iu.test(text)) {
+    const instant = Date.parse(text);
+
+    return Number.isNaN(instant) ? null : instant;
+  }
+
+  const clock = Date.parse(timed ? `${text}Z` : text);
+
+  return Number.isNaN(clock)
+    ? null
+    : zonedToUtc(fromWallClockMs(clock), timeZone);
+}
+
 export const DAY_MS = 86_400_000;

@@ -15,24 +15,25 @@ import {
 
 import {
   calendarColors,
+  fittingReminders,
   MAX_CALENDARS,
-  MAX_DESCRIPTION,
-  MAX_LOCATION,
   MAX_REMINDERS,
-  MAX_TITLE,
 } from "../shared/module.ts";
 import type { CalendarColor } from "../shared/module.ts";
-import { formatRule, parseRule, startsBetween } from "../shared/recurrence.ts";
+import { formatRule, parseRule } from "../shared/recurrence.ts";
 import {
   DAY_MS,
   fromWallClockMs,
   isTimeZone,
   zonedToUtc,
 } from "../shared/time.ts";
+import { answerOf, attends, removalNews } from "./hearing.ts";
+import { clippedText } from "./ics.ts";
 import type { IcsEvent } from "./ics.ts";
 import { bookings, calendars, events, preferences } from "./schema.ts";
 import type { CalendarRow, EventRow, StoredAttendee } from "./schema.ts";
-import { lastEnd, recurring } from "./series.ts";
+import { expand, lastEnd } from "./series.ts";
+import type { Expanded } from "./series.ts";
 
 /**
  * The calendar's data: a person's calendars, their events, and the
@@ -222,96 +223,6 @@ export async function ownEvent(db: Database, userId: string, eventId: string) {
   return row;
 }
 
-export type Expanded = {
-  readonly row: EventRow;
-  readonly start: number;
-  readonly end: number;
-  /** The series start it stands for; null for a one-off. */
-  readonly occurrence: number | null;
-  /**
-   * The occurrence's key: the series' id and the start, the same once the
-   * occurrence is changed (its own row); the event's id for a one-off.
-   */
-  readonly key?: string;
-  /** For a changed occurrence, its series' rule: what "every event" changes. */
-  readonly rrule?: string | null;
-};
-
-/**
- * The occurrences of `rows` that overlap `[from, to)`: one-off events as
- * they are, a series' starts less its exceptions and the occurrences an
- * override replaces, and the overrides themselves.
- */
-export function expand(rows: readonly EventRow[], from: number, to: number) {
-  const overridden = new Map<string, Set<number>>();
-  const masters = new Map<string, EventRow>();
-
-  for (const row of rows) {
-    if (row.recurrenceId === 0) {
-      masters.set(`${row.calendarId}\0${row.uid}`, row);
-      continue;
-    }
-
-    const key = `${row.calendarId}\0${row.uid}`;
-    const set = overridden.get(key) ?? new Set<number>();
-    set.add(row.recurrenceId);
-    overridden.set(key, set);
-  }
-
-  const overlaps = (start: number, end: number) =>
-    start < to && Math.max(end, start + 1) > from;
-
-  const found: Expanded[] = [];
-
-  for (const row of rows) {
-    const duration = row.endAt - row.startAt;
-
-    if (row.recurrenceId !== 0 || !row.rrule) {
-      if (overlaps(row.startAt, row.endAt)) {
-        const master = masters.get(`${row.calendarId}\0${row.uid}`);
-
-        found.push({
-          row,
-          start: row.startAt,
-          end: row.endAt,
-          occurrence: row.recurrenceId === 0 ? null : row.recurrenceId,
-          key:
-            row.recurrenceId === 0
-              ? row.id
-              : `${master?.id ?? row.id}:${row.recurrenceId}`,
-          rrule: row.recurrenceId === 0 ? row.rrule : (master?.rrule ?? null),
-        });
-      }
-
-      continue;
-    }
-
-    const series = recurring(row, row.rrule);
-
-    if (!series) continue;
-
-    const skipped = new Set([
-      ...row.exdates,
-      ...(overridden.get(`${row.calendarId}\0${row.uid}`) ?? []),
-    ]);
-
-    for (const start of startsBetween(series, from - duration, to)) {
-      if (skipped.has(start) || !overlaps(start, start + duration)) continue;
-      found.push({
-        row,
-        start,
-        end: start + duration,
-        occurrence: start,
-        key: `${row.id}:${start}`,
-      });
-    }
-  }
-
-  return found.sort(
-    (a, b) => a.start - b.start || a.row.title.localeCompare(b.row.title)
-  );
-}
-
 /** The longest an event lasts, in days. */
 const MAX_LENGTH_DAYS = 366;
 
@@ -356,13 +267,8 @@ export function publicOccurrence(
   item: Expanded,
   booking: BookingLink | null = null
 ) {
-  const { row } = item;
-  const own = row.replyAddress === null;
-
-  const answer = own
-    ? null
-    : (row.attendees.find((attendee) => attendee.address === row.replyAddress)
-        ?.status ?? null);
+  const { row, series } = item;
+  const whole = series ?? row;
 
   return {
     key:
@@ -378,14 +284,16 @@ export function publicOccurrence(
     end: item.end,
     allDay: row.allDay,
     timeZone: row.timeZone,
-    rrule: item.rrule === undefined ? row.rrule : item.rrule,
+    // A changed occurrence never repeats itself: its series does.
+    rrule: whole.rrule,
     status: row.status,
     busy: row.busy,
     reminders: row.reminders,
     organizer: row.organizer ?? null,
     attendees: row.attendees,
-    answer,
+    answer: answerOf(row),
     booking,
+    removal: removalNews(row, item.end, series),
   };
 }
 
@@ -485,8 +393,16 @@ export function checkFields(fields: EventFields) {
 
   return {
     ...fields,
+    // One that ends on the day it starts lasts that day.
+    end: fields.allDay
+      ? Math.max(fields.end, fields.start + DAY_MS)
+      : fields.end,
+    // A day is no zone's: kept in UTC, as its midnights are.
+    timeZone: fields.allDay ? "UTC" : fields.timeZone,
     rrule,
-    reminders: [...new Set(fields.reminders)].sort((a, b) => a - b),
+    reminders: fittingReminders(fields.allDay, [
+      ...new Set(fields.reminders),
+    ]).sort((a, b) => a - b),
   };
 }
 
@@ -513,17 +429,6 @@ export function rowValues(fields: EventFields) {
 
 /** The most occurrences a series leaves out. */
 const MAX_EXDATES = 1000;
-
-const clip = (text: string, max: number) => text.slice(0, max);
-
-/** The words of an invitation, as long as the calendar keeps them: a backup takes no longer ones. */
-export const clippedText = (
-  event: Pick<IcsEvent, "title" | "description" | "location">
-) => ({
-  title: clip(event.title, MAX_TITLE),
-  description: clip(event.description, MAX_DESCRIPTION),
-  location: clip(event.location, MAX_LOCATION),
-});
 
 /**
  * An event row's fields from a file's VEVENT, checked as the app's are
@@ -601,13 +506,10 @@ export async function conflicts(
   return items.filter(
     (item) =>
       item.row.busy &&
-      item.row.status !== "cancelled" &&
+      attends(item.row) &&
       item.start < end &&
       item.end > start &&
-      (except === null || item.row.uid !== except.uid) &&
-      item.row.attendees.find(
-        (attendee) => attendee.address === item.row.replyAddress
-      )?.status !== "DECLINED"
+      (except === null || item.row.uid !== except.uid)
   );
 }
 

@@ -1,6 +1,5 @@
 import { createDb } from "@open-workspace/core/module";
-import { and, desc, eq, gt, gte, inArray } from "drizzle-orm";
-import PostalMime from "postal-mime";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { Invitation } from "../shared/api.ts";
 import { attendeeStatusOf } from "../shared/module.ts";
@@ -8,15 +7,17 @@ import type { InvitationAnswer } from "../shared/module.ts";
 import { startsBetween } from "../shared/recurrence.ts";
 import { DAY_MS } from "../shared/time.ts";
 import type { Actor } from "./events.ts";
-import { mainAndOverrides, MAX_ICS_BYTES, readCalendar } from "./ics.ts";
+import { answerOf } from "./hearing.ts";
 import type { IcsEvent } from "./ics.ts";
-import { invitedFields, updated } from "./inbound.ts";
 import { replyMails } from "./itip.ts";
-import { mailboxAccessOf, readReceivedMessage } from "./mail.ts";
+import { calendarFile, itipMethod } from "./mail-file.ts";
+import { mailboxAccessOf } from "./mail.ts";
+import { accepted } from "./scheduling.ts";
 import { calendars, events, invitations } from "./schema.ts";
 import type { EventRow } from "./schema.ts";
-import { answeredBy, NEW, recurring } from "./series.ts";
-import type { Rows } from "./series.ts";
+import { masterOf, recurring } from "./series.ts";
+import { standingOf } from "./standing.ts";
+import type { Message } from "./standing.ts";
 import {
   CalendarError,
   conflicts,
@@ -32,16 +33,11 @@ import { commit, fresh } from "./write.ts";
  * on their calendar and tells the organizer.
  */
 
-type Stored = {
-  method: "REQUEST" | "REPLY" | "CANCEL";
+type Stored = Message & {
   event: IcsEvent;
   /** The changed occurrences the file carries with it. */
   overrides: readonly IcsEvent[];
-  fromAddress: string | null;
-  verified: boolean;
-  applied: boolean;
   answer: string | null;
-  sequence: number;
 };
 
 /** The invitation a message carries: as stored when it arrived, or read now if its event hasn't run yet. */
@@ -59,59 +55,26 @@ async function load(env: Env, mailboxId: string, messageId: string) {
     );
 
   if (row) {
-    return {
-      method: row.method,
-      event: row.event,
-      overrides: row.overrides,
-      fromAddress: row.fromAddress,
-      verified: row.verified,
-      applied: row.applied,
-      answer: row.answer,
-      sequence: row.sequence,
-    } satisfies Stored;
+    return row satisfies Stored;
   }
 
-  const raw = await readReceivedMessage(env, { mailboxId, messageId });
+  const file = await calendarFile(env, { mailboxId, messageId });
+  const method = itipMethod(file?.method ?? null);
 
-  if (!raw) return null;
-
-  const parsed = await PostalMime.parse(raw, {
-    attachmentEncoding: "arraybuffer",
-  });
-
-  const part = parsed.attachments.find(
-    (attachment) =>
-      attachment.mimeType.toLowerCase().startsWith("text/calendar") ||
-      (attachment.filename ?? "").toLowerCase().endsWith(".ics")
-  );
-
-  if (!part) return null;
-
-  const text =
-    part.content instanceof ArrayBuffer || ArrayBuffer.isView(part.content)
-      ? new TextDecoder().decode(part.content)
-      : part.content;
-
-  const calendar = text.length > MAX_ICS_BYTES ? null : readCalendar(text);
-  const method = calendar?.method;
-  const { main, overrides } = mainAndOverrides(calendar?.events ?? []);
-
-  if (
-    !main ||
-    (method !== "REQUEST" && method !== "REPLY" && method !== "CANCEL")
-  ) {
-    return null;
-  }
+  if (!file?.main || method === null) return null;
+  const { main, overrides, from } = file;
 
   return {
     method,
     event: main,
     overrides,
-    fromAddress: parsed.from?.address?.toLowerCase() ?? null,
+    fromAddress: from,
     verified: false,
     applied: false,
     answer: null,
+    recurrenceId: main.recurrenceId ?? 0,
     sequence: main.sequence,
+    createdAt: Date.now(),
   } satisfies Stored;
 }
 
@@ -148,35 +111,32 @@ async function acceptedEvent(
   return row ?? null;
 }
 
-/**
- * The organizer's cancellation of an invitation (of the whole event or the
- * same occurrence, not older than it), from the organizer as DMARC vouches,
- * whether or not the event was on a calendar. One occurrence called off,
- * or an event cancelled and then asked to again, leaves it standing.
- */
-async function cancellationOf(
+/** Where a message stands among what its mailbox got for the event (standing.ts). */
+async function stateOf(
   db: ReturnType<typeof createDb>,
   mailboxId: string,
-  event: IcsEvent,
-  sequence: number
+  stored: Stored,
+  mine: EventRow | null
 ) {
-  const [found] = await db
-    .select({ id: invitations.id })
+  const others = await db
+    .select({
+      method: invitations.method,
+      recurrenceId: invitations.recurrenceId,
+      sequence: invitations.sequence,
+      fromAddress: invitations.fromAddress,
+      verified: invitations.verified,
+      applied: invitations.applied,
+      createdAt: invitations.createdAt,
+    })
     .from(invitations)
     .where(
       and(
         eq(invitations.mailboxId, mailboxId),
-        eq(invitations.uid, event.uid),
-        eq(invitations.method, "CANCEL"),
-        eq(invitations.verified, true),
-        eq(invitations.fromAddress, event.organizer?.address ?? ""),
-        inArray(invitations.recurrenceId, [0, event.recurrenceId ?? 0]),
-        gte(invitations.sequence, sequence)
+        eq(invitations.uid, stored.event.uid)
       )
-    )
-    .limit(1);
+    );
 
-  return found;
+  return standingOf(stored, stored.event, others, mine);
 }
 
 /** How many of a series' coming occurrences the card checks for clashes. */
@@ -209,7 +169,11 @@ async function clashesOf(
   const instant = (ms: number) => (event.allDay ? dayStart(ms, timeZone) : ms);
 
   const starts = series
-    ? startsBetween(series, now - duration, now + 366 * DAY_MS)
+    ? startsBetween(
+        series,
+        now - duration,
+        Math.max(now, event.start) + 366 * DAY_MS
+      )
         .filter((start) => !event.exdates.includes(start))
         .slice(0, CHECKED_OCCURRENCES)
     : [event.start];
@@ -241,43 +205,19 @@ export async function invitationCard(
   const { event } = stored;
   const mine = await acceptedEvent(env, actor.id, mailboxId, event);
 
-  const [newer] = await db
-    .select({ id: invitations.id })
-    .from(invitations)
-    .where(
-      and(
-        eq(invitations.mailboxId, mailboxId),
-        eq(invitations.uid, event.uid),
-        eq(invitations.recurrenceId, event.recurrenceId ?? 0),
-        gt(invitations.sequence, stored.sequence)
-      )
-    )
-    .orderBy(desc(invitations.sequence))
-    .limit(1);
-
-  const cancelled = await cancellationOf(db, mailboxId, event, stored.sequence);
+  const state = await stateOf(db, mailboxId, stored, mine);
 
   const address = access.address.toLowerCase();
-
-  const answerOf = (row: EventRow | null) =>
-    row?.attendees.find((attendee) => attendee.address === row.replyAddress)
-      ?.status ?? null;
 
   const replied =
     stored.method === "REPLY"
       ? (event.attendees.find(
           (attendee) => attendee.address === stored.fromAddress
         )?.status ?? null)
-      : (answerOf(mine) ?? stored.answer);
-
-  const isCancelled =
-    stored.method === "CANCEL" ||
-    event.status === "cancelled" ||
-    cancelled !== undefined ||
-    mine?.status === "cancelled";
+      : ((mine && answerOf(mine)) ?? stored.answer);
 
   const clashes =
-    stored.method === "REQUEST" && !isCancelled
+    stored.method === "REQUEST" && state === "open"
       ? await clashesOf(db, actor.id, event, Date.now())
       : [];
 
@@ -306,15 +246,12 @@ export async function invitationCard(
       start: item.start,
       end: item.end,
     })),
-    outdated: newer !== undefined,
-    cancelled: isCancelled,
+    state,
     canAnswer:
       stored.method === "REQUEST" &&
+      state === "open" &&
       access.canSend &&
-      event.organizer !== null &&
-      !isCancelled &&
-      newer === undefined,
-    unverified: stored.method !== "REQUEST" && !stored.applied,
+      event.organizer !== null,
   } satisfies Invitation;
 }
 
@@ -358,29 +295,19 @@ async function answerOnce(env: Env, actor: Actor, input: AnswerInput) {
   const db = createDb(env.DB);
   const { event } = stored;
 
-  // An answer goes to the latest version: an older one's time may be gone.
-  const [newer] = await db
-    .select({ id: invitations.id })
-    .from(invitations)
-    .where(
-      and(
-        eq(invitations.mailboxId, input.mailboxId),
-        eq(invitations.uid, event.uid),
-        eq(invitations.recurrenceId, event.recurrenceId ?? 0),
-        gt(invitations.sequence, stored.sequence)
-      )
-    )
-    .limit(1);
+  const row = await acceptedEvent(env, actor.id, input.mailboxId, event);
+  const state = await stateOf(db, input.mailboxId, stored, row);
 
-  if (newer) {
+  if (state === "cancelled") {
+    throw new CalendarError("CONFLICT", "The organizer cancelled this event.");
+  }
+
+  // An answer goes to the latest version: an older one's time may be gone.
+  if (state !== "open") {
     throw new CalendarError(
       "CONFLICT",
       "A newer invitation came for this event. Answer that one."
     );
-  }
-
-  if (await cancellationOf(db, input.mailboxId, event, stored.sequence)) {
-    throw new CalendarError("CONFLICT", "The organizer cancelled this event.");
   }
 
   const organizer = {
@@ -391,7 +318,6 @@ async function answerOnce(env: Env, actor: Actor, input: AnswerInput) {
 
   const address = access.address.toLowerCase();
   const prefs = await setUp(db, actor.id);
-  const row = await acceptedEvent(env, actor.id, input.mailboxId, event);
 
   // Asked to one occurrence that has no row yet, of a series that's there.
   const series =
@@ -419,114 +345,27 @@ async function answerOnce(env: Env, actor: Actor, input: AnswerInput) {
     );
   }
 
-  const attendees = event.attendees.map((attendee) => ({
-    address: attendee.address,
-    name: attendee.name,
-    status:
-      attendee.address === address
-        ? input.answer
-        : attendeeStatusOf(attendee.status),
-  }));
+  const calendarId = there?.calendarId ?? prefs.defaultCalendarId ?? "";
+  const before = await seriesRows(db, calendarId, event.uid);
 
-  if (!attendees.some((attendee) => attendee.address === address)) {
-    attendees.push({
+  // The event, with the occurrences the invitation changed.
+  const { after, row: answer } = accepted(
+    before,
+    event.recurrenceId === null ? [event, ...stored.overrides] : [event],
+    {
+      organizer,
       address,
       name: access.personal ? actor.name : access.name,
-      status: input.answer,
-    });
-  }
-
-  const now = Date.now();
-  const calendarId = there?.calendarId ?? prefs.defaultCalendarId ?? "";
-
-  // The event, and the occurrences the invitation changed, each a row.
-  const items =
-    event.recurrenceId === null ? [event, ...stored.overrides] : [event];
-
-  /** The invitation, or an occurrence it changed, as a row. */
-  const rowOf = (item: IcsEvent) =>
-    ({
-      ...invitedFields(item),
-      id: NEW,
-      // Beside its series, wherever the person keeps it.
+      mailboxId: input.mailboxId,
       calendarId,
-      davName: series?.davName ?? null,
-      uid: item.uid,
-      recurrenceId: item.recurrenceId ?? 0,
-      removed: [],
-      lastEndAt: null,
-      busy: series?.busy ?? item.busy,
-      reminders:
-        series?.reminders ??
-        (event.reminders.length > 0 ? [...event.reminders] : [10]),
-      organizer,
-      attendees:
-        item === event
-          ? attendees
-          : item.attendees.map((attendee) => ({
-              address: attendee.address,
-              name: attendee.name,
-              status:
-                attendee.address === address
-                  ? input.answer
-                  : attendeeStatusOf(attendee.status),
-            })),
-      replyMailboxId: input.mailboxId,
-      replyAddress: address,
-      createdAt: now,
-      updatedAt: now,
-    }) satisfies EventRow;
-
-  const before = await seriesRows(db, calendarId, event.uid);
-  const rid = event.recurrenceId ?? 0;
-
-  const answeredRows = (rows: Rows) =>
-    rows.map((item) => {
-      // An answer to the whole event is each occurrence's too.
-      if (rid !== 0 && item.recurrenceId !== rid) return item;
-
-      return item.recurrenceId === rid &&
-        !item.attendees.some((guest) => guest.address === address)
-        ? { ...item, attendees }
-        : answeredBy(item, address, input.answer);
-    });
-
-  // A newer version than the calendar has, which its sender's domain didn't
-  // vouch for when it came: the person answers it, so it's theirs to take.
-  const newest =
-    row !== null && event.sequence > row.sequence
-      ? (updated(before, items, organizer.address) ?? before)
-      : before;
-
-  // Kept off the calendar when declined: but a series there would go on
-  // showing the occurrence as it was, accepted (unless the person took it off).
-  const keeps =
-    input.answer !== "DECLINED" ||
-    (series !== null && !series.removed.includes(rid));
-
-  const made = keeps
-    ? items.flatMap((item) =>
-        before.some((other) => other.recurrenceId === (item.recurrenceId ?? 0))
-          ? []
-          : [rowOf(item)]
-      )
-    : [];
+    },
+    input.answer
+  );
 
   const { saved, refused } = await commit(env, {
-    changes: [
-      {
-        before,
-        after: row === null ? [...before, ...made] : answeredRows(newest),
-      },
-    ],
+    changes: [{ before, after }],
     // A decline without an event on the calendar still tells the organizer.
-    mails: ([change]) =>
-      replyMails(
-        actor,
-        change?.after.find((item) => item.recurrenceId === rid) ?? rowOf(event),
-        input.answer,
-        series ?? undefined
-      ),
+    mails: () => replyMails(actor, answer, input.answer, masterOf(before)),
     also: [
       db
         .update(invitations)
@@ -542,5 +381,8 @@ async function answerOnce(env: Env, actor: Actor, input: AnswerInput) {
 
   if (refused[0]) throw new CalendarError("FORBIDDEN", refused[0]);
 
-  return saved[0]?.after.find((item) => item.recurrenceId === rid)?.id ?? null;
+  return (
+    saved[0]?.after.find((item) => item.recurrenceId === answer.recurrenceId)
+      ?.id ?? null
+  );
 }

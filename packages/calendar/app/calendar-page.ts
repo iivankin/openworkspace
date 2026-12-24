@@ -1,12 +1,15 @@
 import {
   addToast,
-  AppRoute,
   EmptyState,
   Icon,
+  keepLoaded,
+  lazyFallback,
   LoadFailed,
+  RefetchQuery,
+  RefreshFailed,
   StepDialog,
 } from "@open-workspace/core/ui";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
@@ -15,9 +18,8 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Link2,
   Plus,
-  Settings2,
+  Settings,
 } from "lucide";
 
 import type { Calendar, Occurrence, Preferences } from "../shared/api";
@@ -32,12 +34,18 @@ import {
   UpdateCalendar,
 } from "./api";
 import {
+  carriedText,
   dayFromSearch,
+  dayNames,
+  dayOf,
   daysOf,
+  formatClock,
   formatHour,
   formatLongDay,
   formatShortDay,
+  formatStart,
   formatTime,
+  formatTimes,
   formatWeekday,
   HOUR_PX,
   inAllDayRow,
@@ -49,12 +57,19 @@ import {
   titleOf,
   todayWall,
   toWall,
+  upNext,
   views,
   wallOf,
 } from "./dates";
 import type { CalendarView } from "./dates";
 import { DeleteEventDialog, EventDetails } from "./event-details";
 import { EventEditor } from "./event-editor";
+import { MiniMonth } from "./mini-month";
+import { BookingSettings, CalendarSettings } from "./sections";
+
+const RetryCalendars = RefetchQuery("calendar/RetryCalendars", GetCalendars);
+
+const RetryEvents = RefetchQuery("calendar/RetryEvents", GetEvents);
 
 /** Goes to another day or view of the calendar, in place of this one. */
 export class NavigateCalendar extends Command.Service<NavigateCalendar>()(
@@ -71,17 +86,31 @@ export class NavigateCalendar extends Command.Service<NavigateCalendar>()(
   );
 }
 
-/** The hours grid opens scrolled to the working day, once per view. */
-const ScrollToHour = Mount.make(
-  "calendar/ScrollToHour",
-  { args: { view: Schema.String, hour: Schema.Number } },
-  (node: HTMLElement, { view, hour }) =>
+/**
+ * The hours grid opens scrolled to the working day, or to now when that is
+ * out of sight there; a week and its days then keep where it's scrolled.
+ */
+const ScrollToHours = Mount.make(
+  "calendar/ScrollToHours",
+  { args: { now: Schema.NullOr(Schema.Number) } },
+  (node: HTMLElement, { now }) =>
     Effect.sync(() => {
-      if (node.dataset["scrolledFor"] !== view) {
-        node.dataset["scrolledFor"] = view;
-        node.scrollTop = Math.max(0, hour * HOUR_PX - 8);
-      }
-    }).pipe(Effect.andThen(Effect.never))
+      const morning = Math.min(7, Math.floor(now ?? 24) - 1);
+      const top = morning * HOUR_PX - 8;
+
+      // On a phone the tab bar covers the end, as deep as its padding.
+      const covered = Number(
+        getComputedStyle(node).paddingBottom.replace("px", "")
+      );
+
+      const seen = node.clientHeight - (covered || 0);
+      const nowTop = (now ?? 0) * HOUR_PX;
+
+      node.scrollTop = Math.max(
+        0,
+        nowTop > top + seen - HOUR_PX ? nowTop - seen / 2 : top
+      );
+    }).pipe(Effect.as(Component.noop))
 );
 
 const viewLabels: Record<CalendarView, string> = {
@@ -97,8 +126,12 @@ export const CalendarPageMessage = UiSchema.TaggedEnum({
   ClickedToday: {},
   PickedView: { view: Schema.Literals(views) },
   ClickedDay: { day: Schema.Number },
+  /** In the month beside: the view stays, but a month opens the day. */
+  PickedDay: { day: Schema.Number },
   ClickedSlot: { wall: Schema.Number, allDay: Schema.Boolean },
   ClickedNew: {},
+  ClickedRetryCalendars: {},
+  ClickedRetryEvents: {},
   ClickedEvent: { key: Schema.String },
   ToggledCalendar: { id: Schema.String, hidden: Schema.Boolean },
   FailedToggleCalendar: { message: Schema.String },
@@ -122,6 +155,11 @@ const CalendarPageProps = Schema.Struct({
 
 type Props = typeof CalendarPageProps.Type;
 
+/** What opens in the calendar's place, its month and calendars still beside it. */
+const pages = ["settings", "booking"] as const;
+
+type CalendarSubpage = (typeof pages)[number];
+
 /** Where the screen is: the URL's view and day, read in the person's zone. */
 function placeOf(props: Props, phone: boolean, timeZone: string) {
   const params = new URLSearchParams(props.search);
@@ -132,12 +170,23 @@ function placeOf(props: Props, phone: boolean, timeZone: string) {
 
   const today = todayWall(props.now, timeZone);
   const day = dayFromSearch(params.get("date"), today);
+  const page = pages.find((item) => item === params.get("page")) ?? null;
 
-  return { view, day, today };
+  return { view, day, today, page };
 }
 
-const hrefOf = (view: CalendarView, day: number, today: number) => {
+type Place = ReturnType<typeof placeOf>;
+
+/** The calendar at a view and day, or a page in its place, which keeps them to go back to. */
+const hrefOf = (
+  view: CalendarView,
+  day: number,
+  today: number,
+  page?: CalendarSubpage
+) => {
   const params = new URLSearchParams();
+
+  if (page !== undefined) params.set("page", page);
 
   params.set("view", view);
 
@@ -196,8 +245,10 @@ export const CalendarPageNoDeps = Html.component({
     events: {
       query: GetEvents,
       args: ($) => {
-        if (!AsyncResult.isSuccess($.queries.calendars)) return undefined;
-        const { preferences } = $.queries.calendars.value;
+        const calendars = keepLoaded($.queries.calendars);
+
+        if (!AsyncResult.isSuccess(calendars)) return undefined;
+        const { preferences } = calendars.value;
         const place = placeOf($.props, $.model.phone, preferences.timeZone);
 
         const range = rangeOf(
@@ -270,12 +321,29 @@ export const CalendarPageNoDeps = Html.component({
         )
       );
     },
+    PickedDay: ($, { day }) => {
+      const place = placeOf(
+        $.props,
+        $.model.phone,
+        preferencesOf($.queries.calendars).timeZone
+      );
+
+      const view = place.view === "month" ? "day" : place.view;
+
+      return $.run(
+        NavigateCalendar.make({ href: hrefOf(view, day, place.today) }).pipe(
+          Command.asNoop
+        )
+      );
+    },
     ClickedSlot: ($, { wall, allDay }) =>
       $.run(
         StepDialog.make({
           dialog: `new:${wall}${allDay ? ":allday" : ""}`,
         }).pipe(Command.asNoop)
       ),
+    ClickedRetryCalendars: ($) => $.run(RetryCalendars.make({})),
+    ClickedRetryEvents: ($) => $.run(RetryEvents.make({})),
     ClickedNew: ($) =>
       $.run(StepDialog.make({ dialog: "new" }).pipe(Command.asNoop)),
     ClickedEvent: ($, { key }) =>
@@ -334,19 +402,33 @@ export const CalendarPageNoDeps = Html.component({
   view: (h, model) => {
     const { props } = h;
 
-    return AsyncResult.match(h.queries.calendars, {
-      onInitial: () => h.div.class("cal cal-loading").attr("aria-busy", "true"),
+    // What had loaded stays through a refresh that failed: an event being
+    // written is on this screen.
+    return AsyncResult.match(keepLoaded(h.queries.calendars), {
+      onInitial: () =>
+        h.div.class("cal-screen cal-loading").attr("aria-busy", "true"),
       onFailure: () =>
-        h.div.class("page").children(LoadFailed(h, "your calendar")),
+        h.div
+          .class("page")
+          .children(
+            LoadFailed(
+              h,
+              "your calendar",
+              undefined,
+              CalendarPageMessage.ClickedRetryCalendars()
+            )
+          ),
       onSuccess: ({ value }) => {
         const { calendars, preferences } = value;
         const place = placeOf(props, model.phone, preferences.timeZone);
         const days = daysOf(place.view, place.day, preferences.weekStart);
 
-        const occurrences = AsyncResult.match(h.queries.events, {
+        const events = keepLoaded(h.queries.events);
+
+        const occurrences = AsyncResult.match(events, {
           onInitial: () => null,
           onFailure: () => null,
-          onSuccess: ({ value: events }) => events.occurrences,
+          onSuccess: (loaded) => loaded.value.occurrences,
         });
 
         const colors = new Map(
@@ -362,36 +444,59 @@ export const CalendarPageNoDeps = Html.component({
           today: place.today,
           days,
           phone: model.phone,
+          next: days.includes(place.today)
+            ? upNext(occurrences ?? [], props.now, preferences.timeZone)
+            : new Set(),
         };
 
-        return h.div.class("cal").children(
-          header(
-            h,
-            place.view,
-            titleOf(place.view, days, place.day),
-            place.day === place.today
-          ),
-          h.div.class("cal-body").children(
-            !model.phone && sidebar(h, calendars, preferences),
-            h.div
-              .class("cal-main")
-              .attr(
-                "aria-busy",
-                AsyncResult.isWaiting(h.queries.events) ? "true" : "false"
-              )
-              .children(
-                AsyncResult.isFailure(h.queries.events)
-                  ? h.div
-                      .class("cal-failed")
-                      .children(LoadFailed(h, "the events"))
-                  : place.view === "month"
-                    ? monthView(context, place.day)
-                    : place.view === "agenda"
-                      ? agendaView(context)
-                      : timeGrid(context, place.view)
-              )
-          ),
-          dialogs(h, props, calendars, preferences, occurrences, place.day)
+        return h.div.class("cal-screen").children(
+          !model.phone && sidebar(context, place, calendars, preferences),
+          place.page !== null && subpage(h, props, place, place.page),
+          place.page === null &&
+            h.div.class("cal-stage").children(
+              header(
+                h,
+                place.view,
+                titleOf(place.view, days, place.day),
+                place.day === place.today
+              ),
+              model.phone &&
+                place.view === "day" &&
+                weekStrip(context, place.day, preferences.weekStart),
+              AsyncResult.isFailure(h.queries.events) &&
+                occurrences !== null &&
+                RefreshFailed(h, {
+                  message: "Couldn’t refresh the events.",
+                  busy: h.isRunning(RetryEvents),
+                  onRetry: CalendarPageMessage.ClickedRetryEvents(),
+                }),
+              h.div
+                .class("cal-main")
+                .attr(
+                  "aria-busy",
+                  AsyncResult.isWaiting(h.queries.events) ? "true" : "false"
+                )
+                .children(
+                  AsyncResult.isFailure(events)
+                    ? h.div
+                        .class("cal-failed")
+                        .children(
+                          LoadFailed(
+                            h,
+                            "the events",
+                            undefined,
+                            CalendarPageMessage.ClickedRetryEvents()
+                          )
+                        )
+                    : place.view === "month"
+                      ? monthView(context, place.day)
+                      : place.view === "agenda"
+                        ? agendaView(context)
+                        : timeGrid(context, place.view)
+                )
+            ),
+          place.page === null &&
+            dialogs(h, props, calendars, preferences, occurrences, place.day)
         );
       },
     });
@@ -403,7 +508,11 @@ const preferencesOf = (
     { readonly preferences: Preferences },
     unknown
   >
-) => (AsyncResult.isSuccess(result) ? result.value.preferences : defaults);
+) =>
+  Option.match(AsyncResult.value(result), {
+    onNone: () => defaults,
+    onSome: ({ preferences }) => preferences,
+  });
 
 function header(
   h: Html.H<Msg>,
@@ -412,6 +521,7 @@ function header(
   onToday: boolean
 ) {
   return h.header.class("cal-head").children(
+    h.h1.attr("aria-live", "polite").children(title),
     h.div.class("cal-nav").children(
       h.button
         .class("cal-icon-btn")
@@ -422,21 +532,20 @@ function header(
         .on("click", CalendarPageMessage.ClickedStep({ by: -1 }))
         .children(Icon(h, ChevronLeft)),
       h.button
+        .class("cal-to-today")
+        .attr("type", "button")
+        .disabled(onToday)
+        .on("click", CalendarPageMessage.ClickedToday())
+        .children("Today"),
+      h.button
         .class("cal-icon-btn")
         .attrs({
           type: "button",
           "aria-label": `Next ${view === "agenda" ? "days" : view}`,
         })
         .on("click", CalendarPageMessage.ClickedStep({ by: 1 }))
-        .children(Icon(h, ChevronRight)),
-      h.button
-        .class("btn btn-quiet btn-sm")
-        .attr("type", "button")
-        .disabled(onToday)
-        .on("click", CalendarPageMessage.ClickedToday())
-        .children("Today")
+        .children(Icon(h, ChevronRight))
     ),
-    h.h1.attr("aria-live", "polite").children(title),
     h.div
       .class("segm cal-views")
       .attrs({ role: "group", "aria-label": "View" })
@@ -454,14 +563,71 @@ function header(
       ),
     h.button
       .class("btn btn-primary btn-sm cal-new")
-      .attr("type", "button")
+      // On a phone it's the plus alone.
+      .attrs({ type: "button", "aria-label": "New event" })
       .on("click", CalendarPageMessage.ClickedNew())
-      .children(Icon(h, Plus), h.span("Event"))
+      .children(Icon(h, Plus), h.span("New event"))
   );
 }
 
-function sidebar(
+/** The phone's day has its week above it: another day is a tap away. */
+function weekStrip(
+  { h, today }: ViewContext,
+  current: number,
+  weekStart: Preferences["weekStart"]
+) {
+  return h.nav
+    .class("cal-strip")
+    .attr("aria-label", "Days of the week")
+    .children(
+      daysOf("week", current, weekStart).map((day) =>
+        h.button
+          .key(String(day))
+          .class(day === today && "cal-today")
+          .attrs({
+            type: "button",
+            "aria-label": formatLongDay(day),
+            "aria-current": day === current ? "date" : undefined,
+          })
+          .on("click", CalendarPageMessage.ClickedDay({ day }))
+          .children(
+            h.span(formatWeekday(day)),
+            h.b(String(new Date(day).getUTCDate()))
+          )
+      )
+    );
+}
+
+function subpage(
   h: Html.H<Msg>,
+  { dialog, now }: Props,
+  place: Place,
+  page: CalendarSubpage
+) {
+  return h.div // `settings` styles its cards and rows as on the Settings page.
+    .class("cal-stage cal-subpage settings")
+    .children(
+      h.a
+        .class("cal-back")
+        .attr("href", hrefOf(place.view, place.day, place.today))
+        .children(Icon(h, ChevronLeft), "Back to calendar"),
+      page === "booking"
+        ? BookingSettings(h, {
+            key: page,
+            props: { dialog, now },
+            fallback: lazyFallback(h),
+          })
+        : CalendarSettings(h, {
+            key: page,
+            props: { dialog },
+            fallback: lazyFallback(h),
+          })
+    );
+}
+
+function sidebar(
+  { h, days, today }: ViewContext,
+  place: Place,
   calendars: readonly Calendar[],
   preferences: Preferences
 ) {
@@ -469,7 +635,28 @@ function sidebar(
     .class("cal-side")
     .attr("aria-label", "Calendars")
     .children(
-      h.h2.children("Calendars"),
+      MiniMonth(h, {
+        key: "month",
+        props: {
+          day: place.day,
+          shown: place.view === "week" ? days : [],
+          today,
+          weekStart: preferences.weekStart,
+        },
+        onEmit: { Picked: ({ day }) => CalendarPageMessage.PickedDay({ day }) },
+      }),
+      h.div.class("cal-side-head").children(
+        h.h2.children("Calendars"),
+        h.a
+          .class("cal-mini-step")
+          .attrs({
+            href: hrefOf(place.view, place.day, today, "settings"),
+            "aria-current": place.page === "settings" ? "page" : undefined,
+            "aria-label": "Calendar settings",
+            title: "Calendar settings",
+          })
+          .children(Icon(h, Settings))
+      ),
       h.ul.class("cal-list").children(
         calendars.map((calendar) =>
           h.li.key(calendar.id).children(
@@ -492,28 +679,19 @@ function sidebar(
           )
         )
       ),
-      h.nav
-        .class("cal-side-links")
+      h.a
+        .class("cal-side-head cal-side-link")
+        .attrs({
+          href: hrefOf(place.view, place.day, today, "booking"),
+          "aria-current": place.page === "booking" ? "page" : undefined,
+        })
         .children(
-          h.a
-            .attr(
-              "href",
-              AppRoute.Settings.href({ params: { section: "booking" } })
-            )
-            .children(
-              Icon(h, Link2),
-              h.span(
-                preferences.handle === null
-                  ? "Set up a booking page"
-                  : "Booking pages"
-              )
-            ),
-          h.a
-            .attr(
-              "href",
-              AppRoute.Settings.href({ params: { section: "calendar" } })
-            )
-            .children(Icon(h, Settings2), h.span("Calendar settings"))
+          h.span(
+            preferences.handle === null
+              ? "Set up a booking page"
+              : "Booking pages"
+          ),
+          Icon(h, ChevronRight)
         )
     );
 }
@@ -527,12 +705,18 @@ type ViewContext = {
   readonly today: number;
   readonly days: readonly number[];
   readonly phone: boolean;
+  /** What's on now or starts next (`upNext`): filled in. */
+  readonly next: ReadonlySet<string>;
 };
 
-/** How an event's chip looks: its calendar's color, and the person's answer. */
+/** How an event's chip looks: its calendar's color, whether it's over or next, and the person's answer. */
 function chipClass(context: ViewContext, occurrence: Occurrence) {
+  const { end } = wallOf(occurrence, context.timeZone);
+
   return [
     context.colors.get(occurrence.calendarId) ?? "c1",
+    end <= toWall(context.now, context.timeZone) && "cal-over",
+    context.next.has(occurrence.key) && "cal-next",
     occurrence.answer === "NEEDS-ACTION" && "cal-pending",
     occurrence.answer === "TENTATIVE" && "cal-maybe",
     (occurrence.answer === "DECLINED" || occurrence.status === "cancelled") &&
@@ -558,92 +742,125 @@ function timeGrid(context: ViewContext, view: CalendarView) {
     wall: wallOf(occurrence, timeZone),
   }));
 
-  const allDay = walls.filter(({ occurrence, wall }) =>
-    inAllDayRow(occurrence, wall)
-  );
+  const first = days[0] ?? 0;
+  const last = days.at(-1) ?? first;
+
+  // Bars across their days, the longest first, so a week's line up.
+  const allDay = walls
+    .filter(
+      ({ occurrence, wall }) =>
+        inAllDayRow(occurrence, wall) && days.some((day) => onDay(wall, day))
+    )
+    .sort(
+      (a, b) =>
+        a.wall.start - b.wall.start ||
+        b.wall.end - b.wall.start - (a.wall.end - a.wall.start)
+    );
 
   const timed = walls.filter(
     ({ occurrence, wall }) => !inAllDayRow(occurrence, wall)
   );
 
   const nowWall = toWall(context.now, timeZone);
-  const columns = `56px repeat(${days.length}, minmax(0, 1fr))`;
+  const showsToday = days.includes(context.today);
+  const dayColumns = `repeat(${days.length}, minmax(0, 1fr))`;
+  const columns = `var(--gutter) ${dayColumns}`;
+  const nowTop = `${((nowWall - context.today) / 3_600_000) * HOUR_PX}px`;
 
-  return h.div.class("cal-grid", `cal-${view}`).children(
-    h.div
-      .class("cal-days")
-      .style({ gridTemplateColumns: columns })
-      .children(
-        h.div.class("cal-corner"),
-        days.map((day) =>
-          h.button
-            .key(`head-${day}`)
-            .class("cal-dayhead", day === context.today && "cal-today")
-            .attrs({
-              type: "button",
-              "aria-label": formatLongDay(day),
-              "aria-current": day === context.today ? "date" : undefined,
-            })
-            .on("click", CalendarPageMessage.ClickedDay({ day }))
-            .children(
-              h.span(formatWeekday(day)),
-              h.b(String(new Date(day).getUTCDate()))
-            )
-        )
-      ),
-    h.div
-      .class("cal-allday")
-      .style({ gridTemplateColumns: columns })
-      .children(
-        h.div.class("cal-allday-label").children("All day"),
-        days.map((day) =>
+  const grid = h.div
+    .class("cal-grid", `cal-${view}`)
+    .style({ "--hour": `${HOUR_PX}px`, "--now": nowTop });
+
+  return grid.children(
+    // One day's name is the title already.
+    view === "week" &&
+      h.div
+        .class("cal-days")
+        .style({ gridTemplateColumns: columns })
+        .children(
+          h.div.class("cal-corner"),
+          days.map((day) =>
+            h.button
+              .key(`head-${day}`)
+              .class(
+                "cal-dayhead",
+                day === context.today && "cal-today",
+                day < context.today && "cal-gone"
+              )
+              .attrs({
+                type: "button",
+                "aria-label": formatLongDay(day),
+                "aria-current": day === context.today ? "date" : undefined,
+              })
+              .on("click", CalendarPageMessage.ClickedDay({ day }))
+              .children(
+                h.span(formatWeekday(day)),
+                h.b(String(new Date(day).getUTCDate()))
+              )
+          )
+        ),
+    allDay.length > 0 &&
+      h.div
+        .class("cal-allday")
+        .style({ gridTemplateColumns: columns })
+        .children(
+          h.div.class("cal-allday-label").children("All day"),
+          days.map((day, index) =>
+            h.div
+              .key(`all-${day}`)
+              .class("cal-allday-cell")
+              .style({ gridColumn: String(index + 2) })
+              .on(
+                "dblclick",
+                CalendarPageMessage.ClickedSlot({ wall: day, allDay: true })
+              )
+          ),
           h.div
-            .key(`all-${day}`)
-            .class("cal-allday-cell")
-            .on(
-              "dblclick",
-              CalendarPageMessage.ClickedSlot({ wall: day, allDay: true })
-            )
+            .class("cal-bars")
+            .style({ gridTemplateColumns: dayColumns })
             .children(
-              allDay
-                .filter(({ wall }) => onDay(wall, day))
-                .map(({ occurrence, wall }) =>
-                  h.button
-                    .key(occurrence.key)
-                    .class("cal-chip", ...chipClass(context, occurrence))
-                    .attrs({
-                      type: "button",
-                      "aria-label": chipLabel(
-                        occurrence,
-                        occurrence.allDay
-                          ? "all day"
-                          : `${formatShortDay(wall.start)} ${formatTime(wall.start)}`
-                      ),
-                    })
-                    .on(
-                      "click",
-                      CalendarPageMessage.ClickedEvent({ key: occurrence.key })
-                    )
-                    .children(occurrence.title)
-                )
+              allDay.map(({ occurrence, wall }) => {
+                const from = Math.max(first, dayOf(wall.start));
+
+                // It ends in the day before a midnight end; an empty one has its day.
+                const to = Math.min(
+                  last,
+                  dayOf(Math.max(wall.start, wall.end - 1))
+                );
+
+                return h.button
+                  .key(occurrence.key)
+                  .class(
+                    "cal-chip",
+                    ...chipClass(context, occurrence),
+                    wall.start < first && "cal-from-before",
+                    wall.end > last + DAY_MS && "cal-goes-on"
+                  )
+                  .style({
+                    gridColumn: `${(from - first) / DAY_MS + 1} / span ${(to - from) / DAY_MS + 1}`,
+                  })
+                  .attrs({
+                    type: "button",
+                    "aria-label": chipLabel(
+                      occurrence,
+                      occurrence.allDay
+                        ? "all day"
+                        : `${formatShortDay(wall.start)} ${formatTime(wall.start)}`
+                    ),
+                  })
+                  .on(
+                    "click",
+                    CalendarPageMessage.ClickedEvent({ key: occurrence.key })
+                  )
+                  .children(h.span(occurrence.title));
+              })
             )
-        )
-      ),
+        ),
     h.div
       .class("cal-scroll")
-      // The working day, or an hour before now when that's earlier.
       .onMount(
-        ScrollToHour({
-          view,
-          hour: days.includes(context.today)
-            ? Math.max(
-                0,
-                Math.min(
-                  7,
-                  Math.floor((nowWall - context.today) / 3_600_000) - 1
-                )
-              )
-            : 7,
+        ScrollToHours({
+          now: showsToday ? (nowWall - context.today) / 3_600_000 : null,
         })
       )
       .children(
@@ -659,8 +876,12 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                   h.span
                     .key(`h${hour}`)
                     .children(hour === 0 ? "" : formatHour(hour))
-                )
+                ),
+                showsToday &&
+                  h.time.class("cal-clock").children(formatClock(nowWall))
               ),
+            showsToday &&
+              h.div.class("cal-now-week").attr("aria-hidden", "true"),
             days.map((day) =>
               h.div
                 .key(`col-${day}`)
@@ -690,15 +911,17 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                   ).map((placed) => {
                     const occurrence = placed.item;
                     const wall = wallOf(occurrence, timeZone);
-                    const when = `${formatTime(wall.start)} – ${formatTime(wall.end)}`;
+                    const when = formatTimes(wall);
                     const width = 100 / placed.columns;
+                    const height = placed.height - 2;
+                    const short = placed.height < 40;
 
                     return h.button
                       .key(occurrence.key)
                       .class(
                         "cal-event",
                         ...chipClass(context, occurrence),
-                        placed.height < 36 && "cal-short"
+                        short && "cal-short"
                       )
                       .attrs({
                         type: "button",
@@ -706,7 +929,11 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                       })
                       .style({
                         top: `${placed.top}px`,
-                        height: `${placed.height - 2}px`,
+                        height: `${height}px`,
+                        // The title's lines: what's left over the time's.
+                        "--lines": String(
+                          Math.max(1, Math.floor((height - 22) / 16))
+                        ),
                         left: `calc(${placed.column * width}% + 2px)`,
                         width: `calc(${width}% - 4px)`,
                       })
@@ -718,22 +945,14 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                       )
                       .children(
                         h.b(occurrence.title),
-                        h.small(
-                          placed.height < 36
-                            ? formatTime(wall.start)
-                            : occurrence.location === ""
-                              ? when
-                              : `${when} · ${occurrence.location}`
-                        )
+                        h.small(short ? formatStart(wall.start) : when),
+                        placed.height > 72 &&
+                          occurrence.location !== "" &&
+                          h.small(occurrence.location)
                       );
                   }),
                   day === context.today &&
-                    h.div
-                      .class("cal-now")
-                      .attr("aria-hidden", "true")
-                      .style({
-                        top: `${((nowWall - day) / 3_600_000) * HOUR_PX}px`,
-                      })
+                    h.div.class("cal-now").attr("aria-hidden", "true")
                 )
             )
           )
@@ -755,6 +974,21 @@ function monthView(context: ViewContext, current: number) {
 
   const limit = context.phone ? 2 : 3;
 
+  const cells = days.map((day) => {
+    const items = walls.filter(({ wall }) => onDay(wall, day));
+
+    // "1 more" takes the room of the one it hides.
+    const shown = items.slice(0, items.length > limit + 1 ? limit : limit + 1);
+
+    return { day, shown, more: items.length - shown.length };
+  });
+
+  /** Whether the bar goes on level from the day before, in the same week: that one has the title. */
+  const goesOn = (index: number, row: number, { key, allDay }: Occurrence) =>
+    allDay &&
+    index % 7 > 0 &&
+    cells[index - 1]?.shown[row]?.occurrence.key === key;
+
   return h.div.class("cal-month").children(
     h.div
       .class("cal-month-head")
@@ -765,17 +999,8 @@ function monthView(context: ViewContext, current: number) {
           .map((day) => h.span.key(`w${day}`).children(formatWeekday(day)))
       ),
     h.div.class("cal-month-grid").children(
-      days.map((day) => {
-        const items = walls.filter(({ wall }) => onDay(wall, day));
-
-        const shown = items.slice(
-          0,
-          items.length > limit + 1 ? limit : limit + 1
-        );
-
-        const more = items.length - shown.length;
-
-        return h.div
+      cells.map(({ day, shown, more }, index) =>
+        h.div
           .key(`m${day}`)
           .class(
             "cal-cell",
@@ -799,19 +1024,21 @@ function monthView(context: ViewContext, current: number) {
               })
               .on("click", CalendarPageMessage.ClickedDay({ day }))
               .children(String(new Date(day).getUTCDate())),
-            shown.map(({ occurrence, wall }) =>
+            shown.map(({ occurrence, wall }, row) =>
               h.button
                 .key(occurrence.key)
                 .class(
                   "cal-chip",
                   ...chipClass(context, occurrence),
-                  !occurrence.allDay && "cal-chip-timed"
+                  !occurrence.allDay && "cal-chip-timed",
+                  occurrence.allDay && wall.start < day && "cal-from-before",
+                  occurrence.allDay && wall.end > day + DAY_MS && "cal-goes-on"
                 )
                 .attrs({
                   type: "button",
                   "aria-label": chipLabel(
                     occurrence,
-                    occurrence.allDay ? "all day" : formatTime(wall.start)
+                    carriedText(occurrence, wall, day) ?? formatTime(wall.start)
                   ),
                 })
                 .on(
@@ -819,8 +1046,10 @@ function monthView(context: ViewContext, current: number) {
                   CalendarPageMessage.ClickedEvent({ key: occurrence.key })
                 )
                 .children(
-                  !occurrence.allDay && h.time.children(formatTime(wall.start)),
-                  h.span(occurrence.title)
+                  !goesOn(index, row, occurrence) && h.span(occurrence.title),
+                  // On the days after its first, a time would read as that day's.
+                  carriedText(occurrence, wall, day) === null &&
+                    h.time.children(formatStart(wall.start))
                 )
             ),
             more > 0 &&
@@ -829,8 +1058,8 @@ function monthView(context: ViewContext, current: number) {
                 .attr("type", "button")
                 .on("click", CalendarPageMessage.ClickedDay({ day }))
                 .children(`${more} more`)
-          );
-      })
+          )
+      )
     )
   );
 }
@@ -868,15 +1097,16 @@ function agendaView(context: ViewContext) {
         .children(
           h.h2
             .class(day === context.today && "cal-today")
-            .children(formatLongDay(day)),
+            .attr("aria-label", formatLongDay(day))
+            .children(
+              h.b(dayNames(day, context.today).name),
+              h.span(dayNames(day, context.today).date)
+            ),
           h.ul.children(
             items.map(({ occurrence, wall }) =>
               h.li.key(occurrence.key).children(
                 h.button
-                  .class(
-                    "cal-agenda-row",
-                    ...chipClass(context, occurrence).slice(1)
-                  )
+                  .class("cal-agenda-row", ...chipClass(context, occurrence))
                   .attr("type", "button")
                   .on(
                     "click",
@@ -884,16 +1114,7 @@ function agendaView(context: ViewContext) {
                   )
                   .children(
                     h.time.children(
-                      occurrence.allDay ||
-                        (wall.start < day && wall.end >= day + DAY_MS)
-                        ? "All day"
-                        : wall.start < day
-                          ? `Until ${formatTime(wall.end)}`
-                          : `${formatTime(wall.start)} – ${formatTime(wall.end)}`
-                    ),
-                    h.i.class(
-                      "cal-swatch",
-                      context.colors.get(occurrence.calendarId) ?? "c1"
+                      carriedText(occurrence, wall, day) ?? formatTimes(wall)
                     ),
                     h.span
                       .class("grow")
@@ -911,7 +1132,7 @@ function agendaView(context: ViewContext) {
                                 : "",
                             ]
                               .filter(Boolean)
-                              .join(" · ")
+                              .join(", ")
                           )
                       ),
                     occurrence.answer === "NEEDS-ACTION" &&
@@ -978,6 +1199,7 @@ function dialogs(
           timeZone: preferences.timeZone,
           calendars,
           defaultCalendarId: preferences.defaultCalendarId,
+          weekStart: preferences.weekStart,
         },
         onEmit: {
           Saved: finished,
@@ -995,6 +1217,7 @@ function dialogs(
           timeZone: preferences.timeZone,
           calendars,
           defaultCalendarId: preferences.defaultCalendarId,
+          weekStart: preferences.weekStart,
         },
         onEmit: {
           Saved: finished,
@@ -1005,7 +1228,7 @@ function dialogs(
       found !== null &&
       DeleteEventDialog(h, {
         key: `delete-${open.key}`,
-        props: { open: true, occurrence: found },
+        props: { open: true, occurrence: found, now: props.now },
         onEmit: {
           Deleted: finished,
           RequestedClose: close,

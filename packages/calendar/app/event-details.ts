@@ -1,4 +1,9 @@
-import { FormDialog, Icon, SelectField } from "@open-workspace/core/ui";
+import {
+  FormDialog,
+  Icon,
+  linkedText,
+  SelectField,
+} from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
@@ -247,7 +252,7 @@ function details(
         h,
         link === null ? MapPin : Video,
         link === null
-          ? occurrence.location
+          ? h.span.children(...linkedText(h, occurrence.location))
           : h.a
               .class("link")
               .attrs({
@@ -315,7 +320,9 @@ function details(
           )
         ),
     occurrence.description !== "" &&
-      h.p.class("cal-description").children(occurrence.description),
+      h.p
+        .class("cal-description")
+        .children(...linkedText(h, occurrence.description)),
     occurrence.status !== "cancelled" &&
       scopesFor(occurrence, "answer").length > 0 &&
       h.div
@@ -413,7 +420,11 @@ export const DeleteEventEvents = UiSchema.TaggedEnum({
  */
 export const DeleteEventDialogNoDeps = Html.component({
   name: "DeleteEventDialog",
-  props: Schema.Struct({ open: Schema.Boolean, occurrence: Occurrence }),
+  props: Schema.Struct({
+    open: Schema.Boolean,
+    occurrence: Occurrence,
+    now: Schema.Number,
+  }),
   model: Schema.Struct({
     scope: Schema.Literals(["this", "following", "all"]),
     notify: Schema.Boolean,
@@ -475,15 +486,19 @@ export const DeleteEventDialogNoDeps = Html.component({
     const { occurrence } = h.props;
     const invited = occurrence.answer !== null;
     const series = scopesFor(occurrence, "remove").length > 0;
-    // Guests are emailed from the address the event invited them from, if any.
-    const emails = (occurrence.organizer?.mailboxId ?? null) !== null;
+    const scope = series ? model.scope : "all";
+
+    const { hears, until } =
+      scope === "this" ? occurrence.removal.this : occurrence.removal.all;
+
+    // Ended at an occurrence, a series is changed for its guests, not off.
+    const over =
+      scope !== "following" && until !== null && until <= h.props.now;
+
+    const told = over ? null : hears;
 
     // Deleting all of a booked event cancels the booking, which always tells its guest.
-    const booked =
-      occurrence.booking !== null && (!series || model.scope === "all");
-
-    const guests =
-      !invited && !booked && emails && occurrence.attendees.length > 0;
+    const booked = occurrence.booking !== null && scope === "all";
 
     return FormDialog(h, {
       key: "delete-event",
@@ -492,9 +507,11 @@ export const DeleteEventDialogNoDeps = Html.component({
         ? `Remove “${occurrence.title}”?`
         : `Delete “${occurrence.title}”?`,
       detail: invited
-        ? "It leaves your calendar, and the organizer hears you're not going."
-        : booked
-          ? `${occurrence.booking?.guestName ?? "The guest"}'s booking is cancelled${emails ? ", and they get an email about it" : ". They aren't emailed: your booking page sends no email"}.`
+        ? told === "organizer"
+          ? "It leaves your calendar, and the organizer hears you're not going."
+          : "It leaves your calendar."
+        : booked && !over
+          ? `${occurrence.booking?.guestName ?? "The guest"}'s booking is cancelled${told === "guests" ? ", and they get an email about it" : ". They aren't emailed: your booking page sends no email"}.`
           : "It can't be brought back.",
       submit: model.busy
         ? "Deleting…"
@@ -523,7 +540,8 @@ export const DeleteEventDialogNoDeps = Html.component({
               onPick: (value) => DeleteMessage.PickedScope({ value }),
             })
           ),
-        guests &&
+        told === "guests" &&
+          !booked &&
           Switch(h, {
             props: { checked: model.notify, disabled: model.busy },
             onToggle: ({ checked }) => DeleteMessage.ToggledNotify({ checked }),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  fileEvent,
   instantsOf,
   normalizeWhen,
   schemaEvent,
@@ -30,6 +31,127 @@ describe("normalizeWhen", () => {
   for (const [input, expected] of cases) {
     it(`${JSON.stringify(input)} → ${JSON.stringify(expected)}`, () => {
       expect(normalizeWhen(input)).toBe(expected);
+    });
+  }
+});
+
+/** A ticket's file: a VCALENDAR of VEVENTs with these lines. */
+const file = (...items: string[][]) =>
+  [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "METHOD:PUBLISH",
+    ...items.flatMap((lines, index) => [
+      "BEGIN:VEVENT",
+      `UID:ticket-${index}@example.com`,
+      ...lines,
+      "END:VEVENT",
+    ]),
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+describe("fileEvent", () => {
+  const cases: [string, string, ReturnType<typeof fileEvent>][] = [
+    [
+      "a time in UTC",
+      file([
+        "SUMMARY:Concert",
+        "LOCATION:Hall 2",
+        "DTSTART:20270514T173000Z",
+        "DTEND:20270514T193000Z",
+      ]),
+      {
+        title: "Concert",
+        start: "2027-05-14T17:30:00Z",
+        end: "2027-05-14T19:30:00Z",
+        timeZone: null,
+        location: "Hall 2",
+      },
+    ],
+    [
+      "a time in a zone",
+      file([
+        "SUMMARY:Concert",
+        "DTSTART;TZID=Asia/Tokyo:20270514T190000",
+        "DTEND;TZID=Asia/Tokyo:20270514T210000",
+      ]),
+      {
+        title: "Concert",
+        start: "2027-05-14T10:00:00Z",
+        end: "2027-05-14T12:00:00Z",
+        timeZone: "Asia/Tokyo",
+        location: "",
+      },
+    ],
+    [
+      "a time in no zone, left for the reader's",
+      file([
+        "SUMMARY:Concert",
+        "DTSTART:20270514T190000",
+        "DTEND:20270514T210000",
+      ]),
+      {
+        title: "Concert",
+        start: "2027-05-14T19:00",
+        end: "2027-05-14T21:00",
+        timeZone: null,
+        location: "",
+      },
+    ],
+    [
+      "a start alone",
+      file(["SUMMARY:Check-up", "DTSTART:20270514T173000Z"]),
+      {
+        title: "Check-up",
+        start: "2027-05-14T17:30:00Z",
+        end: null,
+        timeZone: null,
+        location: "",
+      },
+    ],
+    [
+      "days, to the last one",
+      file([
+        "SUMMARY:Fair",
+        "DTSTART;VALUE=DATE:20270514",
+        "DTEND;VALUE=DATE:20270517",
+      ]),
+      {
+        title: "Fair",
+        start: "2027-05-14",
+        end: "2027-05-16",
+        timeZone: null,
+        location: "",
+      },
+    ],
+    [
+      "two events",
+      file(
+        ["SUMMARY:There", "DTSTART:20270514T173000Z"],
+        ["SUMMARY:Back", "DTSTART:20270516T173000Z"]
+      ),
+      null,
+    ],
+    [
+      "a series",
+      file([
+        "SUMMARY:Class",
+        "DTSTART:20270514T173000Z",
+        "RRULE:FREQ=WEEKLY;COUNT=8",
+      ]),
+      null,
+    ],
+    [
+      "a cancelled event",
+      file(["SUMMARY:Concert", "STATUS:CANCELLED", "DTSTART:20270514T173000Z"]),
+      null,
+    ],
+    ["no calendar", "See you on Friday", null],
+  ];
+
+  for (const [name, input, expected] of cases) {
+    it(name, () => {
+      expect(fileEvent(input)).toEqual(expected);
     });
   }
 });
@@ -314,6 +436,63 @@ describe("schemaEvent", () => {
         })
       ),
       null,
+    ],
+    [
+      "a flight that was cancelled",
+      ld(
+        JSON.stringify({
+          "@type": "FlightReservation",
+          reservationStatus: "http://schema.org/ReservationCancelled",
+          reservationFor: {
+            "@type": "Flight",
+            flightNumber: "110",
+            departureTime: "2027-06-01T07:10:00+02:00",
+          },
+        })
+      ),
+      null,
+    ],
+    [
+      "a ticket to a concert that was cancelled",
+      ld(
+        JSON.stringify({
+          "@type": "EventReservation",
+          reservationStatus: "https://schema.org/ReservationConfirmed",
+          reservationFor: {
+            "@type": "MusicEvent",
+            name: "Exit Festival",
+            startDate: "2027-07-08",
+            eventStatus: "https://schema.org/EventCancelled",
+          },
+        })
+      ),
+      null,
+    ],
+    [
+      "one table cancelled, another booked",
+      ld(
+        JSON.stringify([
+          {
+            "@type": "FoodEstablishmentReservation",
+            reservationStatus: "Cancelled",
+            reservationFor: { name: "Trattoria Sole" },
+            startTime: "2027-05-14T19:30",
+          },
+          {
+            "@type": "FoodEstablishmentReservation",
+            reservationStatus: "http://schema.org/Confirmed",
+            reservationFor: { name: "Trattoria Luna" },
+            startTime: "2027-05-15T19:30",
+          },
+        ])
+      ),
+      {
+        title: "Trattoria Luna",
+        start: "2027-05-15T19:30",
+        end: null,
+        timeZone: null,
+        location: "Trattoria Luna",
+      },
     ],
     [
       "an event without a time",

@@ -1,4 +1,4 @@
-import { Icon } from "@open-workspace/core/ui";
+import { Icon, linkedText } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -148,7 +148,10 @@ function card(
       : `${CALENDAR_PATH}?view=week&date=${isoDay(dayOf(wall.start))}`;
 
   return h.div
-    .class("cal-invite", invitation.cancelled && "cal-invite-cancelled")
+    .class(
+      "cal-invite",
+      invitation.state === "cancelled" && "cal-invite-cancelled"
+    )
     .attr("aria-label", reply ? "Reply to an invitation" : "Invitation")
     .children(
       h.div
@@ -177,7 +180,10 @@ function card(
         invitation.location !== "" &&
           h.span
             .class("cal-invite-line")
-            .children(Icon(h, MapPin), invitation.location),
+            .children(
+              Icon(h, MapPin),
+              h.span.children(...linkedText(h, invitation.location))
+            ),
         h.span
           .class("cal-invite-line")
           .children(
@@ -189,8 +195,6 @@ function card(
                 : `From ${from}${others > 1 ? `, with ${others - 1} ${others === 2 ? "other" : "others"}` : ""}`
           ),
         invitation.conflicts.length > 0 &&
-          !invitation.cancelled &&
-          !reply &&
           h.span.class("cal-invite-line cal-invite-warn").children(
             Icon(h, AlertTriangle),
             `At the same time as ${invitation.conflicts
@@ -235,23 +239,36 @@ function card(
     );
 }
 
-function notice(h: Html.H<Msg>, invitation: Invitation) {
-  const text =
-    invitation.method === "CANCEL"
-      ? invitation.unverified
-        ? "Says the event is cancelled, but the sender couldn't be verified as its organizer, so your calendar keeps it."
-        : "The organizer cancelled this event. It's off your calendar."
-      : invitation.method === "REPLY"
-        ? invitation.unverified
-          ? "This answer wasn't counted: the sender couldn't be verified as the guest."
-          : null
-        : invitation.cancelled
-          ? "The organizer cancelled this event."
-          : invitation.outdated
-            ? "A newer invitation replaced this one. Answer that one instead."
-            : null;
+/** What the card says of a message that isn't simply there to answer. */
+const notices: Record<
+  Invitation["method"],
+  Partial<Record<Invitation["state"], string>>
+> = {
+  REQUEST: {
+    cancelled: "The organizer cancelled this event.",
+    outdated: "A newer invitation replaced this one. Answer that one instead.",
+  },
+  CANCEL: {
+    cancelled: "The organizer cancelled this event. It's off your calendar.",
+    outdated:
+      "The organizer cancelled this event, then invited you again. Answer the newer invitation.",
+    unverified:
+      "Says the event is cancelled, but the sender couldn't be verified as its organizer, so your calendar keeps it.",
+  },
+  REPLY: {
+    outdated:
+      "This answer wasn't counted: it's to an older version of the event, or from someone who isn't a guest of it.",
+    unverified:
+      "This answer wasn't counted: the sender couldn't be verified as the guest.",
+  },
+};
 
-  return text === null ? null : h.span.class("cal-invite-note").children(text);
+function notice(h: Html.H<Msg>, { method, state }: Invitation) {
+  const text = notices[method][state];
+
+  return text === undefined
+    ? null
+    : h.span.class("cal-invite-note").children(text);
 }
 
 export const InviteCard = InviteCardNoDeps.pipe(

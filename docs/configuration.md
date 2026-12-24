@@ -320,9 +320,9 @@ Calendar (`calendar`) offers one:
 | ------------- | --------------------------------------------------------------------------------------------------------- |
 | `mail_events` | Finds the appointment an incoming message names (a booking, a visit, a flight) to offer "Add to calendar" |
 
-Messages with schema.org markup (most booking and ticket mail) get the card
-without it. The model reads every other incoming message, except spam and
-invitations.
+Messages with schema.org markup or an `.ics` file (most booking and ticket
+mail) get the card without it. The model reads every other incoming message,
+except spam and invitations.
 
 Each enabled feature sets `provider` (a name from `ai.providers`), `model`, and
 optionally `reasoning`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,

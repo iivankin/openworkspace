@@ -5,9 +5,10 @@
  */
 import { expect, test } from "bun:test";
 
-import { playApp } from "@open-workspace/core/testing/play/app";
+import { follow, playApp } from "@open-workspace/core/testing/play/app";
 import { sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -16,10 +17,11 @@ import {
   FakeCalendar,
   HOUR,
   occurrence,
+  removal,
 } from "./calendar.fixture.ts";
 
 const { role, label } = HtmlLocator;
-const { and, attr, inside, text } = Locator;
+const { and, attr, inside, tag, text } = Locator;
 
 // The test clock starts at the epoch: Thursday 1 January 1970, in UTC.
 const standup = occurrence({
@@ -38,7 +40,7 @@ test("shows the week's events, and an event's details before editing it", () => 
   return playApp({ url: "/calendar", api }, (play, browser) =>
     Effect.gen(function* () {
       yield* play
-        .expect(role("heading", { name: /^Dec 29 – Jan 4/u }))
+        .expect(role("heading", { name: /^Dec 29, 1969\s–\sJan 4, 1970$/u }))
         .toExist();
       yield* play.click(role("button", { name: /^Standup/u }));
 
@@ -229,13 +231,96 @@ test("one event of a series keeps the series' calendar and rule; the whole serie
   );
 });
 
+test("web addresses in an event's description and place open as links", () => {
+  const sync = occurrence({
+    title: "Sync",
+    start: 10 * HOUR,
+    end: 11 * HOUR,
+    location: "Teams (https://teams.example/j/1)",
+    description: "Join: https://teams.example/meet?id=2.\nAgenda below.",
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([sync]).fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(role("button", { name: /^Sync/u }));
+      const details = dialog("Sync");
+
+      for (const url of [
+        "https://teams.example/j/1",
+        "https://teams.example/meet?id=2",
+      ]) {
+        yield* play
+          .expect(
+            inside(details, and(role("link", { name: url }), attr("href", url)))
+          )
+          .toExist();
+      }
+    })
+  );
+});
+
+test("an event made all-day and back keeps its times", () => {
+  const review = occurrence({
+    title: "Review",
+    start: 14 * HOUR,
+    end: 15.5 * HOUR,
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([review]).fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(role("button", { name: /^Review/u }));
+      yield* play.click(
+        inside(dialog("Review"), role("button", { name: "Edit" }))
+      );
+      const editor = dialog("Edit event");
+      const allDay = inside(editor, role("switch", { name: "All day" }));
+      yield* play.click(allDay);
+      yield* play.click(allDay);
+      yield* play.click(inside(editor, role("button", { name: "Save" })));
+      yield* play.expect(editor).toBeAbsent();
+      expect(
+        api.bodies("PUT", `/api/calendar/events/${review.eventId}`)
+      ).toMatchObject([{ allDay: false, start: 14 * HOUR, end: 15.5 * HOUR }]);
+    })
+  );
+});
+
+test("a list of events says when one from the evening before ends", () => {
+  const party = occurrence({
+    title: "Party",
+    start: -2 * HOUR,
+    end: 2 * HOUR,
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([party]).fakes());
+
+  return playApp({ url: "/calendar?view=agenda", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play
+        .expect(role("button", { name: /^Until 2:00\sAM\s*Party/u }))
+        .toExist();
+
+      // In the month, each day says its own part of it.
+      yield* play.click(role("button", { name: "Month" }));
+
+      for (const name of [/^Party, 10:00\sPM$/u, /^Party, Until 2:00\sAM$/u]) {
+        yield* play.expect(role("button", { name })).toExist();
+      }
+    })
+  );
+});
+
 test("a new event needs a title", () => {
   const calendar = new FakeCalendar();
   const api = calendarApi(sam, calendar.fakes());
 
   return playApp({ url: "/calendar", api }, (play) =>
     Effect.gen(function* () {
-      yield* play.click(role("button", { name: "Event" }));
+      yield* play.click(role("button", { name: "New event" }));
       const editor = dialog("New event");
       yield* play.expect(editor).toExist();
       yield* play.click(inside(editor, role("button", { name: "Add event" })));
@@ -253,13 +338,149 @@ test("a new event needs a title", () => {
   );
 });
 
+test("a new event made all-day has no reminder until one is picked", () => {
+  const api = calendarApi(sam, new FakeCalendar().fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(role("button", { name: "New event" }));
+      const editor = dialog("New event");
+      yield* play.type(inside(editor, label("Title")), "Birthday");
+      yield* play.click(inside(editor, role("switch", { name: "All day" })));
+      yield* play.click(inside(editor, role("button", { name: "Add event" })));
+      yield* play.expect(editor).toBeAbsent();
+      expect(api.bodies("POST", "/api/calendar/events")).toMatchObject([
+        { title: "Birthday", allDay: true, reminders: [] },
+      ]);
+    })
+  );
+});
+
+test.each(["monday", "sunday"] as const)(
+  "the editor's date picker starts its weeks on the chosen %s",
+  (weekStart) => {
+    const calendar = new FakeCalendar();
+    calendar.preferences = { ...calendar.preferences, weekStart };
+
+    return playApp(
+      { url: "/calendar", api: calendarApi(sam, calendar.fakes()) },
+      (play) =>
+        Effect.gen(function* () {
+          yield* play.click(role("button", { name: "New event" }));
+          yield* play.click(role("button", { name: "Choose the start date" }));
+
+          const picker = role("dialog", { name: "Start" });
+          yield* play
+            .expect(inside(picker, tag("thead")))
+            .toHaveText(
+              weekStart === "monday" ? "MoTuWeThFrSaSu" : "SuMoTuWeThFrSa"
+            );
+        })
+    );
+  }
+);
+
+test("an event until midnight made all-day takes its own day alone", () => {
+  const show = occurrence({
+    title: "Show",
+    start: 22 * HOUR,
+    end: 24 * HOUR,
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([show]).fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(role("button", { name: /^Show/u }));
+      yield* play.click(
+        inside(dialog("Show"), role("button", { name: "Edit" }))
+      );
+      const editor = dialog("Edit event");
+      yield* play.click(inside(editor, role("switch", { name: "All day" })));
+      yield* play.click(inside(editor, role("button", { name: "Save" })));
+      yield* play.expect(editor).toBeAbsent();
+      expect(
+        api.bodies("PUT", `/api/calendar/events/${show.eventId}`)
+      ).toMatchObject([{ allDay: true, start: 0, end: 24 * HOUR }]);
+    })
+  );
+});
+
+test("removing an invitation says the organizer hears of it only when they do, for the events picked", () => {
+  const invitation = {
+    organizer: {
+      address: "carol@partner.example",
+      name: "Carol",
+      mailboxId: null,
+    },
+    answer: "ACCEPTED" as const,
+  };
+
+  const silent = occurrence({
+    ...invitation,
+    title: "Quiet one",
+    start: 8 * HOUR,
+    end: 9 * HOUR,
+  });
+
+  // This one declined, its series not.
+  const series = occurrence({
+    ...invitation,
+    title: "Weekly",
+    start: 10 * HOUR,
+    end: 11 * HOUR,
+    rrule: "FREQ=WEEKLY",
+    occurrence: 10 * HOUR,
+    answer: "DECLINED",
+    removal: {
+      this: { hears: null, until: 11 * HOUR },
+      all: { hears: "organizer", until: null },
+    },
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([silent, series]).fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      const open = (title: string) =>
+        Effect.gen(function* () {
+          yield* play.click(
+            role("button", { name: new RegExp(`^${title}`, "u") })
+          );
+          yield* play.click(
+            inside(dialog(title), role("button", { name: "Remove" }))
+          );
+          const asked = dialog(`Remove “${title}”?`);
+          yield* play.expect(asked).toExist();
+
+          return asked;
+        });
+
+      const hears = text("the organizer hears you're not going");
+
+      const quiet = yield* open("Quiet one");
+      yield* play.expect(inside(quiet, hears)).toBeAbsent();
+      yield* play.click(inside(quiet, role("button", { name: "Cancel" })));
+      yield* play.expect(quiet).toBeAbsent();
+
+      const weekly = yield* open("Weekly");
+      yield* play.expect(inside(weekly, hears)).toBeAbsent();
+      yield* play.click(
+        inside(weekly, role("combobox", { name: "Which events" }))
+      );
+      yield* play.click(role("option", { name: "Every event in the series" }));
+      yield* play.expect(inside(weekly, hears)).toExist();
+    })
+  );
+});
+
 /** Opens a new event's editor and checks for its Guests field. */
 const guestsField = (calendar: FakeCalendar, shown: boolean) =>
   playApp(
     { url: "/calendar", api: calendarApi(sam, calendar.fakes()) },
     (play) =>
       Effect.gen(function* () {
-        yield* play.click(role("button", { name: "Event" }));
+        yield* play.click(role("button", { name: "New event" }));
         const editor = dialog("New event");
         yield* play.expect(inside(editor, label("Title"))).toExist();
         const guests = play.expect(inside(editor, label("Guests")));
@@ -297,7 +518,7 @@ test("keeps the editor open with the server's reason when saving fails", () => {
 
   return playApp({ url: "/calendar", api }, (play) =>
     Effect.gen(function* () {
-      yield* play.click(role("button", { name: "Event" }));
+      yield* play.click(role("button", { name: "New event" }));
       const editor = dialog("New event");
       yield* play.expect(editor).toExist();
       yield* play.type(inside(editor, label("Title")), "Lunch");
@@ -306,6 +527,72 @@ test("keeps the editor open with the server's reason when saving fails", () => {
         .expect(inside(editor, text("You can't add events to this calendar")))
         .toExist();
       yield* play.expect(inside(editor, label("Title"))).toHaveValue("Lunch");
+    })
+  );
+});
+
+test("deleting an event offers to email its guests only while it's to come", () => {
+  const fields = {
+    organizer: {
+      address: "sam@example.com",
+      name: "Sam",
+      mailboxId: "mbx_sam",
+    },
+    attendees: [
+      {
+        address: "ann@partner.example",
+        name: null,
+        status: "ACCEPTED" as const,
+      },
+    ],
+  };
+
+  const past = occurrence({
+    ...fields,
+    title: "Past sync",
+    start: HOUR,
+    end: 2 * HOUR,
+    removal: removal("guests", 2 * HOUR),
+  });
+
+  const coming = occurrence({
+    ...fields,
+    title: "Next sync",
+    start: 10 * HOUR,
+    end: 11 * HOUR,
+    removal: removal("guests", 11 * HOUR),
+  });
+
+  const api = calendarApi(sam, new FakeCalendar([past, coming]).fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      const email = role("switch", {
+        name: "Email the guests that it's cancelled",
+      });
+
+      yield* play.expect(role("button", { name: /^Past sync/u })).toExist();
+      yield* TestClock.adjust("3 hours");
+
+      for (const [title, offered] of [
+        ["Past sync", false],
+        ["Next sync", true],
+      ] as const) {
+        yield* play.click(
+          role("button", { name: new RegExp(`^${title}`, "u") })
+        );
+        yield* play.click(
+          inside(dialog(title), role("button", { name: "Delete" }))
+        );
+
+        const asked = dialog(`Delete “${title}”?`);
+        yield* play.expect(asked).toExist();
+
+        if (offered) yield* play.expect(inside(asked, email)).toExist();
+        else yield* play.expect(inside(asked, email)).toBeAbsent();
+        yield* play.click(inside(asked, role("button", { name: "Cancel" })));
+        yield* play.expect(asked).toBeAbsent();
+      }
     })
   );
 });
@@ -329,6 +616,102 @@ test("the phone shows one day, without the calendars beside it", () => {
         .expect(role("complementary", { name: "Calendars" }))
         .toBeAbsent();
     })
+  );
+});
+
+test("a day picked in the month beside keeps the week; from the month it opens", () => {
+  const api = calendarApi(sam, new FakeCalendar().fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      const side = role("complementary", { name: "Calendars" });
+
+      const pick = (day: RegExp) =>
+        play.click(inside(side, role("button", { name: day })));
+
+      yield* play.click(inside(side, role("button", { name: "Later month" })));
+      yield* pick(/February 18/u);
+      yield* play
+        .expect(role("heading", { name: /^Feb 16\s–\s22, 1970$/u }))
+        .toExist();
+
+      yield* play.click(role("button", { name: "Month" }));
+      yield* pick(/February 20/u);
+      yield* play
+        .expect(role("heading", { name: "Friday, February 20" }))
+        .toExist();
+    })
+  );
+});
+
+test("booking pages and settings open in the calendar's place, and lead back to it", () => {
+  const api = calendarApi(sam, new FakeCalendar().fakes());
+
+  return playApp({ url: "/calendar?view=month", api }, (play, browser) =>
+    Effect.gen(function* () {
+      const side = role("complementary", { name: "Calendars" });
+      const month = role("heading", { name: "January 1970", level: 1 });
+
+      yield* play.expect(month).toExist();
+
+      for (const name of ["Set up a booking page", "Calendar settings"]) {
+        yield* follow(play, inside(side, role("link", { name })));
+        yield* play.expect(month).toBeAbsent();
+        yield* play.expect(side).toExist();
+        expect(browser.url()).toContain("/calendar?");
+      }
+
+      // Its dialogs open over it.
+      yield* play.click(role("button", { name: "New calendar" }));
+      yield* play.expect(dialog("New calendar")).toExist();
+      yield* play.click(
+        inside(dialog("New calendar"), role("button", { name: "Cancel" }))
+      );
+
+      yield* follow(play, role("link", { name: "Back to calendar" }));
+      yield* play.expect(month).toExist();
+    })
+  );
+});
+
+test("the phone's day goes to another day of its week", () => {
+  const api = calendarApi(sam, new FakeCalendar([standup]).fakes());
+
+  return playApp({ url: "/calendar", api, phone: true }, (play) =>
+    Effect.gen(function* () {
+      const week = role("navigation", { name: "Days of the week" });
+
+      yield* play.click(
+        inside(week, role("button", { name: "Friday, January 2" }))
+      );
+      yield* play
+        .expect(role("heading", { name: "Friday, January 2" }))
+        .toExist();
+      yield* play.expect(role("button", { name: /^Standup/u })).toBeAbsent();
+    })
+  );
+});
+
+test("a calendar's dialog opened by its address starts from the calendar, each time", () => {
+  const calendar = new FakeCalendar();
+
+  return playApp(
+    {
+      url: "/settings/calendar?dialog=calendar:cal_main",
+      api: calendarApi(sam, calendar.fakes()),
+    },
+    (play) =>
+      Effect.gen(function* () {
+        const editor = dialog("Edit calendar");
+        const name = inside(editor, label("Name"));
+        yield* play.expect(name).toHaveValue("Calendar");
+        yield* play.type(name, "Something else");
+        yield* play.click(inside(editor, role("button", { name: "Cancel" })));
+        yield* play.expect(editor).toBeAbsent();
+
+        yield* play.click(role("button", { name: "Edit Calendar" }));
+        yield* play.expect(name).toHaveValue("Calendar");
+      })
   );
 });
 
@@ -395,6 +778,56 @@ test("an invitation with more guests than an own event takes keeps its calendar 
         guests: null,
         description: null,
       });
+    })
+  );
+});
+
+test("a refresh that fails keeps the calendar on screen, and says so", () => {
+  const calendar = new FakeCalendar([standup]);
+  const api = calendarApi(sam, calendar.fakes());
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(role("button", { name: /^Standup/u })).toExist();
+
+      // The connection drops right after an event is saved.
+      const answering = api.intercept((sent) =>
+        sent.method === "GET" && sent.path.startsWith("/api/calendar/")
+          ? "network"
+          : undefined
+      );
+
+      yield* play.click(role("button", { name: "New event" }));
+      const editor = dialog("New event");
+      yield* play.type(inside(editor, label("Title")), "Lunch");
+      yield* play.click(inside(editor, role("button", { name: "Add event" })));
+      yield* play.expect(editor).toBeAbsent();
+      yield* play.expect(role("button", { name: /^Standup/u })).toExist();
+      yield* play.expect(text("Couldn’t refresh the events.")).toExist();
+
+      answering();
+      yield* play.click(role("button", { name: "Retry" }));
+      yield* play.expect(text("Couldn’t refresh the events.")).toBeAbsent();
+      yield* play.expect(role("button", { name: /^Lunch/u })).toExist();
+    })
+  );
+});
+
+test("a calendar that couldn't be loaded is asked for again", () => {
+  const calendar = new FakeCalendar([standup]);
+  const api = calendarApi(sam, calendar.fakes());
+
+  const answering = api.intercept((sent) =>
+    sent.path === "/api/calendar/calendars" ? "network" : undefined
+  );
+
+  return playApp({ url: "/calendar", api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(text("Couldn't load your calendar")).toExist();
+
+      answering();
+      yield* play.click(role("button", { name: "Retry" }));
+      yield* play.expect(role("button", { name: /^Standup/u })).toExist();
     })
   );
 });

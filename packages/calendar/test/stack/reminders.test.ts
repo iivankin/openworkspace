@@ -80,7 +80,7 @@ async function sweepAt(time: number) {
 }
 
 describe("a reminder", () => {
-  it("for an all-day event comes at the start of the day where the person is", async () => {
+  it("for an all-day event comes at its time of the day where the person is", async () => {
     const picked = await call(cookie, "/api/calendar/preferences", {
       method: "PUT",
       body: { timeZone: "Asia/Tokyo" },
@@ -99,7 +99,8 @@ describe("a reminder", () => {
         end: day + DAY,
         allDay: true,
         timeZone: "UTC",
-        reminders: [0],
+        // At midnight, and at 10:00 on the day.
+        reminders: [0, -600],
       },
     });
 
@@ -112,6 +113,7 @@ describe("a reminder", () => {
     expect(await sweepAt(tokyoMidnight + 30_000)).toBe(true);
     // Not again at midnight UTC.
     expect(await sweepAt(day + 30_000)).toBe(false);
+    expect(await sweepAt(tokyoMidnight + 10 * 3_600_000 + 30_000)).toBe(true);
   });
 
   it("doesn't come for a repeat at the time it was moved from, or once its own is off", async () => {

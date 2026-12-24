@@ -22,10 +22,10 @@ one. With `Email()`, listed before it:
 - Invitations go out from the person's mailboxes.
 - A message with an invitation shows a card with Accept, Maybe and Decline.
 - A message that names an appointment, such as a booking, a doctor's visit or
-  a flight, shows "Add to calendar". The calendar reads the message's
-  schema.org markup and, with the `calendar.mail_events` AI feature on, asks a
-  model about the rest. Each person turns the cards
-  off in Settings → Calendar.
+  a flight, shows "Add to calendar". The calendar reads the `.ics` file
+  attached to the message or its schema.org markup and, with the
+  `calendar.mail_events` AI feature on, asks a model about the rest. Each
+  person turns the cards off in Settings → Calendar.
 - Replies and cancellations change an event only if the sender's domain
   passed DMARC and the sender is who the event names.
 

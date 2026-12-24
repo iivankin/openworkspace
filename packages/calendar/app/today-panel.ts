@@ -1,5 +1,5 @@
-import { Icon, PanelLoading } from "@open-workspace/core/ui";
-import { Layer, Schema } from "effect";
+import { Icon, keepLoaded, PanelLoading } from "@open-workspace/core/ui";
+import { Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -8,7 +8,15 @@ import { CalendarDays, ChevronRight } from "lucide";
 import { CALENDAR_PATH } from "../shared/module";
 import { DAY_MS } from "../shared/time";
 import { CalendarClient, calendarsArgs, GetCalendars, GetEvents } from "./api";
-import { formatTime, isoDay, onDay, todayWall, toWall, wallOf } from "./dates";
+import {
+  carriedText,
+  formatTime,
+  isoDay,
+  onDay,
+  todayWall,
+  toWall,
+  wallOf,
+} from "./dates";
 
 const ROWS = 5;
 
@@ -57,16 +65,20 @@ export const TodayPanelNoDeps = Html.component({
       AsyncResult.isInitial(h.queries.calendars) &&
         !AsyncResult.isFailure(h.queries.events)
         ? PanelLoading(h, ROWS, 2)
-        : AsyncResult.match(h.queries.events, {
+        : AsyncResult.match(keepLoaded(h.queries.events), {
             onInitial: () => PanelLoading(h, ROWS, 2),
             onFailure: () =>
               h.p
                 .class("cal-home-note")
                 .children("Your calendar couldn't be loaded."),
             onSuccess: ({ value }) => {
-              const timeZone = AsyncResult.isSuccess(h.queries.calendars)
-                ? h.queries.calendars.value.preferences.timeZone
-                : "UTC";
+              const timeZone = Option.match(
+                AsyncResult.value(h.queries.calendars),
+                {
+                  onNone: () => "UTC",
+                  onSome: ({ preferences }) => preferences.timeZone,
+                }
+              );
 
               const today = todayWall(now, timeZone);
               const nowWall = toWall(now, timeZone);
@@ -98,6 +110,15 @@ export const TodayPanelNoDeps = Html.component({
               const shown = left.length > 0 ? left : tomorrow;
               const day = left.length > 0 ? today : today + DAY_MS;
 
+              const note =
+                shown.length > ROWS
+                  ? `${shown.length - ROWS} more ${left.length > 0 ? "today" : "tomorrow"}`
+                  : left.length > 0
+                    ? "That's all for today"
+                    : tomorrow.length > 0
+                      ? null
+                      : "Nothing planned today or tomorrow";
+
               return [
                 left.length === 0 &&
                   tomorrow.length > 0 &&
@@ -120,9 +141,8 @@ export const TodayPanelNoDeps = Html.component({
                           )
                           .children(
                             h.time.children(
-                              occurrence.allDay || wall.start < day
-                                ? "All day"
-                                : formatTime(wall.start)
+                              carriedText(occurrence, wall, day) ??
+                                formatTime(wall.start)
                             ),
                             h.span.children(
                               h.b(occurrence.title),
@@ -142,17 +162,7 @@ export const TodayPanelNoDeps = Html.component({
                       )
                     )
                   ),
-                h.p
-                  .class("cal-home-note")
-                  .children(
-                    shown.length > ROWS
-                      ? `${shown.length - ROWS} more ${left.length > 0 ? "today" : "tomorrow"}`
-                      : left.length > 0
-                        ? "That's all for today"
-                        : tomorrow.length > 0
-                          ? ""
-                          : "Nothing planned today or tomorrow"
-                  ),
+                note !== null && h.p.class("cal-home-note").children(note),
               ];
             },
           })

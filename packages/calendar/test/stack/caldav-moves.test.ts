@@ -240,6 +240,30 @@ describe("moving an event between calendars in an app", () => {
     ]);
   });
 
+  it("tells the guests nothing of a meeting that's over, moved or deleted", async () => {
+    const event = withGuest(
+      "retro@apple.example",
+      "Retro",
+      Date.now() - 7 * 24 * HOUR
+    );
+
+    expect((await dav("PUT", `${home}retro.ics`, { body: event })).status).toBe(
+      201
+    );
+
+    const before = await sent();
+
+    expect((await dav("DELETE", `${home}retro.ics`)).status).toBe(204);
+    expect((await dav("PUT", `${work}retro.ics`, { body: event })).status).toBe(
+      201
+    );
+    expect(await sent()).toEqual(before);
+
+    expect((await dav("DELETE", `${work}retro.ics`)).status).toBe(204);
+    await minuteJob(5);
+    expect(await sent()).toEqual(before);
+  });
+
   it("tells the guests of a delete no PUT follows, a little later", async () => {
     expect((await dav("DELETE", `${home}standup-2.ics`)).status).toBe(204);
     await minuteJob(0);
@@ -254,6 +278,75 @@ describe("moving an event between calendars in an app", () => {
 });
 
 describe("what an app writes", () => {
+  it("changes nothing else when an app adds a reminder to a day that repeats", async () => {
+    const { body: listed } = await call<{
+      calendars: { id: string; isDefault: boolean }[];
+    }>(cookie, "/api/calendar/calendars");
+
+    const calendarId = required(
+      listed.calendars.find((calendar) => calendar.isDefault),
+      "everyone has a default calendar"
+    ).id;
+
+    const day = Date.UTC(2027, 8, 6);
+
+    const file = async (title: string, guests: { address: string }[]) => {
+      const { status, body } = await call<{ event: { eventId: string } }>(
+        cookie,
+        "/api/calendar/events",
+        {
+          method: "POST",
+          body: {
+            calendarId,
+            title,
+            start: day,
+            end: day + 24 * HOUR,
+            allDay: true,
+            timeZone: "Europe/Berlin",
+            rrule: "FREQ=WEEKLY",
+            reminders: [],
+            guests,
+            mailboxId: mailbox.mailboxId,
+          },
+        }
+      );
+
+      expect(status).toBe(201);
+
+      const row = await env.DB.prepare(
+        "SELECT uid FROM calendar_events WHERE id = ?"
+      )
+        .bind(body.event.eventId)
+        .first<{ uid: string }>();
+
+      const path = `/caldav/calendars/${userId}/${calendarId}/${encodeURIComponent(required(row, "it's kept").uid)}.ics`;
+      const before = (await dav("GET", path)).text;
+
+      const put = await dav("PUT", path, {
+        body: before.replace(
+          "END:VEVENT",
+          "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15H\r\nEND:VALARM\r\nEND:VEVENT"
+        ),
+      });
+
+      expect(put.status).toBe(204);
+
+      return (await dav("GET", path)).text;
+    };
+
+    // Its guests hear nothing: a reminder is the person's own.
+    expect(await file("Release day", [{ address: guest }])).toContain(
+      "SEQUENCE:0"
+    );
+    expect(await sent()).not.toContain("Updated invitation: Release day");
+
+    // One without guests doesn't become a meeting someone organizes.
+    const alone = await file("Rent", []);
+
+    expect(alone).toContain("TRIGGER:-PT900M");
+    expect(alone).not.toContain("ORGANIZER");
+  });
+
   it("refuses an event it can't keep whole, rather than dropping part of it", async () => {
     const path = await newCalendar("checks");
 
