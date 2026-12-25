@@ -93,7 +93,8 @@ things work differently from other servers:
 
 **Settings → Connected apps** lists the AI agents and mail apps you approved,
 what each may do, and when it was last used. Disconnecting one revokes its
-access at once.
+access at once. An app an administrator added is listed too, but only an
+administrator can turn it off.
 
 Administrators see every connected app under **Administration → Connected
 apps**, with who connected it and its scopes. From there they can:

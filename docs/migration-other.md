@@ -1,7 +1,7 @@
 # Migrate from other sources
 
-Import people and teams from a CSV file, SAML apps from their metadata, and
-mail over IMAP or from mbox files. See [Migration](migration.md) for the
+Import people and teams from a CSV file, SAML apps from their metadata, mail
+over IMAP or from mbox files, and calendars from `.ics` files. See [Migration](migration.md) for the
 cutover steps.
 
 ## People and teams from CSV
@@ -67,3 +67,18 @@ bunx @open-workspace/create import mbox ~/Mail/export \
 - Thunderbird's read flags are kept. Its deleted messages are skipped.
 
 For Google Takeout, see [Google Workspace](migration-google.md#mail-from-takeout).
+
+## Calendars
+
+Export the calendars as `.ics` files from the app they're in, then run:
+
+```sh
+bunx @open-workspace/create import calendar ~/Downloads/calendars \
+  --workspace https://workspace.acme.com --into ada@acme.com
+```
+
+- Pass `.ics` files, or a folder of them. Without `--into`, they go to you.
+- Each file becomes a calendar with its own name. `--calendar Work` puts
+  everything in one; `--calendar Calendar` in the one everyone starts with.
+- To import for many people, pass `--map calendars.csv` with rows of
+  `path,person`.

@@ -45,19 +45,19 @@ const groups: readonly Group[] = [
         slug: "migration",
         label: "Overview",
         summary:
-          "Choose a source, the cutover steps, and what people, team and mail imports do.",
+          "Choose a source, the cutover steps, and what people, team, mail and calendar imports do.",
       },
       {
         slug: "migration-google",
         label: "Google Workspace",
         summary:
-          "Import people, groups and SAML apps from Google Workspace, and mail from Takeout or over IMAP.",
+          "Import people, groups, SAML apps and calendars from Google Workspace, and mail from Takeout or over IMAP.",
       },
       {
         slug: "migration-microsoft",
         label: "Microsoft 365",
         summary:
-          "Import people, groups and apps from Entra ID, and mail over IMAP.",
+          "Import people, groups and apps from Entra ID, mail over IMAP, and everyone's calendars.",
       },
       {
         slug: "migration-okta",
@@ -74,7 +74,7 @@ const groups: readonly Group[] = [
         slug: "migration-other",
         label: "Other sources",
         summary:
-          "Import people and teams from CSV, SAML apps from metadata, and mail over IMAP or from mbox files.",
+          "Import people and teams from CSV, SAML apps from metadata, mail over IMAP or from mbox files, and calendars from .ics files.",
       },
     ],
   },
@@ -86,6 +86,12 @@ const groups: readonly Group[] = [
         label: "Using the workspace",
         summary:
           "How people sign in, how mailboxes and shared inboxes work, sender warnings, AI sorting, notifications, and administration.",
+      },
+      {
+        slug: "calendar",
+        label: "Calendar",
+        summary:
+          "Events and invitations, booking pages, team calendars, sync with phones, and import.",
       },
       {
         slug: "sso",

@@ -439,10 +439,11 @@ if (mail) {
 }
 ```
 
-`mail` has `sendMail`, `sendingMailboxes`, `mailboxAccessOf`,
-`readReceivedMessage`, `mailEventData` and `isMailSendError`. A module offers
-its own the same way: `services` in its `WorkspaceModule`, with the type
-declared in core's `ModuleServices` interface:
+`mail` has `sendMail`, `sendingMailboxes`, `teamMailboxes`,
+`mailboxAccessOf`, `readReceivedMessage`, `mailEventData` and
+`isMailSendError`. A module offers its own the same way: `services` in its
+`WorkspaceModule`, with the type declared in core's `ModuleServices`
+interface:
 
 ```ts
 declare module "@open-workspace/core/module" {

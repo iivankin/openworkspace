@@ -6,15 +6,16 @@ do, then without it to import.
 
 ## Choose a source
 
-| From                     | Import                                  | Page                                     |
-| ------------------------ | --------------------------------------- | ---------------------------------------- |
-| Google Workspace         | People, teams, SAML apps, mail          | [Google Workspace](migration-google.md)  |
-| Microsoft 365 / Entra ID | People, teams, OIDC and SAML apps, mail | [Microsoft 365](migration-microsoft.md)  |
-| Okta                     | People, teams, OIDC and SAML apps       | [Okta](migration-okta.md)                |
-| Keycloak                 | People, teams, OIDC and SAML clients    | [Keycloak](migration-keycloak.md)        |
-| CSV, SAML metadata       | People and teams, one SAML app          | [Other sources](migration-other.md)      |
-| IMAP, mbox, Apple Mail   | Mail                                    | [Other sources](migration-other.md#mail) |
-| An OpenWorkspace backup  | Workspace and module data               | [Backups](configuration.md#restore)      |
+| From                     | Import                                             | Page                                          |
+| ------------------------ | -------------------------------------------------- | --------------------------------------------- |
+| Google Workspace         | People, teams, SAML apps, mail, calendars          | [Google Workspace](migration-google.md)       |
+| Microsoft 365 / Entra ID | People, teams, OIDC and SAML apps, mail, calendars | [Microsoft 365](migration-microsoft.md)       |
+| Okta                     | People, teams, OIDC and SAML apps                  | [Okta](migration-okta.md)                     |
+| Keycloak                 | People, teams, OIDC and SAML clients               | [Keycloak](migration-keycloak.md)             |
+| CSV, SAML metadata       | People and teams, one SAML app                     | [Other sources](migration-other.md)           |
+| IMAP, mbox, Apple Mail   | Mail                                               | [Other sources](migration-other.md#mail)      |
+| `.ics` files             | Calendars                                          | [Other sources](migration-other.md#calendars) |
+| An OpenWorkspace backup  | Workspace and module data                          | [Backups](configuration.md#restore)           |
 
 ## Cutover steps
 
@@ -31,7 +32,8 @@ do, then without it to import.
    4. Enable it and test a sign-in.
 4. Switch mail delivery (see [Mail domains](deploy.md#mail-domains)). Keep the
    old mailboxes open.
-5. Import the mail. After the switch, import again to pick up late deliveries.
+5. Import the mail and the calendars. After the switch, import again to pick up
+   what came late.
 
 ## Signing in
 
@@ -43,6 +45,8 @@ in; `--login` signs in again. Choose the workspace with
 - Mail goes into the mailbox given with `--into`. People with the "Import
   mail" permission (all administrators) can import into any mailbox; everyone
   else only into their own.
+- Calendars go to the person given with `--into`, or to you without it. Others'
+  calendars need the "Manage calendars" permission (all administrators).
 
 ## People and teams
 
@@ -69,3 +73,15 @@ in; `--login` signs in again. Choose the workspace with
   kept in `.openworkspace-import/` (or `--state-dir`).
 - Mail imported twice, for example from Takeout and then over IMAP, is stored
   once.
+
+## Calendars
+
+- Every event goes in, past ones too, with its repeats, changed and cancelled
+  occurrences, and reminders.
+- Guests don't carry over, and no one is emailed. Everyone's own calendar has
+  the meetings they're in, except those they declined.
+- A main calendar goes into the person's default one. Others become calendars
+  of the same name.
+- Run it again to bring what changed. An event changed later in the workspace
+  keeps that change, but one deleted there comes back.
+- Events that repeat in a way the calendar can't keep are listed and skipped.

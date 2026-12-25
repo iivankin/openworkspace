@@ -67,7 +67,7 @@ import SignInFlow from "./sign-in-flow.astro";
   </section>
   <section class="psec">
     <div>
-      <h4>Phishing warnings in plain words</h4>
+      <h4>Clear phishing warnings</h4>
       <p>
         OpenWorkspace warns you when a message looks forged, comes from a
         lookalike domain or uses a colleague's name, and says what to do.
@@ -83,10 +83,10 @@ import SignInFlow from "./sign-in-flow.astro";
   </section>
   <section class="psec">
     <div>
-      <h4>AI that reads with you</h4>
+      <h4>AI for subtler scams</h4>
       <p>
-        With AI on, it also reads each message, so it catches phishing that
-        passes every check.
+        Some scams come from real accounts and look genuine. Turn on AI, and it
+        reads each message for them too.
       </p>
     </div>
     <div class="vx">
@@ -102,10 +102,10 @@ import SignInFlow from "./sign-in-flow.astro";
   </section>
   <section class="psec">
     <div>
-      <h4>Sorted by sentences you write</h4>
+      <h4>Sorting rules in plain words</h4>
       <p>
-        Each rule is a plain sentence that files mail into a folder. It
-        translates messages when you ask.
+        Describe what goes where, and AI puts new mail in the right folder. It
+        can translate messages too.
       </p>
     </div>
     <div class="vx">
@@ -169,34 +169,27 @@ import SignInFlow from "./sign-in-flow.astro";
 
 <template id="sheet-calendar">
   <header class="phead">
-    <p class="tag tag-quiet">Coming</p>
+    <p class="tag">Available now</p>
     <h3 id="sheet-title">Calendar</h3>
     <p class="plede">
-      Calendars on your own addresses, with the same people and teams.
+      Your events, invitations to your team and guests, and a page where people
+      book time with you.
     </p>
   </header>
   <div class="phero">
-    <div class="vx">
-      <div class="vweek">
-        <span>Mon</span><span class="t">Tue</span><span>Wed</span
-        ><span>Thu</span><span>Fri</span>
-        <i style="grid-column: 1; grid-row: 2" class="c1">Standup</i>
-        <i style="grid-column: 2; grid-row: 2" class="c1">Standup</i>
-        <i style="grid-column: 3; grid-row: 2" class="c1">Standup</i>
-        <i style="grid-column: 4; grid-row: 2" class="c1">Standup</i>
-        <i style="grid-column: 2; grid-row: 3" class="c6">Call with Noah</i>
-        <i style="grid-column: 3; grid-row: 3/5" class="c2">Focus time</i>
-        <i style="grid-column: 5; grid-row: 2/5" class="c4">Launch day</i>
-        <i style="grid-column: 2; grid-row: 4" class="c3">Design review</i>
-      </div>
-    </div>
+    <AppPreview
+      screen="#calendar"
+      title="The Calendar app"
+      still
+      class="phero-app"
+    />
   </div>
   <section class="psec">
     <div>
       <h4>Invitations by email</h4>
       <p>
-        Invite anyone, inside the company or out. Replies land back in your
-        calendar.
+        Invite anyone, inside the company or out. They answer from their own
+        mail or calendar app, and you see who’s coming.
       </p>
     </div>
     <div class="vx">
@@ -213,16 +206,46 @@ import SignInFlow from "./sign-in-flow.astro";
     <div>
       <h4>A page to book time</h4>
       <p>
-        People outside the company pick a free slot without a back-and-forth.
+        Send a link, and people pick a slot when you’re free. They can move or
+        cancel it themselves.
       </p>
     </div>
     <div class="vx">
       <div class="vcard">
-        <b>Book 30 minutes with Sam</b><span>Wednesday, December 9</span>
+        <b>30 minutes with Sam</b><span>Wednesday, December 9</span>
         <div class="vslots">
-          <i>10:00</i><i class="p">10:30</i><i>11:00</i><i>14:00</i><i>15:30</i
-          ><i>16:00</i>
+          <i>10:30</i><i class="p">13:00</i><i>13:30</i><i>14:00</i><i>16:00</i
+          ><i>16:30</i>
         </div>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>Appointments found in your mail</h4>
+      <p>
+        When a message names a booking, a visit or a flight, you can add it to
+        your calendar in one click.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vcard">
+        <b>Flight to Lisbon</b><span>Monday, December 14, 9:40 to 12:15</span>
+        <div class="vbtns"><i class="p">Add to calendar</i></div>
+      </div>
+    </div>
+  </section>
+  <section class="psec">
+    <div>
+      <h4>In the calendar app you already use</h4>
+      <p>
+        Connect Apple Calendar or another CalDAV app. Changes sync both ways.
+      </p>
+    </div>
+    <div class="vx">
+      <div class="vlist">
+        <div><b>Apple Calendar</b><span class="vtag">In sync</span></div>
+        <div><b>Other CalDAV apps</b><span class="vtag">In sync</span></div>
       </div>
     </div>
   </section>
@@ -336,7 +359,7 @@ import SignInFlow from "./sign-in-flow.astro";
       <pre><code is:raw><span class="k">const</span> workspace = <span class="k">yield*</span> <span class="f">OpenWorkspace</span>({
   hostname: <span class="s">"workspace.acme.com"</span>,
   domains: [<span class="s">"acme.com"</span>],
-  modules: [<span class="f">Email</span>(), <span class="f">Invoices</span>()],
+  modules: [<span class="f">Email</span>(), <span class="f">Calendar</span>(), <span class="f">Invoices</span>()],
 });</code></pre>
     </div>
   </section>
@@ -510,17 +533,17 @@ import SignInFlow from "./sign-in-flow.astro";
   <section class="psec">
     <div>
       <h4>Moving from another provider</h4>
-      <p>Imports bring people and teams, their apps, and mail.</p>
+      <p>Imports bring people and teams, their apps, mail and calendars.</p>
     </div>
     <div class="vx">
       <div class="vlist">
         <div>
           <i class="sq c1">G</i><b>Google Workspace</b
-          ><span class="vtag">People, teams, SAML apps, mail</span>
+          ><span class="vtag">People, teams, apps, mail, calendars</span>
         </div>
         <div>
           <i class="sq c4">M</i><b>Microsoft 365</b
-          ><span class="vtag">People, teams, apps, mail</span>
+          ><span class="vtag">People, teams, apps, mail, calendars</span>
         </div>
         <div>
           <i class="sq c6">O</i><b>Okta</b

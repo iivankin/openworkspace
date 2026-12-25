@@ -1586,31 +1586,6 @@ dialog.sheet::backdrop {
   color: var(--ink-2);
   font-size: 13px;
 }
-.vweek {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: auto repeat(3, 44px);
-  gap: 6px;
-  padding: 12px;
-  border-radius: 16px;
-  background: var(--surface);
-}
-.vweek span {
-  padding: 0 4px;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-.vweek span.t {
-  color: var(--cobalt);
-  font-weight: 700;
-}
-.vweek i {
-  padding: 6px 8px;
-  overflow: hidden;
-  border-radius: 9px;
-  font-style: normal;
-  font-size: 12px;
-}
 .vcard {
   display: grid;
   gap: 6px;

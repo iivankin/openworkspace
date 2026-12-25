@@ -6,7 +6,8 @@
  * `bun run --cwd apps/landing screenshots` (SCREENSHOTS_URL if the demo isn't
  * on http://localhost:5173). It signs in to the seeded demo, adds the SSO apps
  * the pictures show if they are missing, and sets which conversations are read.
- * `-- --readme` retakes only the README's picture.
+ * `-- --readme` retakes only the README's picture, `-- --og` only the link
+ * preview's, which needs no demo.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -20,6 +21,7 @@ const root = new URL("../../../", import.meta.url).pathname;
 const images = `${root}apps/landing/public/images`;
 const schemes = ["light", "dark"] as const;
 const readmeOnly = process.argv.includes("--readme");
+const ogOnly = process.argv.includes("--og");
 
 type Scheme = (typeof schemes)[number];
 
@@ -342,8 +344,36 @@ async function aiCheck(page: Page, file: string) {
   await page.keyboard.press("Escape");
 }
 
-/** og.png: the name, the tagline and the shared inbox, for link previews. */
-async function socialCard(shot: Buffer) {
+/** The Mail screen of the app shown on the landing page (public/app-preview.html). */
+async function previewShot() {
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 720 },
+    deviceScaleFactor: 2,
+    reducedMotion: "reduce",
+  });
+
+  await page.goto(`file://${root}apps/landing/public/app-preview.html#mail`);
+  await page
+    .getByText("Friday launch checklist")
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: 5000 });
+  await page.evaluate(() => document.fonts.ready);
+  // Not there yet: the landing page says so, a link preview couldn't.
+  await page.addStyleTag({
+    content:
+      '.rail [data-view="drive"], .rail [data-view="people"] { display: none; }',
+  });
+  const shot = await page.screenshot();
+  await page.close();
+
+  return shot;
+}
+
+/** og.png: the name, the tagline and the app, for link previews. */
+async function socialCard() {
+  const shot = await previewShot();
+
   const dataUrl = async (file: string, type: string) =>
     `data:${type};base64,${(await readFile(file)).toString("base64")}`;
 
@@ -369,12 +399,12 @@ async function socialCard(shot: Buffer) {
 * { box-sizing: border-box; margin: 0; }
 body { width: 1200px; height: 630px; overflow: hidden; background: #f2f4f9; font-family: "Geist", sans-serif; color: #161a2b; position: relative; }
 .brand { position: absolute; left: 72px; top: 64px; display: flex; align-items: center; gap: 16px; font-size: 30px; font-weight: 620; letter-spacing: -0.01em; }
-h1 { position: absolute; left: 72px; top: 150px; width: 640px; font-size: 64px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 640; }
-p { position: absolute; left: 72px; top: 400px; width: 720px; font-size: 25px; line-height: 1.4; color: #545b6f; }
+h1 { position: absolute; left: 72px; top: 148px; width: 640px; font-size: 60px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 640; }
+p { position: absolute; left: 72px; top: 376px; width: 720px; font-size: 25px; line-height: 1.4; color: #545b6f; }
 .shot { position: absolute; left: 760px; top: 120px; width: 900px; border-radius: 18px; box-shadow: 0 1px 0 rgb(22 26 43 / 0.05), 0 30px 60px -28px rgb(22 26 43 / 0.45); }
 </style></head><body>
 <div class="brand"><img src="${icon}" width="52" height="52">OpenWorkspace</div>
-<h1>Team email and SSO, hosted in your Cloudflare account</h1>
+<h1>Team email, calendar and SSO, hosted in your Cloudflare account</h1>
 <p>An open-source alternative to Google Workspace.<br>It deploys with one command and costs about $5 a month.</p>
 <img class="shot" src="data:image/png;base64,${shot.toString("base64")}">
 </body></html>`);
@@ -383,7 +413,12 @@ p { position: absolute; left: 72px; top: 400px; width: 720px; font-size: 25px; l
   await page.close();
 }
 
-let ogShot: Buffer | undefined;
+if (!readmeOnly) await socialCard();
+
+if (ogOnly) {
+  await browser.close();
+  process.exit(0);
+}
 
 const setup = await signedIn(desktop);
 const dashboardsId = readmeOnly ? "" : await ensureSsoApps(setup);
@@ -428,10 +463,7 @@ for (const scheme of readmeOnly ? [] : schemes) {
 
   await visit(page, "/mail/mbx_demo_support");
   await openConversation(page, "Can we use our own sending domain");
-  const inbox = await page.screenshot();
-  await hero("inbox", scheme, inbox);
-
-  if (scheme === "light") ogShot = inbox;
+  await hero("inbox", scheme, await page.screenshot());
 
   for (const [id, path] of [
     ["people", "/admin/people"],
@@ -506,7 +538,5 @@ for (const scheme of ["light"] as const) {
   );
   await page.context().close();
 }
-
-if (ogShot) await socialCard(ogShot);
 
 await browser.close();

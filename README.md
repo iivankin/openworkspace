@@ -29,6 +29,8 @@
 - Team mail: personal and shared inboxes and mailing lists across several
   domains, with delivery status, PDF and Office previews, translation, and AI
   spam checks and filing. Spam is emptied after 30 days by default.
+- Calendar: events and repeats, invitations by mail, booking pages, and sync
+  with Apple Calendar and other CalDAV apps.
 - Passkey sign-in without passwords. People join with a one-time invitation
   link and recover access the same way.
 - An identity provider for your other apps: OIDC and SAML sign-in, access by
@@ -36,8 +38,8 @@
 - MCP for AI agents and JMAP for mail apps, both signed in with OAuth and
   granular scopes. People see and disconnect them under **Settings → Connected
   apps**.
-- Modules. Mail is a module on top of a core of people, teams, administration,
-  signed webhooks, and MCP, and you can add your own.
+- Modules. Mail and the calendar are modules on top of a core of people, teams,
+  administration, signed webhooks, and MCP, and you can add your own.
 - Everything runs in your Cloudflare account on Workers, D1, Durable Objects,
   R2, Queues, the Images binding, Email Service, and Containers. There is no
   per-seat pricing.
@@ -59,18 +61,18 @@ To move people and mail from Google Workspace or another provider, see
 
 ## Documentation
 
-|                                                               |                                                                                                 |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [Deploy](https://openworkspace.dev/docs/deploy)               | Requirements, mail domains, optional setup, what a deploy creates                               |
-| [Configuration](https://openworkspace.dev/docs/configuration) | `OpenWorkspace` props, AI providers and features, secrets                                       |
-| [Using the workspace](https://openworkspace.dev/docs/mail)    | People, teams, mailboxes, notifications, previews, AI filing                                    |
-| [Single sign-on](https://openworkspace.dev/docs/sso)          | OIDC, SAML, SCIM provisioning, apps declared in code                                            |
-| [MCP and JMAP](https://openworkspace.dev/docs/mcp-and-jmap)   | Connecting agents and mail apps, OAuth scopes, connected apps                                   |
-| [Webhooks](https://openworkspace.dev/docs/webhooks)           | Events, signatures, endpoints declared in code                                                  |
-| [Migration](https://openworkspace.dev/docs/migration)         | Moving people, teams, SSO apps and mail from Google, Microsoft, Okta, Keycloak, IMAP or mbox    |
-| [Modules](https://openworkspace.dev/docs/modules)             | Writing your own module: the three halves, core's public API, migrations, testing, the scaffold |
-| [`@open-workspace/core`](packages/core/README.md)             | The Alchemy API                                                                                 |
-| [`@open-workspace/email`](packages/email/README.md)           | What the mail module adds to a deployment                                                       |
+|                                                               |                                                                                                     |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Deploy](https://openworkspace.dev/docs/deploy)               | Requirements, mail domains, optional setup, what a deploy creates                                   |
+| [Configuration](https://openworkspace.dev/docs/configuration) | `OpenWorkspace` props, AI providers and features, secrets                                           |
+| [Using the workspace](https://openworkspace.dev/docs/mail)    | People, teams, mailboxes, notifications, previews, AI filing                                        |
+| [Single sign-on](https://openworkspace.dev/docs/sso)          | OIDC, SAML, SCIM provisioning, apps declared in code                                                |
+| [MCP and JMAP](https://openworkspace.dev/docs/mcp-and-jmap)   | Connecting agents and mail apps, OAuth scopes, connected apps                                       |
+| [Webhooks](https://openworkspace.dev/docs/webhooks)           | Events, signatures, endpoints declared in code                                                      |
+| [Migration](https://openworkspace.dev/docs/migration)         | Moving people, teams, SSO apps, mail and calendars from Google, Microsoft, Okta, Keycloak and files |
+| [Modules](https://openworkspace.dev/docs/modules)             | Writing your own module: the three halves, core's public API, migrations, testing, the scaffold     |
+| [`@open-workspace/core`](packages/core/README.md)             | The Alchemy API                                                                                     |
+| [`@open-workspace/email`](packages/email/README.md)           | What the mail module adds to a deployment                                                           |
 
 ## Development
 

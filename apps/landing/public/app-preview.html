@@ -637,93 +637,255 @@
       /* Calendar */
       #v-calendar .sheet {
         display: grid;
-        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-columns: 252px minmax(0, 1fr);
+        overflow: hidden;
       }
-      .calhead {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 16px 20px;
-        border-bottom: 1px solid var(--line);
-        flex-wrap: wrap;
+      .cal-side {
+        padding: 24px 20px;
+        border-right: 1px solid var(--line);
       }
-      .calhead h2 {
-        font-size: 18px;
+      .cal-side h3 {
+        margin: 34px 2px 8px;
+        font-size: 14px;
         font-weight: 650;
       }
-      .week {
+      .cal-side h3:first-child {
+        margin-top: 0;
+      }
+      .cal-mini {
         display: grid;
-        grid-template-columns: 56px repeat(5, minmax(0, 1fr));
-        align-content: start;
-        overflow: auto;
+        grid-template-columns: repeat(7, 1fr);
+        font-size: 13px;
+        text-align: center;
       }
-      .week .dh {
-        position: sticky;
-        top: 0;
-        background: var(--surface);
-        padding: 10px 10px;
-        font-size: 12px;
-        color: var(--ink-2);
+      .cal-mini span {
+        padding: 6px 0;
+      }
+      .cal-mini .hd {
+        font-size: 11px;
+        color: var(--ink-3);
+      }
+      .cal-mini .out {
+        color: var(--ink-3);
+      }
+      .cal-mini .wk {
+        background: var(--cobalt-soft);
+      }
+      .cal-mini .today {
+        border-radius: 9px;
+        background: var(--cobalt);
+        color: #fff;
+        font-weight: 650;
+      }
+      .cal-name {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 2px;
+      }
+      .cal-name i {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        background: var(--dot);
+      }
+      .cal-main {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        min-width: 0;
+      }
+      .cal-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 14px 20px;
         border-bottom: 1px solid var(--line);
-        z-index: 1;
       }
-      .week .dh b {
-        display: block;
-        font-size: 20px;
+      .cal-head h2 {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .cal-new {
+        order: 2;
+      }
+      .cal-views {
+        display: flex;
+        margin-left: auto;
+        padding: 3px;
+        border-radius: 11px;
+        background: var(--tint);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .cal-views button {
+        padding: 5px 12px;
+        border-radius: 8px;
+        color: var(--ink-2);
+      }
+      .cal-views button[aria-pressed="true"] {
+        background: var(--surface);
+        box-shadow: 0 1px 3px rgb(28 34 48 / 0.16);
         color: var(--ink);
         font-weight: 600;
       }
-      .week .dh.today b {
+      .cal-body {
+        overflow: auto;
+      }
+      .cal-days {
+        --hour: 54px;
+        display: grid;
+        grid-template-columns: 56px repeat(var(--days), minmax(0, 1fr));
+      }
+      .cal-dh {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        padding: 9px 8px 8px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink-2);
+        font-size: 12.5px;
+      }
+      .cal-dh b {
+        margin-left: 3px;
+        color: var(--ink);
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .cal-dh.today {
+        box-shadow: inset 0 -2px var(--cobalt);
+      }
+      .cal-dh.today,
+      .cal-dh.today b {
         color: var(--cobalt);
       }
-      .hours {
-        display: grid;
-        grid-template-rows: repeat(9, 64px);
-        font-size: 11px;
-        color: var(--ink-3);
-        text-align: right;
-        padding-right: 8px;
+      .cal-allday {
+        min-height: 30px;
+        padding: 3px;
+        border-bottom: 1px solid var(--line);
+        border-left: 1px solid var(--line);
       }
-      .col {
+      .cal-allday.label {
+        padding: 7px 8px 0 0;
+        border-left: 0;
+      }
+      .cal-allday.label,
+      .cal-hours {
+        color: var(--ink-3);
+        font-size: 11px;
+        text-align: right;
+      }
+      .cal-hours span {
+        display: block;
+        height: var(--hour);
+        padding-right: 8px;
+        transform: translateY(6px);
+      }
+      .cal-day {
         position: relative;
+        height: calc(10 * var(--hour));
         border-left: 1px solid var(--line);
         background: repeating-linear-gradient(
-          to bottom,
-          transparent 0 63px,
-          var(--line) 63px 64px
-        );
-        height: 576px;
+            to bottom,
+            transparent 0 calc(var(--hour) - 1px),
+            var(--line) calc(var(--hour) - 1px) var(--hour)
+          )
+          0 14px;
       }
-      .ev {
-        position: absolute;
-        left: 6px;
-        right: 6px;
-        border-radius: 9px;
-        padding: 6px 8px;
-        font-size: 12.5px;
-        line-height: 1.3;
+      .cal-ev {
         overflow: hidden;
+        padding: 4px 8px;
+        border-radius: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.3;
       }
-      .ev small {
+      .cal-ev small {
         display: block;
-        opacity: 0.8;
+        font-size: 11.5px;
+        font-weight: 400;
       }
-      .now {
+      .cal-day .cal-ev {
         position: absolute;
+        top: calc(14px + (var(--from) - 9) * var(--hour));
+        left: 3px;
+        right: 3px;
+        height: calc((var(--to) - var(--from)) * var(--hour) - 2px);
+      }
+      .cal-day .cal-ev.short {
+        padding-block: 0;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .cal-now {
+        position: absolute;
+        z-index: 1;
+        top: calc(14px + (11.3 - 9) * var(--hour));
         left: 0;
         right: 0;
-        height: 2px;
-        background: #e0533d;
+        height: 3px;
+        border-radius: 2px;
+        background: #ffb547;
       }
-      .now::before {
-        content: "";
-        position: absolute;
-        left: -4px;
-        top: -3px;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #e0533d;
+      .cal-month {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        grid-template-rows: auto repeat(5, minmax(96px, 1fr));
+        height: 100%;
+      }
+      .cal-month > div {
+        padding: 6px;
+        border-bottom: 1px solid var(--line);
+        border-left: 1px solid var(--line);
+        font-size: 12.5px;
+      }
+      .cal-month > .hd,
+      .cal-month > .out {
+        color: var(--ink-3);
+      }
+      .cal-month > .today > b {
+        padding: 2px 6px;
+        border-radius: 7px;
+        background: var(--cobalt);
+        color: #fff;
+      }
+      .cal-month .cal-ev {
+        margin-top: 3px;
+        padding: 2px 6px;
+        font-size: 11.5px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .cal-agenda {
+        padding: 6px 20px 24px;
+      }
+      .cal-agenda h3 {
+        margin: 18px 0 6px;
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .cal-agenda h3.today {
+        color: var(--cobalt);
+      }
+      .cal-agenda .row {
+        display: grid;
+        grid-template-columns: 96px 4px minmax(0, 1fr);
+        gap: 12px;
+        padding: 8px 0;
+      }
+      .cal-agenda time {
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .cal-agenda .row i {
+        border-radius: 2px;
+        background: var(--dot);
+      }
+      .cal-agenda small {
+        display: block;
+        color: var(--ink-2);
       }
 
       /* Drive */
@@ -897,9 +1059,6 @@
         }
         .hide-s {
           display: none;
-        }
-        .week {
-          grid-template-columns: 44px repeat(5, minmax(84px, 1fr));
         }
       }
       /* ===== Thin-rail shell ===== */
@@ -3750,6 +3909,37 @@
         #v-home .sheet {
           padding-top: max(28px, env(safe-area-inset-top));
         }
+        #v-calendar .sheet {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .cal-side {
+          display: none;
+        }
+        .cal-head {
+          padding: 12px 12px 10px;
+        }
+        .cal-head h2 {
+          font-size: 20px;
+        }
+        .cal-views {
+          order: 3;
+          flex: 1;
+        }
+        .cal-views button {
+          flex: 1;
+          padding-inline: 4px;
+        }
+        .cal-body {
+          padding-bottom: 96px;
+        }
+        .cal-month > div {
+          padding: 4px 2px;
+        }
+        .cal-days[style$=":7"] .cal-ev {
+          padding-inline: 3px;
+          font-size: 10.5px;
+          letter-spacing: -0.02em;
+        }
         body[data-v="island"] .rail {
           box-shadow:
             inset 0 0 0 1px rgb(255 255 255 / 0.9),
@@ -4256,8 +4446,7 @@
                   <h3>
                     <svg><use href="#cal" /></svg>Today
                   </h3>
-                  <span class="preview">Preview</span
-                  ><a href="#calendar">Open Calendar</a>
+                  <a href="#calendar">Open Calendar</a>
                 </header>
                 <div class="event">
                   <time>10:00</time><i style="background: #8aa4f0"></i>
@@ -4532,60 +4721,34 @@
         </section>
         <section class="view" id="v-calendar">
           <div class="sheet">
-            <div class="calhead">
-              <h2>December 7 – 11</h2>
-              <span class="preview">Preview of what's coming</span
-              ><span style="margin-left: auto" class="btn quiet hide-s"
-                >Today</span
-              ><span class="btn"
-                ><svg><use href="#plus" /></svg>Event</span
-              >
-            </div>
-            <div class="week">
-              <div class="dh"></div>
-              <div class="dh">Mon<b>7</b></div>
-              <div class="dh today">Tue<b>8</b></div>
-              <div class="dh">Wed<b>9</b></div>
-              <div class="dh">Thu<b>10</b></div>
-              <div class="dh">Fri<b>11</b></div>
-              <div class="hours">
-                <span>9:00</span><span>10:00</span><span>11:00</span
-                ><span>12:00</span><span>13:00</span><span>14:00</span
-                ><span>15:00</span><span>16:00</span><span>17:00</span>
+            <aside class="cal-side">
+              <h3>December 2026</h3>
+              <div class="cal-mini"></div>
+              <h3>Calendars</h3>
+              <div class="cal-name" style="--dot: #4d74e6">
+                <i></i>Sam Brooks
               </div>
-              <div class="col">
-                <div class="ev c1" style="top: 68px; height: 30px">Standup</div>
-                <div class="ev c4" style="top: 260px; height: 90px">
-                  Planning<small>Product</small>
+              <div class="cal-name" style="--dot: #a85fbd"><i></i>Product</div>
+              <div class="cal-name" style="--dot: #dfb02c">
+                <i></i>Customer care
+              </div>
+              <h3>Booking pages</h3>
+              <div class="cal-name">30 minutes with Sam</div>
+            </aside>
+            <div class="cal-main">
+              <div class="cal-head">
+                <h2></h2>
+                <span class="btn cal-new"
+                  ><svg><use href="#plus" /></svg>New event</span
+                >
+                <div class="cal-views" role="group" aria-label="View">
+                  <button data-cal="day">Day</button
+                  ><button data-cal="week">Week</button
+                  ><button data-cal="month">Month</button
+                  ><button data-cal="agenda">Agenda</button>
                 </div>
               </div>
-              <div class="col">
-                <div class="ev c1" style="top: 68px; height: 30px">Standup</div>
-                <div class="ev c6" style="top: 292px; height: 58px">
-                  Call with Noah Williams<small>Customer care</small>
-                </div>
-                <div class="ev c3" style="top: 452px; height: 64px">
-                  Design review<small>Elena, Rafael, Kate</small>
-                </div>
-                <div class="now" style="top: 150px"></div>
-              </div>
-              <div class="col">
-                <div class="ev c1" style="top: 68px; height: 30px">Standup</div>
-                <div class="ev c2" style="top: 132px; height: 120px">
-                  Focus time
-                </div>
-              </div>
-              <div class="col">
-                <div class="ev c1" style="top: 68px; height: 30px">Standup</div>
-                <div class="ev c3" style="top: 324px; height: 60px">
-                  Interview<small>booked from your page</small>
-                </div>
-              </div>
-              <div class="col">
-                <div class="ev c4" style="top: 4px; height: 250px">
-                  Launch day<small>Product</small>
-                </div>
-              </div>
+              <div class="cal-body"></div>
             </div>
           </div>
         </section>
@@ -5446,8 +5609,151 @@ Sam</textarea>
         document.body.dataset.mbx = l;
         if (document.body.dataset.mb) mailbox(document.body.dataset.mb);
       }
+      // The calendar: every view is drawn from the same events of December 2026,
+      // whose Tuesday the 8th is today.
+      const TODAY = 8;
+      const DOTS = { c1: "#4d74e6", c4: "#a85fbd", c6: "#dfb02c" };
+      const EVENTS = [
+        ...[7, 8, 9, 10, 14, 15, 16, 17].map((day) => ({
+          day,
+          from: 10,
+          to: 10.25,
+          tint: "c4",
+          title: "Standup",
+        })),
+        { day: 2, from: 15, to: 16, tint: "c1", title: "1:1 with Kate" },
+        { day: 4, from: 11, to: 12, tint: "c6", title: "Support review" },
+        { day: 7, from: 13, to: 14.5, tint: "c4", title: "Planning" },
+        {
+          day: 8,
+          from: 13.5,
+          to: 14.5,
+          tint: "c6",
+          title: "Call with Noah",
+          note: "Customer care",
+        },
+        {
+          day: 8,
+          from: 16,
+          to: 17,
+          tint: "c1",
+          title: "Design review",
+          note: "Elena, Rafael, Kate",
+        },
+        { day: 9, from: 11, to: 13, tint: "c1", title: "Focus time" },
+        {
+          day: 9,
+          from: 15,
+          to: 16,
+          tint: "c1",
+          title: "Alex Doe",
+          note: "Booked online",
+        },
+        { day: 10, from: 14, to: 15, tint: "c1", title: "Interview" },
+        { day: 11, tint: "c4", title: "Launch day" },
+        { day: 11, from: 12.5, to: 13.5, tint: "c1", title: "Lunch with Léa" },
+        { day: 11, from: 16, to: 17, tint: "c4", title: "Retro" },
+        { day: 18, from: 14, to: 15, tint: "c4", title: "Demo" },
+        { day: 22, from: 11, to: 12, tint: "c6", title: "Billing sync" },
+        { day: 25, tint: "c4", title: "Office closed" },
+      ];
+      const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      // December 2026 starts on a Tuesday; the 7th is a Monday.
+      const weekday = (day) => WEEK[(day + 7) % 7];
+      // Five weeks from Monday, November 30, as day 0 of December.
+      const GRID = Array.from({ length: 35 }, (_, day) => ({
+        day,
+        out: day < 1 || day > 31,
+        text: day < 1 ? 30 : day > 31 ? day - 31 : day,
+      }));
+      const clock = (hour) =>
+        `${Math.floor(hour)}:${String((hour % 1) * 60).padStart(2, "0")}`;
+      const on = (day, allDay) =>
+        EVENTS.filter(
+          (e) => e.day === day && (e.from === undefined) === allDay
+        );
+      const chip = (e, cls = "", style = "") =>
+        `<div class="cal-ev ${e.tint} ${cls}" style="${style}">${e.title}`;
+
+      function calendarDays(days) {
+        const head = days.map(
+          (d) =>
+            `<div class="cal-dh ${d === TODAY ? "today" : ""}">${weekday(d)} <b>${d}</b></div>`
+        );
+        const allDay = days.map(
+          (d) =>
+            `<div class="cal-allday">${on(d, true)
+              .map((e) => `${chip(e)}</div>`)
+              .join("")}</div>`
+        );
+        const hours = Array.from(
+          { length: 10 },
+          (_, i) => `<span>${i + 9}:00</span>`
+        );
+        const columns = days.map((d) => {
+          const events = on(d, false).map(
+            (e) =>
+              `${chip(e, e.to - e.from < 0.5 ? "short" : "", `--from:${e.from};--to:${Math.max(e.to, e.from + 0.36)}`)}${e.note && days.length === 1 ? `<small>${e.note}</small>` : ""}</div>`
+          );
+          return `<div class="cal-day">${events.join("")}${d === TODAY ? '<div class="cal-now"></div>' : ""}</div>`;
+        });
+        return `<div class="cal-days" style="--days:${days.length}"><div class="cal-dh"></div>${head.join("")}<div class="cal-allday label">All day</div>${allDay.join("")}<div class="cal-hours">${hours.join("")}</div>${columns.join("")}</div>`;
+      }
+      function calendarMonth() {
+        const cells = GRID.map(({ day, out, text }) => {
+          const events = out ? [] : [...on(day, true), ...on(day, false)];
+          return `<div class="${out ? "out" : day === TODAY ? "today" : ""}"><b>${text}</b>${events.map((e) => `${chip(e)}</div>`).join("")}</div>`;
+        });
+        return `<div class="cal-month">${WEEK.map((d) => `<div class="hd">${d}</div>`).join("")}${cells.join("")}</div>`;
+      }
+      function calendarAgenda() {
+        const days = GRID.filter(
+          ({ day, out }) =>
+            !out && day >= TODAY && EVENTS.some((e) => e.day === day)
+        );
+        return `<div class="cal-agenda">${days
+          .map(
+            ({ day }) =>
+              `<h3 class="${day === TODAY ? "today" : ""}">${day === TODAY ? "Today" : `${weekday(day)}, Dec ${day}`}</h3>${[
+                ...on(day, true),
+                ...on(day, false),
+              ]
+                .map(
+                  (e) =>
+                    `<div class="row"><time>${e.from === undefined ? "All day" : `${clock(e.from)}–${clock(e.to)}`}</time><i style="--dot:${DOTS[e.tint]}"></i><div>${e.title}${e.note ? `<small>${e.note}</small>` : ""}</div></div>`
+                )
+                .join("")}`
+          )
+          .join("")}</div>`;
+      }
+      const CALENDAR = {
+        day: ["Tuesday, December 8", () => calendarDays([TODAY])],
+        week: [
+          "Dec 7 – 13, 2026",
+          () => calendarDays([7, 8, 9, 10, 11, 12, 13]),
+        ],
+        month: ["December 2026", calendarMonth],
+        agenda: ["Agenda", calendarAgenda],
+      };
+      function calendar(view) {
+        const [title, draw] = CALENDAR[view];
+        document.querySelector(".cal-head h2").textContent = title;
+        document.querySelector(".cal-body").innerHTML = draw();
+        for (const b of document.querySelectorAll("[data-cal]"))
+          b.setAttribute("aria-pressed", String(b.dataset.cal === view));
+      }
+      document.querySelector(".cal-mini").innerHTML =
+        WEEK.map((d) => `<span class="hd">${d.slice(0, 2)}</span>`).join("") +
+        GRID.map(
+          ({ day, out, text }) =>
+            `<span class="${out ? "out" : day === TODAY ? "today" : day >= 7 && day <= 13 ? "wk" : ""}">${text}</span>`
+        ).join("");
+      for (const b of document.querySelectorAll("[data-cal]"))
+        b.addEventListener("click", () => calendar(b.dataset.cal));
+
       // Desktop shows faces with names, a phone shows pills
       const narrow = matchMedia("(max-width: 760px)");
+      calendar(narrow.matches ? "day" : "week");
       narrow.addEventListener("change", () =>
         variant(narrow.matches ? "pills" : "faces")
       );

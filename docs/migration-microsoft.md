@@ -1,6 +1,6 @@
 # Migrate from Microsoft 365
 
-Import people, groups and apps from Entra ID, and mail over IMAP. See
+Import people, groups and apps from Entra ID, mail over IMAP, and calendars. See
 [Migration](migration.md) for the cutover steps.
 
 ## People, teams and apps
@@ -46,3 +46,28 @@ bunx @open-workspace/create import imap \
 
 See [IMAP](migration-other.md#imap) for how folders map and how to import many
 accounts.
+
+## Calendars
+
+An administrator can't read others' calendars, so this takes an app that signs
+in as itself.
+
+1. Register another single-tenant app in the Entra admin center.
+2. Grant admin consent for these **application** permissions of Microsoft
+   Graph: `User.Read.All` and `Calendars.Read`.
+3. Create a client secret.
+4. After importing the people, run:
+
+```sh
+MICROSOFT_CLIENT_SECRET=… bunx @open-workspace/create import calendar \
+  --tenant "$TENANT_ID" --client-id "$CLIENT_ID" \
+  --workspace https://workspace.acme.com --dry-run
+```
+
+5. Delete the app when you're done.
+
+- Each person gets the calendars they own. Shared calendars, holidays and
+  birthdays are left out.
+- Guests, disabled accounts and people without an Exchange mailbox are skipped.
+- `--only ada@acme.com,ben@acme.com` imports just those people. `--map
+  people.csv` takes rows of `Microsoft 365 address,workspace address`.

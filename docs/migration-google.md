@@ -1,6 +1,6 @@
 # Migrate from Google Workspace
 
-Import people, groups, SAML apps and mail. See [Migration](migration.md) for
+Import people, groups, SAML apps, mail and calendars. See [Migration](migration.md) for
 the cutover steps.
 
 ## People and teams
@@ -140,3 +140,37 @@ Inbox.
 - A mailbox can have up to 100 custom folders.
 - Mail a filter labelled and kept out of the Inbox goes to Archive, or to the
   label's folder with `--archived-labels folder`.
+
+## Calendars
+
+### For everyone
+
+Needs [a service account](#a-service-account), which reads each person's
+calendars as them.
+
+1. In its Google Cloud project, also enable the **Google Calendar API**.
+2. Under **Domain-wide delegation**, add the scope
+   `https://www.googleapis.com/auth/calendar.readonly`.
+3. After importing the people, run:
+
+```sh
+bunx @open-workspace/create import calendar --google-credentials key.json --admin admin@acme.com \
+  --workspace https://workspace.acme.com --dry-run
+```
+
+- Each person gets the calendars they own. Calendars others share with them,
+  holidays, birthdays and working locations are left out.
+- People who aren't in the workspace are skipped.
+- `--only ada@acme.com,ben@acme.com` imports just those people. `--map
+  people.csv`, with rows of `google address,workspace address`, also renames
+  them.
+
+### Your own
+
+Download your calendars from [Google Takeout](https://takeout.google.com) (tick
+**Calendar**), unpack the archive, and run:
+
+```sh
+bunx @open-workspace/create import calendar ~/Downloads/Takeout/Calendar \
+  --workspace https://workspace.acme.com
+```
