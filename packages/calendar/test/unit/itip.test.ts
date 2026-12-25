@@ -11,13 +11,19 @@ test("a mail names the year of an event that isn't in this one", () => {
       utc(2026, 11, 22, 9),
       utc(2026, 11, 22, 10),
       false,
-      "Tue, Dec 22 at 09:00 – 10:00 UTC",
+      "Tue, Dec 22, 09:00 – 10:00 UTC",
     ],
     [
       utc(2027, 10, 17, 9),
       utc(2027, 10, 17, 10),
       false,
-      "Wed, Nov 17, 2027 at 09:00 – 10:00 UTC",
+      "Wed, Nov 17, 2027, 09:00 – 10:00 UTC",
+    ],
+    [
+      utc(2026, 11, 22, 22),
+      utc(2026, 11, 23, 1),
+      false,
+      "Tue, Dec 22, 22:00 – Wed, Dec 23, 01:00 UTC",
     ],
     [utc(2026, 11, 31), utc(2027, 0, 1), true, "Thu, Dec 31 (all day)"],
     [

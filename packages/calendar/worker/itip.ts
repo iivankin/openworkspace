@@ -74,15 +74,15 @@ export function when(
     ? {}
     : ({ year: "numeric" } as const);
 
-  if (event.allDay) {
-    const day = new Intl.DateTimeFormat("en-US", {
-      timeZone: "UTC",
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      ...year,
-    });
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: event.allDay ? "UTC" : event.timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...year,
+  });
 
+  if (event.allDay) {
     const lastDay = event.end - 86_400_000;
 
     return lastDay > event.start
@@ -90,18 +90,14 @@ export function when(
       : `${day.format(event.start)} (all day)`;
   }
 
-  const start = new Intl.DateTimeFormat("en-US", {
+  const time = new Intl.DateTimeFormat("en-US", {
     timeZone: event.timeZone,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    ...year,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
   });
 
-  const time = new Intl.DateTimeFormat("en-US", {
+  const zoned = new Intl.DateTimeFormat("en-US", {
     timeZone: event.timeZone,
     hour: "2-digit",
     minute: "2-digit",
@@ -109,17 +105,14 @@ export function when(
     timeZoneName: "short",
   });
 
-  const sameDay =
-    new Intl.DateTimeFormat("en-CA", { timeZone: event.timeZone }).format(
-      event.start
-    ) ===
-    new Intl.DateTimeFormat("en-CA", { timeZone: event.timeZone }).format(
-      event.end
-    );
+  const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: event.timeZone });
 
-  return sameDay
-    ? `${start.format(event.start)} – ${time.format(event.end)}`
-    : `${start.format(event.start)} – ${start.format(event.end)} ${time.format(event.end).split(" ").at(-1) ?? ""}`;
+  // The day and the time apart: what one format puts between them depends on the ICU version.
+  const start = `${day.format(event.start)}, ${time.format(event.start)}`;
+
+  return isoDay.format(event.start) === isoDay.format(event.end)
+    ? `${start} – ${zoned.format(event.end)}`
+    : `${start} – ${day.format(event.end)}, ${zoned.format(event.end)}`;
 }
 
 export type ItipMail = {

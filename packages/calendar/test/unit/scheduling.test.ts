@@ -487,7 +487,10 @@ function story(seed: number) {
 }
 
 describe("an organizer and their guests", () => {
-  it("have the same event and the same answers, whatever each does", () => {
-    for (let seed = 1; seed <= 200; seed += 1) story(seed);
-  });
+  it.each([1, 21, 41, 61, 81, 101, 121, 141, 161, 181])(
+    "have the same event and the same answers, whatever each does (20 stories from %d)",
+    (first) => {
+      for (let seed = first; seed < first + 20; seed += 1) story(seed);
+    }
+  );
 });
