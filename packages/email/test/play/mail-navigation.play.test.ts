@@ -294,8 +294,8 @@ test("a conversation being read stays when the mail behind it can't be refreshed
   const { api } = setup();
   const dropped = Promise.withResolvers<null>();
 
-  // The first answers arrive; then the connection drops. The fake refuses the
-  // realtime socket, which asks for the mailboxes again.
+  // The first answers arrive; then the connection drops. The environment refuses
+  // the realtime socket, which asks for the mailboxes again.
   api.intercept((sent) => {
     if (sent.method !== "GET" || sent.path !== "/api/mail/mailboxes") {
       return undefined;
@@ -315,7 +315,6 @@ test("a conversation being read stays when the mail behind it can't be refreshed
         yield* play
           .expect(role("heading", { name: "The craft behind fast software" }))
           .toExist();
-        // The mailboxes are asked for again at the socket's own time, and refused.
         yield* Effect.promise(() => dropped.promise);
         yield* TestHost.settle;
         yield* play

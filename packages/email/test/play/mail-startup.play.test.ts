@@ -106,7 +106,7 @@ test("the first mail screen starts from the session check, and asks the server a
       yield* play.expect(row(OFFSITE)).toExist();
 
       // Shown without asking again. (The mailbox list is asked for again
-      // here all the same: the fake refuses the realtime socket, and a
+      // here all the same: the environment refuses the realtime socket, and a
       // refused socket refreshes the list.)
       expect(
         api.requests("GET", `/api/mail/mailboxes/${personal}/folders`)
