@@ -120,7 +120,7 @@ bun run --cwd apps/landing screenshots
 3. Push the matching tag, such as `v1.2.3`.
 
 The workflow checks the package versions and the changelog section, publishes
-core, email and create to npm with trusted publishing, and creates a GitHub
+core, email, calendar and create to npm with trusted publishing, and creates a GitHub
 Release with that section as its notes. A retry skips anything already
 published. Administration reads stable GitHub Releases to show what changed
 since the installed version.

@@ -5,7 +5,18 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
-## Unreleased
+## 0.11.0 — 2026-12-26
+
+### Upgrade notes
+
+The update doesn't add the calendar by itself. To add it, after
+`bun run update`:
+
+1. `bun add --exact @open-workspace/calendar@0.11.0`
+2. In `alchemy.run.ts`, add
+   `import { Calendar } from "@open-workspace/calendar/alchemy";` and
+   `modules: [Email(), Calendar()]`.
+3. `bun run deploy`
 
 ### Added
 
@@ -70,6 +81,10 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   installed through `moduleServices` (mail offers its own as
   `moduleServices("email")`), and a handler for an uninstalled module's
   events no longer fails the deploy.
+- `bunx @open-workspace/create import backup`, run in the workspace's project,
+  finds its backups in Cloudflare, asks which to restore and copies it itself.
+  A restore also brings back people's photos and the members of teams declared
+  in `alchemy.run.ts`, and says at the end what is left to do.
 - A module whose AI feature name `ai.features` can't take fails the deploy
   with its name, instead of offering a feature no one can turn on.
 - Modules can put a card above every message (`email.everyMessageCards`),
@@ -117,8 +132,8 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   saved instead.
 - "/" typed in an open list no longer opens search.
 - Escape, a click outside or × no longer drop what you wrote in an auto-reply,
-  a signature, a rule made from a message, an event or a booking page: they
-  ask first. Cancel still closes at once.
+  a signature or a rule made from a message: they ask first. Cancel still
+  closes at once.
 - A single sign-on app's Edit dialog changes only its own fields; it used to
   drop or save what you had changed under Access or Advanced. Saving with a
   mistake on another tab opens that tab.
@@ -204,23 +219,9 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   only you.
 - "Add attachments" opens the file picker at once when files can come only
   from your device.
-- Times in the calendar's Agenda no longer break in the middle on a phone.
 - Turning on notifications says so when the browser's notification service
   doesn't answer. It used to wait forever.
-- An all-day event given a time keeps it in your time zone. It was kept in
-  UTC, so a repeating one moved by an hour when clocks changed.
-- Invitations from Outlook show their card in every Windows time zone, and with
-  a custom one. An invitation that can't be read says so.
-- Events that repeat on the last weekday of the month can be accepted and
-  imported.
-- When a guest proposes another time, the message says who and which. It
-  offered to add a second event.
-- Descriptions from Google and Outlook show as text, not as HTML, and an
-  event's web address is kept.
-- Time zones are found by their current names, such as Kyiv and Kolkata, and a
-  new event names the calendar's zone when your device is in another.
 - Mail about an event in another year gives the year.
-- A cancelled booking offers another time.
 - A reply stays in view while you write it when a new message comes in above.
 - Forwarded newsletters leave out text their sender had hidden, and tables keep
   their lines.
@@ -229,8 +230,6 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 - Pictures you send are no wider than the message.
 - Minimized messages no longer cover the account button or "New message".
 - A single sign-on link opened twice or too late shows a page that says so.
-- App passwords go on working when an administrator changes a person's primary
-  address.
 - The field you type in has a blue border again.
 - Ctrl K and ⌘K open search.
 

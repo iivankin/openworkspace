@@ -3,6 +3,11 @@
 Everyone gets a calendar, in **Calendar** in the app and on their phone. It
 works on its own; with mail installed, it also sends and answers invitations.
 
+New workspaces come with it. To add it to one that doesn't have it, run
+`bun add --exact @open-workspace/calendar@<your version>` in the project, set
+`modules: [Email(), Calendar()]` in `alchemy.run.ts` with `Calendar` from
+`@open-workspace/calendar/alchemy`, and deploy.
+
 ## Events
 
 - **New event** adds one to the calendar you pick. **Settings → Calendar**
