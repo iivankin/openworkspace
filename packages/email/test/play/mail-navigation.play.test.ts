@@ -292,7 +292,7 @@ test("only a shared mailbox says who viewed a message", () => {
 
 test("a conversation being read stays when the mail behind it can't be refreshed", () => {
   const { api } = setup();
-  let dropped = 0;
+  const dropped = Promise.withResolvers<null>();
 
   // The first answers arrive; then the connection drops. The fake refuses the
   // realtime socket, which asks for the mailboxes again.
@@ -303,7 +303,7 @@ test("a conversation being read stays when the mail behind it can't be refreshed
 
     const earlier = api.requests("GET", "/api/mail/mailboxes").length > 1;
 
-    if (earlier) dropped += 1;
+    if (earlier) dropped.resolve(null);
 
     return earlier ? "network" : undefined;
   });
@@ -315,7 +315,9 @@ test("a conversation being read stays when the mail behind it can't be refreshed
         yield* play
           .expect(role("heading", { name: "The craft behind fast software" }))
           .toExist();
-        expect(dropped).toBeGreaterThan(0);
+        // The mailboxes are asked for again at the socket's own time, and refused.
+        yield* Effect.promise(() => dropped.promise);
+        yield* TestHost.settle;
         yield* play
           .expect(text("Pick a conversation to read it here."))
           .toBeAbsent();
