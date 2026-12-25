@@ -35,6 +35,10 @@
   --tab-bar: calc(max(12px, env(safe-area-inset-bottom)) + 66px);
   color-scheme: light;
 }
+/* pdf.js's own stylesheet follows the computer's dark mode; the app has none. */
+html:root {
+  color-scheme: light;
+}
 
 * {
   box-sizing: border-box;
@@ -61,17 +65,20 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 body {
+  /* Once each: on a page longer than the screen they started over at a seam. */
   background:
     radial-gradient(
-      900px 500px at 0% 0%,
-      rgb(255 214 153 / 0.22),
-      transparent 60%
-    ),
+        900px 500px at 0% 0%,
+        rgb(255 214 153 / 0.22),
+        transparent 60%
+      )
+      no-repeat,
     radial-gradient(
-      900px 600px at 100% 100%,
-      rgb(160 186 255 / 0.22),
-      transparent 60%
-    ),
+        900px 600px at 100% 100%,
+        rgb(160 186 255 / 0.22),
+        transparent 60%
+      )
+      no-repeat,
     var(--canvas);
   color: var(--ink);
   font: 14px/1.45 var(--ui);
@@ -87,6 +94,15 @@ button {
   background: none;
   border: 0;
   cursor: pointer;
+}
+/* A long press on a phone would select a control's words. */
+@media (hover: none) {
+  button,
+  nav a,
+  .btn {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 :focus-visible {
   outline: 2px solid var(--cobalt);
@@ -120,7 +136,8 @@ button {
     box-shadow 0.15s,
     color 0.15s;
 }
-.btn:disabled {
+.btn:disabled,
+.btn[data-disabled] {
   opacity: 0.6;
   cursor: default;
 }
@@ -189,8 +206,8 @@ button {
 }
 .island {
   background: var(--glass);
-  backdrop-filter: blur(18px) saturate(1.6);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: var(--glass-edge);
 }
 .rail {
@@ -201,6 +218,19 @@ button {
   align-items: center;
   gap: 6px;
   padding: 14px 0 12px;
+}
+/* Taller than a short window (a phone on its side), it scrolls, not the page. */
+@media (min-width: 761px) {
+  .frame {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .rail {
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .rail > * {
+    flex: none;
+  }
 }
 .rail-logo {
   display: grid;
@@ -469,6 +499,10 @@ button {
     0 0 0 1px rgb(22 28 43 / 0.05),
     0 30px 70px -36px rgb(22 28 43 / 0.45);
 }
+/* A logo that isn't square shows whole. */
+.brand-mark {
+  object-fit: contain;
+}
 .signin-card .brand-mark {
   border-radius: 16px;
   margin-bottom: 4px;
@@ -495,7 +529,9 @@ button {
 }
 
 /* Toasts */
-.toasts:not(:popover-open) {
+/* Once the session ended, what the app still has to say isn't for the sign-in page. */
+.toasts:not(:popover-open),
+.root:has(.signin) > .toasts {
   display: none;
 }
 .toasts {
@@ -717,6 +753,8 @@ button {
   flex: 1;
   min-width: 0;
   display: grid;
+  /* A long address breaks before it runs under the row's button. */
+  overflow-wrap: anywhere;
 }
 .row .grow b {
   font-weight: 600;
@@ -821,6 +859,8 @@ button {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: end;
+  /* Beside a taller fact, the label stays level with the other's. */
+  align-content: start;
   gap: 2px 12px;
   padding: 12px 0;
 }
@@ -972,7 +1012,8 @@ button {
   line-height: 1.5;
   resize: vertical;
 }
-.f input:focus,
+/* As specific as the border above, or it would stay grey. */
+.f input:not([type="checkbox"]):not([type="radio"]):focus,
 .f select:focus,
 .f textarea:focus,
 .input:focus {
@@ -980,7 +1021,8 @@ button {
   border-color: var(--cobalt);
   box-shadow: 0 0 0 4px #e3e9fb;
 }
-.suffix {
+.suffix,
+.prefix {
   display: flex;
   align-items: center;
   height: 44px;
@@ -989,11 +1031,13 @@ button {
   overflow: hidden;
   background: var(--surface);
 }
-.suffix:focus-within {
+.suffix:focus-within,
+.prefix:focus-within {
   border-color: var(--cobalt);
   box-shadow: 0 0 0 4px #e3e9fb;
 }
-.f .suffix input:not([type="checkbox"]):not([type="radio"]) {
+.f .suffix input:not([type="checkbox"]):not([type="radio"]),
+.f .prefix input:not([type="checkbox"]):not([type="radio"]) {
   flex: 1;
   min-width: 0;
   border: 0;
@@ -1007,6 +1051,27 @@ button {
   padding: 0 14px 0 4px;
   white-space: nowrap;
 }
+/* What comes before the value, on grey: only what's after it is typed. */
+.prefix em {
+  align-self: stretch;
+  display: block;
+  max-width: 62%;
+  padding: 0 12px;
+  border-right: 1px solid var(--line);
+  background: var(--tint);
+  color: var(--ink-2);
+  font-style: normal;
+  font-size: 14px;
+  line-height: 42px;
+  white-space: nowrap;
+  /* A long one is cut at its start: its end is next to the value. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.prefix bdi {
+  direction: ltr;
+}
 .help {
   font-size: 13px;
   color: var(--ink-2);
@@ -1019,10 +1084,12 @@ button {
 .f.bad input:not([type="checkbox"]):not([type="radio"]),
 .f.bad select,
 .f.bad textarea,
-.f.bad .suffix {
+.f.bad .suffix,
+.f.bad .prefix {
   border-color: #e08a5f;
 }
-.f.bad .suffix input:not([type="checkbox"]):not([type="radio"]) {
+.f.bad .suffix input:not([type="checkbox"]):not([type="radio"]),
+.f.bad .prefix input:not([type="checkbox"]):not([type="radio"]) {
   border: 0;
 }
 .err {
@@ -1094,9 +1161,11 @@ button {
   inset: 0;
   background: rgb(22 28 43 / 0.3);
 }
+/* In the part of the page above the on-screen keyboard (main.ts). */
 .viewport {
   position: fixed;
-  inset: 0;
+  inset: var(--viewport-top, 0px) 0 auto;
+  height: var(--viewport-height, 100%);
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1104,7 +1173,7 @@ button {
 }
 .dlg {
   width: min(520px, 100%);
-  max-height: calc(100vh - 48px);
+  max-height: calc(var(--viewport-height, 100dvh) - 48px);
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--surface);
@@ -1112,7 +1181,12 @@ button {
   padding: 22px 24px;
   box-shadow: 0 30px 80px -24px rgb(22 28 43 / 0.55);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+/* Focused as it opens, when nothing in it takes focus: it needs no ring. */
+.dlg:focus {
+  outline: none;
 }
 .dlg-sm {
   width: min(420px, 100%);
@@ -1121,6 +1195,9 @@ button {
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.015em;
+  /* A link as a title keeps the buttons in the dialog. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sub2 {
   color: var(--ink-2);
@@ -1134,8 +1211,19 @@ button {
 }
 /* Dialog header and forms in dialogs (ui/form-dialog.ts) */
 .form-dlg form {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+.form-dlg .dlg-head {
+  min-height: 34px;
+  padding-right: 46px;
+}
+.form-dlg .dlg-x {
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 .dlg-head {
   display: flex;
@@ -1143,6 +1231,8 @@ button {
   gap: 12px;
 }
 .dlg-x {
+  /* At the top of a title of several lines. */
+  align-self: flex-start;
   margin-left: auto;
   width: 34px;
   height: 34px;
@@ -1187,6 +1277,9 @@ button {
 }
 .menu-item[data-highlighted] {
   background: var(--tint);
+}
+.menu-item[data-disabled] {
+  opacity: 0.45;
 }
 .menu-item.danger {
   color: var(--warn);
@@ -1279,6 +1372,12 @@ button {
   max-width: min(420px, calc(100vw - 24px));
   max-height: min(340px, var(--available-height, 340px));
   overflow-y: auto;
+}
+/* On a phone no wider than its field, which spans the sheet. */
+@media (max-width: 760px) {
+  .select-menu {
+    max-width: min(max(var(--anchor-width, 0px), 280px), calc(100vw - 24px));
+  }
 }
 .select-menu .menu-item[data-selected] {
   font-weight: 600;
@@ -1406,6 +1505,9 @@ button {
 }
 .dt-pop {
   min-width: 0;
+  /* On a low window its weeks scroll, not its month off the top. */
+  max-height: var(--available-height, none);
+  overflow-y: auto;
   padding: 10px 10px 8px;
 }
 .dt-head {
@@ -1530,6 +1632,7 @@ button {
   padding: 16px 10px 6px;
 }
 .sections-group h4 .ws {
+  flex: none;
   width: 18px;
   height: 18px;
   border-radius: 6px;
@@ -1650,17 +1753,14 @@ button {
     flex-direction: column;
     gap: 8px;
   }
-  /* In the part of the page above the on-screen keyboard. */
   .viewport {
-    inset: var(--viewport-top, 0px) 0 auto;
-    height: var(--viewport-height, 100%);
     padding: 0;
     place-items: end stretch;
     overflow: visible;
   }
   .dlg {
     width: 100%;
-    max-height: calc(var(--viewport-height, 100vh) * 0.92);
+    max-height: calc(var(--viewport-height, 100dvh) * 0.92);
     border-radius: 24px 24px 0 0;
     /* The home indicator, unless the keyboard covers it. */
     padding-bottom: max(

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 
 import { follow, goto, playApp } from "../../testing/play/app.ts";
 import { demoApi, kate, sam, upToDate } from "./demo.fixture.ts";
@@ -99,5 +100,21 @@ test("a member's home has no administration", () =>
         .expect(role("heading", { name: "Profile", level: 1 }))
         .toExist();
       yield* play.expect(role("link", { name: "Administration" })).toBeAbsent();
+    })
+  ));
+
+test("a page that comes back from the background shows the time it is now", () =>
+  playApp({ url: "/", api: demoApi(sam, fakes) }, (play) =>
+    Effect.gen(function* () {
+      yield* play
+        .expect(role("heading", { name: "Good evening, Sam" }))
+        .toExist();
+      yield* TestHost.setVisible(false);
+      yield* TestClock.adjust("8 hours");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      yield* play
+        .expect(role("heading", { name: "Good morning, Sam" }))
+        .toExist();
     })
   ));

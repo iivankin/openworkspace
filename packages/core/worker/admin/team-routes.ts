@@ -556,11 +556,11 @@ export async function deleteTeam(c: Context<AppEnv>, teamId: string) {
       }),
     ]);
   } catch (error) {
-    // A module's rows that belong to the team (its addresses) hold it.
+    // A module's rows that belong to the team (its addresses, calendar, booking pages) hold it.
     if (violatesForeignKey(error)) {
       return refusedWith(
         "CONFLICT",
-        "Move what belongs to the team, such as its addresses, to another team or delete it first"
+        "The team still has addresses, a calendar or booking pages. Delete them first, or move the addresses to another team."
       );
     }
 

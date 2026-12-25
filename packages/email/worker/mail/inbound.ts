@@ -7,7 +7,7 @@ import type { Email, NewEmail, PendingInbound } from "../mailbox/schema";
 import { inboundHeaderMetadata } from "./auth-headers";
 import { shouldDetachInboundReply } from "./inbound-threading";
 import { linkDomains, MAX_LINK_DOMAINS } from "./link-domains";
-import { plainBody } from "./plain-body";
+import { plainBody, previewLine } from "./plain-body";
 import { parseReplyText } from "./quote-parser";
 import {
   address,
@@ -34,6 +34,30 @@ function attachmentBytes(content: ArrayBuffer | Uint8Array | string) {
   if (content instanceof ArrayBuffer) return new Uint8Array(content);
 
   return new TextEncoder().encode(content);
+}
+
+/** What a file its sender gave no name is called, so it opens once saved: a bounce's report and the message it's about. */
+function unnamedFile(contentType: string) {
+  switch (contentType.toLowerCase()) {
+    case "message/rfc822": {
+      return "message.eml";
+    }
+
+    case "message/delivery-status":
+    case "text/rfc822-headers": {
+      return `${contentType.toLowerCase().slice(contentType.indexOf("/") + 1)}.txt`;
+    }
+
+    case "text/calendar": {
+      return "invite.ics";
+    }
+
+    default: {
+      const extension = /^image\/(gif|jpeg|png|webp)$/iu.exec(contentType)?.[1];
+
+      return extension ? `image.${extension.toLowerCase()}` : "attachment";
+    }
+  }
 }
 
 export class UnprocessableInboundEmailError extends Error {
@@ -261,7 +285,7 @@ export async function prepareInboundEmail(input: {
       return {
         id,
         r2Key,
-        filename: file.filename || "attachment",
+        filename: file.filename || unnamedFile(file.mimeType),
         contentType: file.mimeType,
         size: bytes.byteLength,
         contentId: file.contentId ?? null,
@@ -290,10 +314,7 @@ export async function prepareInboundEmail(input: {
     bccJson: bcc,
     subject: parsed.subject?.trim() || "(no subject)",
     // A message that is all quote (a bare forward) previews the quote.
-    preview: (replyText.bodyText || replyText.quotedText || "")
-      .replaceAll(/\s+/gu, " ")
-      .trim()
-      .slice(0, 220),
+    preview: previewLine(replyText.bodyText || replyText.quotedText || "", 220),
     bodyText: clampText(replyText.bodyText),
     quotedText: clampText(replyText.quotedText),
     bodyHtmlR2Key,

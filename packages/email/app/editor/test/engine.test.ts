@@ -6,8 +6,11 @@ import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import "./setup.ts";
 import { EditorEngine } from "../engine.ts";
 import type { EditorAsset, EditorAssetSource } from "../engine.ts";
+import { Fragment } from "../model/node.ts";
 import { StepMap, Mapping } from "../model/transform.ts";
 import {
+  appendOnceTransaction,
+  swapBlocksTransaction,
   blocksFromHtml,
   blocksFromText,
   copySelection,
@@ -161,6 +164,74 @@ describe("history", () => {
     engine.replaceAll("Revised budget");
     expect(engine.content().editorHtml).toBe("<p>Revised budget</p>");
   });
+});
+
+describe("a signature goes below the text, once", () => {
+  const signature = blocksFromHtml("<p>Sam Brooks</p><p><b>Demo</b></p>", {
+    availableAssets: new Set(),
+    storedImageOwners: new Set(),
+  });
+
+  const rows: [string, string | null][] = [
+    ["<p>|</p>", "<p>|</p><p>Sam Brooks</p><p><strong>Demo</strong></p>"],
+    [
+      "<p>Best |regards,</p>",
+      "<p>Best |regards,</p><p>Sam Brooks</p><p><strong>Demo</strong></p>",
+    ],
+    ["<p>Hi|</p><p>Sam Brooks</p><p><strong>Demo</strong></p>", null],
+    ["<p>Hi|</p><p>Sam Brooks</p><p><b>Demo</b></p><p>P.S. more</p>", null],
+    // The name alone isn't the signature.
+    [
+      "<p>|Sam Brooks</p>",
+      "<p>|Sam Brooks</p><p>Sam Brooks</p><p><strong>Demo</strong></p>",
+    ],
+  ];
+
+  for (const [before, after] of rows) {
+    test(before, () => {
+      const state = stateOf(before);
+      const tr = appendOnceTransaction(state, signature);
+      expect(tr && show(state.apply(tr))).toBe(after);
+    });
+  }
+});
+
+describe("another mailbox's signature takes the last one's place", () => {
+  const blocks = (html: string) =>
+    html === ""
+      ? Fragment.empty
+      : blocksFromHtml(html, {
+          availableAssets: new Set(),
+          storedImageOwners: new Set(),
+        });
+
+  const sam = "<p>Sam Brooks</p><p>Demo</p>";
+  const care = "<p>Customer care</p>";
+
+  const rows: [string, string, string, string | null][] = [
+    [`<p>Hi|</p>${sam}`, sam, care, "<p>Hi|</p><p>Customer care</p>"],
+    [`<p>Hi|</p>${sam}`, sam, "", "<p>Hi|</p>"],
+    ["<p>Hi|</p>", "", care, "<p>Hi|</p><p>Customer care</p>"],
+    ["<p>Hi|</p>", "", "", null],
+    // Text under it stays under it.
+    [
+      `<p>Hi|</p>${sam}<p>P.S. more</p>`,
+      sam,
+      care,
+      "<p>Hi|</p><p>Customer care</p><p>P.S. more</p>",
+    ],
+    // Edited or taken out, what the person made of it stays.
+    ["<p>Hi|</p><p>Sam</p><p>Demo</p>", sam, care, null],
+    ["<p>Hi|</p>", sam, care, null],
+  ];
+
+  for (const [before, was, now, after] of rows) {
+    test(`${before} (${was} → ${now})`, () => {
+      const state = stateOf(before);
+      const tr = swapBlocksTransaction(state, blocks(was), blocks(now));
+      expect(tr && show(state.apply(tr))).toBe(after);
+    });
+  }
 });
 
 describe("assets", () => {

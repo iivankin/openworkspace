@@ -13,12 +13,14 @@ import {
 import { calendarHttpApi } from "./api.ts";
 import { calendarBackup } from "./backup.ts";
 import { bookingHostRoutes, bookingRoutes } from "./booking-pages.ts";
-import { bookingHost, pruneBookings } from "./booking.ts";
+import { bookingHost } from "./booking-types.ts";
+import { pruneBookings } from "./booking.ts";
 import { caldavRoutes } from "./caldav.ts";
 import { seedCalendarDemo } from "./demo.ts";
 import { feedRoutes, stopFeedsOf } from "./feeds.ts";
 import { receivedMail } from "./inbound.ts";
 import { findMailEvent, pruneMailEvents } from "./mail-events.ts";
+import { profileRoutes } from "./profile.ts";
 import { sendReminders } from "./reminders.ts";
 import { sendDueRemovals } from "./removals.ts";
 import { pruneChanges } from "./sync.ts";
@@ -31,11 +33,13 @@ export function calendar() {
     oauthScopes: calendarOauthScopes,
     permissions: calendarPermissions,
     webhookEvents: calendarWebhookEvents,
-    // The booking pages, subscription feeds and CalDAV, outside /api.
+    // The booking pages, subscription feeds, CalDAV and the profiles that
+    // set it up, outside /api.
     routes: new Hono<AppEnv>()
       .route("/", bookingRoutes)
       .route("/", feedRoutes)
-      .route("/", caldavRoutes),
+      .route("/", caldavRoutes)
+      .route("/", profileRoutes),
     // Booking pages on a hostname of their own (`Calendar({ bookingHostname })`).
     host: { name: bookingHost, routes: bookingHostRoutes },
     // Calendar apps get tokens for CalDAV alone (caldav.ts checks them), or

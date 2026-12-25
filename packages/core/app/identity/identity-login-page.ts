@@ -31,11 +31,6 @@ const Protocol = Schema.Literals(["oidc", "saml"]);
 /** The demo account the local stack seeds (auth/mock.ts). */
 const DEMO_USER_ID = "usr_demo_admin";
 
-const ledes = {
-  oidc: "Confirm it's you with your passkey. Your current session here stays until the passkey checks out.",
-  saml: "Confirm it's you with your passkey to continue.",
-} as const;
-
 export const IdentityLoginMessage = UiSchema.TaggedEnum({
   ClickedConfirm: {},
   ClickedDemo: {},
@@ -210,6 +205,10 @@ export const IdentityLoginPageNoDeps = Html.component({
       AsyncResult.isSuccess(h.queries.bootstrap) &&
       h.queries.bootstrap.value.mockAuthEnabled;
 
+    const signedIn =
+      AsyncResult.isSuccess(h.queries.bootstrap) &&
+      h.queries.bootstrap.value.user !== null;
+
     // undefined while it loads, null when the request can't be resumed.
     const named = <A>(
       result: AsyncResult.AsyncResult<A, unknown>,
@@ -240,7 +239,9 @@ export const IdentityLoginPageNoDeps = Html.component({
               AccessHeading(
                 h,
                 `Continue to ${appName}`,
-                ledes[h.props.protocol]
+                h.props.protocol === "oidc" && signedIn
+                  ? "Confirm it's you with your passkey. Your current session here stays until the passkey checks out."
+                  : "Confirm it's you with your passkey to continue."
               ),
               h.div.class("access-stack").children(
                 h.button

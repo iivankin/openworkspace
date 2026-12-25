@@ -58,6 +58,7 @@ export function occurrence(
     organizer: null,
     attendees: [],
     answer: null,
+    apart: false,
     booking: null,
     removal: removal(null, fields.end),
     ...fields,
@@ -75,6 +76,7 @@ export class FakeCalendar {
       color: "c1",
       hidden: false,
       isDefault: true,
+      teamId: null,
       feed: false,
     },
   ];
@@ -82,7 +84,6 @@ export class FakeCalendar {
     timeZone: "UTC",
     weekStart: "monday",
     defaultCalendarId: "cal_main",
-    handle: null,
     mailEvents: true,
   };
   events: Occurrence[];
@@ -132,10 +133,6 @@ export class FakeCalendar {
             weekStart: payload.weekStart ?? this.preferences.weekStart,
             defaultCalendarId:
               payload.defaultCalendarId ?? this.preferences.defaultCalendarId,
-            handle:
-              payload.handle === undefined
-                ? this.preferences.handle
-                : payload.handle || null,
             mailEvents: payload.mailEvents ?? this.preferences.mailEvents,
           };
 
@@ -146,7 +143,8 @@ export class FakeCalendar {
         types: () => ({
           ok: true,
           types: [],
-          handle: this.preferences.handle,
+          teams: [],
+          handle: "sam",
           base: "https://example.com/book",
         }),
         bookings: () => ({ ok: true, bookings: [] }),
@@ -166,9 +164,15 @@ export class FakeCalendar {
           return { ok: true, event };
         },
         update: ({ params, payload }) => {
+          // SAFETY: what a change leaves out isn't among the body's fields, so the event's stay.
           this.events = this.events.map((event) =>
             event.eventId === params.id
-              ? this.occurrenceOf(event.eventId, payload)
+              ? this.occurrenceOf(event.eventId, {
+                  ...event,
+                  guests: event.attendees,
+                  mailboxId: null,
+                  ...payload,
+                } as EventInput)
               : event
           );
 

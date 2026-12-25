@@ -298,7 +298,10 @@ function bodyOf(
       message.bodyText ||
       (message.quotedText && !message.bodyHtml
         ? "No new text"
-        : message.preview || "No text body"),
+        : message.preview ||
+          (message.attachments.length > 0
+            ? "No text, only files."
+            : "This message is empty.")),
   };
 
   if (message.bodyHtml === null || safe === undefined) return text;
@@ -452,6 +455,7 @@ export const ReaderNoDeps = Html.component({
     ClickedToggleQuote: ($, { id }) =>
       $.evolve({ quoteShown: (list) => toggle(list, id) }),
     ClickedLoadOlder: ($) => $.loadMore("conversation"),
+    ClickedRetry: ($) => $.reset("conversation"),
     ClickedAct: ($, { act }) =>
       act === "deleteForever" && !$.model.confirmDelete
         ? $.evolve({ confirmDelete: true })
@@ -877,7 +881,12 @@ export const ReaderNoDeps = Html.component({
                   h.div.children(
                     h.b("Couldn't open this conversation"),
                     h.small(message)
-                  )
+                  ),
+                  h.button
+                    .class("btn btn-quiet btn-sm")
+                    .attr("type", "button")
+                    .on("click", ReaderMessage.ClickedRetry())
+                    .children("Try again")
                 )
             )
           );
@@ -910,7 +919,7 @@ export const ReaderNoDeps = Html.component({
             ReaderBar(h, props, head, model),
             SidePanel(h, props.mailboxId, props.panel, model.phone, thread),
             h.div.class("mx-doc").children(
-              h.h1.class("mx-subject").children(subject),
+              h.h1.class("mx-subject").attr("dir", "auto").children(subject),
               hasMore &&
                 h.button
                   .class("mx-older")

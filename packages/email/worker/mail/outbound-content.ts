@@ -36,10 +36,29 @@ function sourceBody(email: ContentSource) {
   return messageText(email).trim() || email.preview.trim() || "No text body";
 }
 
+const sentDate = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const sentTime = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "UTC",
+});
+
+/** In UTC, and saying so: no one's time zone is known here. */
+const sentAt = (date: Date) =>
+  // Intl puts a narrow no-break space before PM, which old mail apps show as a box.
+  `${sentDate.format(date)} at ${sentTime.format(date).replaceAll("\u202F", " ")} (UTC)`;
+
 function metadataLines(email: ContentSource) {
   return [
     `From: ${displayAddress(email)}`,
-    `Date: ${email.timelineAt.toISOString()}`,
+    `Date: ${sentAt(email.timelineAt)}`,
     `Subject: ${email.subject}`,
     ...(email.toJson.length
       ? [`To: ${email.toJson.map((item) => item.address).join(", ")}`]

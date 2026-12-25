@@ -16,6 +16,15 @@
 .apps-page > .banner + .group {
   margin-top: 0;
 }
+/* The grid's gap already makes part of the header's. */
+.apps-page > .ph-row {
+  margin-bottom: 8px;
+}
+@media (max-width: 760px) {
+  .apps-page > .ph-row {
+    margin-bottom: 2px;
+  }
+}
 .sections-back-link {
   display: inline-flex;
   align-items: center;
@@ -167,6 +176,8 @@
   color: var(--ink-2);
   font-size: 12.5px;
   flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .provider-downloads [aria-disabled="true"] {
   opacity: 0.45;
@@ -260,6 +271,13 @@ textarea.input {
   gap: 16px;
   padding: 12px 16px;
   cursor: pointer;
+}
+/* In a padded card it lines up with the fields. */
+.card-pad > .switch-row {
+  padding-inline: 0;
+}
+.group > .banner {
+  margin: 12px 16px;
 }
 .switch-row .grow {
   flex: 1;
@@ -693,8 +711,9 @@ textarea.input {
   }
 }
 
-.group.card-pad > * + *,
-.card-pad > * + * {
+/* No lines between a padded card's parts; a field keeps its own border. */
+.group.card-pad > * + *:not(.input),
+.card-pad > * + *:not(.input) {
   border-top: 0;
 }
 

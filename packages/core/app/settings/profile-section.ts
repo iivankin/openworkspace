@@ -2,8 +2,8 @@ import { SessionUser } from "@open-workspace/core/shared/api";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
-import { ToastProvider } from "effect/ui/kit";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { Button, ToastProvider } from "effect/ui/kit";
 
 import { avatarImage, avatarPath } from "../../shared/avatar.ts";
 import { Avatar } from "../components/avatar.ts";
@@ -20,6 +20,8 @@ export const ProfileMessage = UiSchema.TaggedEnum({
   SucceededRemoveAvatar: {},
   FailedRemoveAvatar: { message: Schema.String },
 });
+
+const PhotoInput = Html.ref("PhotoInput", "input");
 
 const unreachable =
   "Couldn't reach the workspace. Check your connection and try again.";
@@ -140,8 +142,11 @@ export const ProfileSectionNoDeps = Html.component({
     SucceededUploadAvatar: ($) =>
       $.send(ToastProvider, addToast("avatar", "Photo updated")),
     FailedUploadAvatar: ($, { message }) => $.evolve({ error: message }),
+    // Remove goes with the photo: focus moves to choosing another.
     SucceededRemoveAvatar: ($) =>
-      $.send(ToastProvider, addToast("avatar", "Photo removed")),
+      $.send(ToastProvider, addToast("avatar", "Photo removed")).run(
+        HtmlCommand.focus(PhotoInput, () => Component.noop)
+      ),
     FailedRemoveAvatar: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) => {
@@ -177,11 +182,11 @@ export const ProfileSectionNoDeps = Html.component({
             ),
           h.div.class("fact-actions").children(
             hasPhoto &&
-              h.button
+              Button(h, {
+                props: { disabled: busy, focusableWhenDisabled: true },
+                onPress: ProfileMessage.ClickedRemovePhoto(),
+              })
                 .class("link link-danger")
-                .attr("type", "button")
-                .disabled(busy)
-                .on("click", ProfileMessage.ClickedRemovePhoto())
                 .children(removing ? "Removing…" : "Remove"),
             // A label around a hidden file input is the button: the browser opens the picker.
             h.label
@@ -194,6 +199,7 @@ export const ProfileSectionNoDeps = Html.component({
                     ? "Change photo"
                     : "Upload photo",
                 h.input
+                  .ref(PhotoInput)
                   .class("visually-hidden")
                   .attrs({ type: "file", accept: avatarImage.types.join(",") })
                   .disabled(busy)

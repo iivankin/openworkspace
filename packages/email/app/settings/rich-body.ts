@@ -325,6 +325,7 @@ export const RichBodyNoDeps = Html.component({
           RequestedInsertImage: () => RichBodyMessage.RequestedEditorImage(),
           RequestedInsert: () => undefined,
           StartedEdit: () => undefined,
+          DraggedFiles: () => undefined,
         },
       }),
       UnfinishedImages(h, documentFiles(model.files), h.props.readonly)

@@ -21,6 +21,9 @@ export const NotificationPreferencesTag = Query.Tag(
 );
 
 export const AddressesTag = Query.Tag("mail-admin/addresses");
+
+/** Core's people and teams (GET /api/admin/state): the names the panels need. Core's own reads share the tag. */
+export const AdminStateTag = Query.Tag("admin/state");
 export const BlockedSendersTag = Query.Tag("mail-admin/blocked-senders");
 export const ArchiveTag = Query.Tag("mail-admin/archive");
 
@@ -135,12 +138,10 @@ export class GetAddresses extends UiHttpApi.QueryService<GetAddresses>()(
     group: "mailAdmin",
     endpoint: "addresses",
     staleTime: "30 seconds",
-    tags: [AddressesTag],
+    // They name the people and teams they belong to.
+    tags: [AddressesTag, AdminStateTag],
   }
 ) {}
-
-/** Core's people and teams (GET /api/admin/state): the names the panels need. Core's own reads share the tag. */
-export const AdminStateTag = Query.Tag("admin/state");
 
 export class GetDirectory extends UiHttpApi.QueryService<GetDirectory>()(
   "mail-admin/GetDirectory",

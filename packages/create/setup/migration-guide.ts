@@ -31,16 +31,21 @@ function shellWord(value: string) {
     : `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
+const either = new Intl.ListFormat("en", { type: "disjunction" });
+
 export async function migrationGuide(
   ui: Ui,
   url: string,
   primary: string,
-  mail: boolean
+  { mail, calendar }: { mail: boolean; calendar: boolean }
 ) {
   const source = await ui.select({
-    message: mail
-      ? "Bring people, single sign-on apps or mail from somewhere else?"
-      : "Bring people or single sign-on apps from somewhere else?",
+    message: `Bring ${either.format([
+      "people",
+      "single sign-on apps",
+      ...(mail ? ["mail"] : []),
+      ...(calendar ? ["calendars"] : []),
+    ])} from somewhere else?`,
     initialValue: "skip",
     options: [
       { value: "skip", label: "Skip for now" },
@@ -73,6 +78,9 @@ export async function migrationGuide(
             { value: "mbox", label: "Mbox or Google Takeout" },
           ]
         : []),
+      ...(calendar
+        ? [{ value: "ics", label: ".ics files or Google Takeout calendars" }]
+        : []),
       { value: "backup", label: "OpenWorkspace backup" },
     ],
   });
@@ -85,14 +93,34 @@ export async function migrationGuide(
       ui.info(
         "Use an Entra public client with delegated User.Read.All, GroupMember.Read.All, Member.Read.Hidden and Application.Read.All, admin consent and public client flows enabled."
       );
+
+      const tenant = await field(ui, "Entra directory (tenant) ID");
       commands.push([
         "idp",
         "entra",
         "--tenant",
-        await field(ui, "Entra directory (tenant) ID"),
+        tenant,
         "--client-id",
         await field(ui, "Entra application (client) ID"),
       ]);
+
+      if (
+        calendar &&
+        (await ui.confirm({
+          message:
+            "Bring everyone's calendars too? It takes another Entra app, with the application permissions User.Read.All and Calendars.Read and a client secret.",
+          initialValue: false,
+        }))
+      ) {
+        commands.push([
+          "calendar",
+          "--tenant",
+          tenant,
+          "--client-id",
+          await field(ui, "That app's application (client) ID"),
+        ]);
+      }
+
       break;
     }
 
@@ -116,6 +144,7 @@ export async function migrationGuide(
       );
 
       const args = ["people", "--google-credentials", key];
+      const calendars: string[] = [];
 
       if (
         await ui.confirm({
@@ -123,14 +152,31 @@ export async function migrationGuide(
           initialValue: false,
         })
       ) {
-        args.push(
-          "--admin",
-          await field(
-            ui,
-            "Google super administrator email",
-            `admin@${primary}`
-          )
+        const admin = await field(
+          ui,
+          "Google super administrator email",
+          `admin@${primary}`
         );
+
+        args.push("--admin", admin);
+
+        // Only a service account reads everyone's.
+        if (
+          calendar &&
+          (await ui.confirm({
+            message:
+              "Bring everyone's calendars too? Requires the Google Calendar API and the calendar.readonly scope.",
+            initialValue: true,
+          }))
+        ) {
+          calendars.push(
+            "calendar",
+            "--google-credentials",
+            key,
+            "--admin",
+            admin
+          );
+        }
       }
 
       if (
@@ -144,6 +190,8 @@ export async function migrationGuide(
       }
 
       commands.push(args);
+
+      if (calendars.length > 0) commands.push(calendars);
 
       if (
         await ui.confirm({
@@ -225,6 +273,16 @@ export async function migrationGuide(
           "Destination mailbox address",
           user.includes("@") ? user : undefined
         ),
+      ]);
+      break;
+    }
+
+    case "ics": {
+      commands.push([
+        "calendar",
+        await file(ui, "Path to an .ics file or a folder of them"),
+        "--into",
+        await field(ui, "Whose calendar (their address)", `admin@${primary}`),
       ]);
       break;
     }

@@ -15,6 +15,11 @@ import { hashToken } from "../lib/crypto";
 import { clientAddress, overRateLimit } from "../lib/rate-limit";
 import type { RateLimitBinding } from "../lib/rate-limit";
 import {
+  appUnavailablePage,
+  opensPage,
+  signInRefusedPage,
+} from "../sso/unavailable-page";
+import {
   assertionIssuer,
   CLIENT_ASSERTION_TYPE,
   verifyClientAssertion,
@@ -27,7 +32,7 @@ import {
   resourceScopes,
 } from "./client-rules";
 import { MAX_SCOPE_COUNT, OIDC_ISSUER_PATHS } from "./constants";
-import { OidcError, oidcError } from "./errors";
+import { OidcAppUnavailable, OidcError, oidcError } from "./errors";
 import { claimsFromIdTokenHint, oidcIssuer, publicJwks } from "./keys";
 import {
   assertSelfRegistrationAllowed,
@@ -94,9 +99,24 @@ function answersAnyOrigin(path: string) {
   return ["/token", "/revoke", "/userinfo"].some((end) => path.endsWith(end));
 }
 
-/** The OAuth endpoints' `onError`: an OAuth error response (RFC 6749 section 5.2). */
+/**
+ * The OAuth endpoints' `onError`: an OAuth error response (RFC 6749 section
+ * 5.2), or a page for a person whose browser came to /authorize for an app
+ * that can't sign them in, or that asked in a way it isn't set up for.
+ */
 const oauthErrorResponse: ErrorHandler<AppEnv> = (error, c) => {
   const normalized = oidcError(error);
+
+  if (c.req.path.startsWith(OIDC_ISSUER_PATHS.authorization) && opensPage(c)) {
+    if (error instanceof OidcAppUnavailable) {
+      return appUnavailablePage(error.status);
+    }
+
+    if (normalized.code === "invalid_request") {
+      return signInRefusedPage(normalized.status);
+    }
+  }
+
   noStore(c);
 
   // RFC 6749 section 5.2: only a client that authenticated with HTTP Basic

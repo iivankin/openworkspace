@@ -10,9 +10,9 @@
  * folder cleanup send it what to do; `MailNotices` shows what it says.
  */
 import { Icon } from "@open-workspace/core/ui";
-import { Effect, Schedule, Schema, Stream } from "effect";
+import { Clock, Effect, Schedule, Schema, Stream } from "effect";
 import type { Types } from "effect";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { X } from "lucide";
 
@@ -24,7 +24,10 @@ import {
   ConversationPlace,
   ConversationSummary,
 } from "../../shared/api/mail-schemas.ts";
-import type { ConversationPage } from "../../shared/api/mail-schemas.ts";
+import type {
+  ConversationListPage,
+  ConversationPage,
+} from "../../shared/api/mail-schemas.ts";
 import { conversationFolder } from "../../shared/folder-order.ts";
 import {
   GetConversation,
@@ -36,6 +39,7 @@ import {
   MailError,
   toMailError,
 } from "./api.ts";
+import type { ListArgs } from "./api.ts";
 import {
   folderKind,
   inboxUnreadDelta,
@@ -123,6 +127,8 @@ const ChangeResult = Schema.Struct({
   updatedCount: Schema.Number,
   undoId: Schema.NullOr(Schema.String),
   places: Schema.Array(ConversationPlace),
+  /** When the server answered (epoch ms). */
+  at: Schema.Number,
 });
 
 /** What the cache shows of a change at once: the moves and the read changes. */
@@ -194,7 +200,8 @@ const ChangeArgs = {
 /**
  * PATCH /conversations/bulk: move, file in or out of Spam, delete for good,
  * mark read. The lists, counts and open conversation show it at once; the
- * patch holds until the refetch it implies lands, and goes on failure.
+ * patch holds until the refetch it implies ends, and goes on failure
+ * (`madeSince` covers a refetch that failed).
  */
 export class ChangeConversations extends Command.Service<ChangeConversations>()(
   "mail/ChangeConversations",
@@ -213,12 +220,13 @@ export class ChangeConversations extends Command.Service<ChangeConversations>()(
         client.conversations
           .bulk({ query: { mailboxId }, payload: action })
           .pipe(
-            Effect.map((result) => ({
+            Effect.mapError(toMailError),
+            Effect.zipWith(Clock.currentTimeMillis, (result, at) => ({
               updatedCount: result.updatedCount,
               undoId: result.undoId ?? null,
               places: result.places,
-            })),
-            Effect.mapError(toMailError)
+              at,
+            }))
           );
     })
   );
@@ -227,6 +235,7 @@ export class ChangeConversations extends Command.Service<ChangeConversations>()(
 /** POST /conversations/undo-spam: puts back a spam verdict, what it moved and who it trusted. */
 export class UndoSpam extends Command.Service<UndoSpam>()("mail/UndoSpam", {
   args: { ...ChangeArgs, undoId: Schema.String },
+  success: Schema.Struct({ at: Schema.Number }),
   error: MailError,
   optimistic: (args) => patchesFor(args),
 }) {
@@ -237,7 +246,11 @@ export class UndoSpam extends Command.Service<UndoSpam>()("mail/UndoSpam", {
       return ({ mailboxId, undoId }) =>
         client.conversations
           .undoSpam({ query: { mailboxId }, payload: { undoId } })
-          .pipe(Effect.mapError(toMailError));
+          .pipe(
+            Effect.mapError(toMailError),
+            Effect.andThen(Clock.currentTimeMillis),
+            Effect.map((at) => ({ at }))
+          );
     })
   );
 }
@@ -383,13 +396,20 @@ const texts: Record<
   },
 };
 
+const conversationsText = (count: number) =>
+  `${count} ${count === 1 ? "conversation" : "conversations"}`;
+
 function doneText(what: ConversationAct, count: number, bulk: boolean) {
   const verb = bulk ? bulkVerbs[what] : undefined;
 
-  return verb
-    ? `${count} ${count === 1 ? "conversation" : "conversations"} ${verb}`
-    : texts[what].done(count);
+  return verb ? `${conversationsText(count)} ${verb}` : texts[what].done(count);
 }
+
+/** Mail filed in a folder stays in the Inbox, so it isn't called moved. */
+const moveText = (move: {
+  readonly folderId: string | null;
+  readonly name: string;
+}) => (move.folderId === null ? "Moved to Inbox" : `Filed in ${move.name}`);
 
 /**
  * A change to conversations of the screen `r`, worked out from what the
@@ -537,7 +557,7 @@ export function planChange(input: {
     rows,
     requested: ids.length,
     done: input.move
-      ? `Moved to ${input.move.name}`
+      ? moveText(input.move)
       : doneText(what, ids.length, input.bulk === true),
     unchanged: texts[what].unchanged,
     undoable:
@@ -651,6 +671,41 @@ function undoOf(request: ChangeRequest, result: typeof ChangeResult.Type) {
 /* The provider                                                        */
 /* ------------------------------------------------------------------ */
 
+/** Moves the server made, and when it said so. */
+const MadeMoves = Schema.Struct({
+  at: Schema.Number,
+  moves: Schema.Array(Moved),
+});
+
+/** The last changes made are enough: a list that can't refresh says so. */
+const MADE_LIMIT = 50;
+
+const withMade = (
+  list: readonly (typeof MadeMoves.Type)[],
+  made: typeof MadeMoves.Type
+) => (made.moves.length ? [...list, made].slice(-MADE_LIMIT) : list);
+
+/**
+ * A list's pages as last read (at `read`), with the moves made since: its
+ * refresh failed, and they would seem undone.
+ */
+export function madeSince(
+  made: readonly (typeof MadeMoves.Type)[],
+  read: number,
+  pages: readonly ConversationListPage[],
+  list: ListArgs
+) {
+  let shown = pages;
+
+  for (const { at, moves } of made) {
+    if (at < read) continue;
+
+    shown = shown.map((page, index) => moveInPage(page, list, index, moves));
+  }
+
+  return shown;
+}
+
 export const MailChangesProps = Schema.Struct({
   /** The screen's URL: a change that left the open conversation where it was opens it again here. */
   path: Schema.String,
@@ -683,9 +738,11 @@ export const MailChangesMessage = UiSchema.TaggedEnum({
   FailedChange: {
     seq: Schema.Number,
     message: Schema.String,
+    conversationIds: Schema.Array(Schema.String),
     /** The conversation the change closed, to open again: it never left. */
     closed: Schema.NullOr(ClosedConversation),
   },
+  SucceededUndo: MadeMoves.fields,
   FailedUndo: { message: Schema.String },
 });
 
@@ -715,27 +772,33 @@ function undoCommands(undo: Undo, reader: Reader, now: string) {
       };
     });
 
-  const matchUndo = Command.match({
-    onSuccess: () => Component.noop,
-    onFailure: (error: MailError) =>
-      MailChangesMessage.FailedUndo({ message: error.message }),
-  });
+  const matchUndo = (moves: readonly Moved[]) =>
+    Command.match({
+      onSuccess: ({ at }: { readonly at: number }) =>
+        MailChangesMessage.SucceededUndo({ at, moves }),
+      onFailure: (error: MailError) =>
+        MailChangesMessage.FailedUndo({ message: error.message }),
+    });
 
   if (undo.undoId) {
+    const moves = undo.groups.flatMap(movesOf);
+
     return [
       UndoSpam.make({
         mailboxId: undo.mailboxId,
         undoId: undo.undoId,
-        moves: undo.groups.flatMap(movesOf),
+        moves,
         reads: [],
         reader,
         now,
-      }).pipe(matchUndo),
+      }).pipe(matchUndo(moves)),
     ];
   }
 
-  return undo.groups.map((group) =>
-    ChangeConversations.make({
+  return undo.groups.map((group) => {
+    const moves = movesOf(group);
+
+    return ChangeConversations.make({
       mailboxId: undo.mailboxId,
       action: {
         type: "update",
@@ -745,12 +808,12 @@ function undoCommands(undo: Undo, reader: Reader, now: string) {
         undo: true,
         offerUndo: false,
       },
-      moves: movesOf(group),
+      moves,
       reads: [],
       reader,
       now,
-    }).pipe(matchUndo)
-  );
+    }).pipe(matchUndo(moves));
+  });
 }
 
 const readerOf = (props: typeof MailChangesProps.Type) => ({
@@ -823,10 +886,18 @@ export const MailChanges = Html.component({
     seq: Schema.Number,
     /** The change whose Undo was clicked before its answer came. */
     undoEarly: Schema.NullOr(Schema.Number),
+    /** The moves made, oldest first, for a list whose refresh fails (`madeSince`). */
+    made: Schema.Array(MadeMoves),
+    /** The conversations of the last change, when it failed: the selection it was made on comes back. */
+    failed: Schema.Array(Schema.String),
   }),
   message: MailChangesMessage,
   shares: {
-    value: ({ model }) => ({ notices: model.notices }),
+    value: ({ model }) => ({
+      notices: model.notices,
+      made: model.made,
+      failed: model.failed,
+    }),
     receives: [
       "RequestedChange",
       "PostedNotice",
@@ -835,15 +906,16 @@ export const MailChanges = Html.component({
     ],
   },
   // Back and forward bring back no notices: their changes are long done.
-  restore: (model) => ({ ...model, notices: [] }),
+  restore: (model) => ({ ...model, notices: [], failed: [] }),
 }).make({
-  init: () => ({ notices: [], seq: 0, undoEarly: null }),
+  init: () => ({ notices: [], seq: 0, undoEarly: null, made: [], failed: [] }),
   update: {
     RequestedChange: ($, request) => {
       const seq = $.model.seq + 1;
 
       return $.evolve({
         seq,
+        failed: [],
         notices: (list) =>
           request.done
             ? withNotice(list, {
@@ -870,6 +942,7 @@ export const MailChanges = Html.component({
               MailChangesMessage.FailedChange({
                 seq,
                 message: error.message,
+                conversationIds: request.action.conversationIds,
                 closed: request.closed,
               }),
           })
@@ -898,23 +971,33 @@ export const MailChanges = Html.component({
         ? [NavigateMail.make({ to, replace: true })]
         : ([] as const);
 
+      const made = withMade($.model.made, {
+        at: result.at,
+        moves: request.moves.filter((move) =>
+          result.places.some(
+            (place) => place.from === move.conversationId && place.left
+          )
+        ),
+      });
+
       if ($.model.undoEarly === seq) {
         const undo = undoOf(request, result);
 
         return undo && result.updatedCount > 0
           ? $.evolve({
+              made,
               notices: (list) => withoutNotice(list, seq),
               undoEarly: null,
             }).run(
               ...undoCommands(undo, readerOf($.props), stampOf($.props)),
               ...go
             )
-          : $.evolve({ undoEarly: null }).run(...go);
+          : $.evolve({ made, undoEarly: null }).run(...go);
       }
 
       const notice = $.model.notices.find((item) => item.seq === seq);
 
-      if (!notice) return $.run(...go);
+      if (!notice) return $.evolve({ made }).run(...go);
 
       if (result.updatedCount === 0) {
         return $.evolve({
@@ -932,11 +1015,15 @@ export const MailChanges = Html.component({
       const partly = result.updatedCount < request.requested;
 
       return $.evolve({
+        made,
         notices: (list) =>
           withNotice(list, {
             ...notice,
             text: partly
-              ? request.done.replace(/^\d+/u, String(result.updatedCount))
+              ? request.done.replace(
+                  /^\d+ conversations?/u,
+                  conversationsText(result.updatedCount)
+                )
               : notice.text,
             tone: partly ? "warn" : "ok",
             undo: undoOf(request, result),
@@ -944,11 +1031,12 @@ export const MailChanges = Html.component({
           }),
       }).run(...go);
     },
-    FailedChange: ($, { seq, message, closed }) => {
+    FailedChange: ($, { seq, message, conversationIds, closed }) => {
       const here = locationOf(parseMailRoute($.props.path, $.props.search));
 
       const step = $.evolve({
         undoEarly: null,
+        failed: conversationIds,
         notices: (list) =>
           withNotice(list, {
             seq,
@@ -977,6 +1065,8 @@ export const MailChanges = Html.component({
           )
         : step;
     },
+    SucceededUndo: ($, made) =>
+      $.evolve({ made: (list) => withMade(list, made) }),
     FailedUndo: ($, { message }) => {
       const seq = $.model.seq + 1;
 
@@ -1020,7 +1110,7 @@ export const MailChanges = Html.component({
         ? $.evolve({ notices: (list) => withoutNotice(list, seq) })
         : $.model,
   },
-  // A notice goes after a while; one with Undo stays longer.
+  // A notice goes after a while; one with Undo, or that says what went wrong, stays longer.
   subscriptions: ({ model }) =>
     model.notices.flatMap((notice) =>
       notice.pending
@@ -1029,7 +1119,11 @@ export const MailChanges = Html.component({
             Subscription.make(`notice-${notice.seq}`, notice.seq, (seq) =>
               Stream.fromEffect(
                 Effect.as(
-                  Effect.sleep(notice.undo ? "8 seconds" : "5 seconds"),
+                  Effect.sleep(
+                    notice.undo || notice.tone === "error"
+                      ? "8 seconds"
+                      : "5 seconds"
+                  ),
                   MailChangesMessage.ExpiredNotice({ seq })
                 )
               )

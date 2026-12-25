@@ -12,7 +12,8 @@ import { Route } from "effect/ui";
  * phone's mailbox sheet,
  * `original` the message whose original is shown, `preview` the attachment
  * shown (`<message id>/<attachment id>`), `panel` the reader's side panel,
- * `organize` the open "Folders" dialog, `compose` the composer.
+ * `organize` the open "Folders" dialog, `safety` a dialog about a message's
+ * sender (`block/<message id>`, sender-safety.ts), `compose` the composer.
  */
 const searchFields = {
   q: Schema.optional(Schema.String),
@@ -26,6 +27,7 @@ const searchFields = {
   preview: Schema.optional(Schema.String),
   panel: Schema.optional(Schema.String),
   organize: Schema.optional(Schema.Literal("folders")),
+  safety: Schema.optional(Schema.String),
 };
 
 export const MailRoute = Route.union({
@@ -163,6 +165,8 @@ function cleanSearch(search: MailSearch) {
   if (search.panel) out.panel = search.panel;
 
   if (search.organize) out.organize = search.organize;
+
+  if (search.safety) out.safety = search.safety;
 
   return out;
 }

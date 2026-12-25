@@ -1211,6 +1211,9 @@ describe("mail worker", () => {
       )
     ).toBe("alarm attachment");
     expect(forwardedBodyText).toContain("Outbound alarm body");
+    expect(forwardedBodyText).toMatch(
+      /\nDate: \w{3}, \w{3} \d{1,2}, \d{4} at \d{1,2}:\d{2} [AP]M \(UTC\)\n/u
+    );
 
     const contextResponse = await worker.fetch(
       new Request(

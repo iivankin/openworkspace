@@ -261,7 +261,12 @@ export async function storeDraft(
 }
 
 function forbidden(c: Context<AppEnv>) {
-  return apiError(c, 403, "FORBIDDEN", "Send access is required");
+  return apiError(
+    c,
+    403,
+    "FORBIDDEN",
+    "You can read this mailbox but not send from it."
+  );
 }
 
 /**

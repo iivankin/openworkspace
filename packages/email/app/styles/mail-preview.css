@@ -127,6 +127,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+  color: var(--ink);
   text-align: center;
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -169,6 +170,7 @@
 }
 .pdf-find input:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .pdf-language {
   height: 30px;

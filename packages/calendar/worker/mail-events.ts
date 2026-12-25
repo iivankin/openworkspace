@@ -18,10 +18,10 @@ import {
   schemaEvent,
 } from "./mail-event-text.ts";
 import type { FoundEvent } from "./mail-event-text.ts";
-import { calendarFile, isCalendarPart, itipMethod } from "./mail-file.ts";
+import { calendarFile, isCalendarPart } from "./mail-file.ts";
 import { mailboxAccessOf, mailEventData } from "./mail.ts";
 import { calendars, events, mailEvents, preferences } from "./schema.ts";
-import { CalendarError, setUp } from "./store.ts";
+import { CalendarError, setUp, usableBy } from "./store.ts";
 
 /**
  * Appointments in plain mail (a booking confirmation, a doctor's visit, a
@@ -133,8 +133,9 @@ export async function findMailEvent(env: Env, event: ModuleEvent) {
     ? await calendarFile(env, { mailboxId: mailbox.id, messageId: email.id })
     : null;
 
-  // Invitations have their own card.
-  if (file && itipMethod(file.method) !== null) return;
+  // Invitations, and what answers them, aren't appointments to add: they
+  // have their own card.
+  if (file && file.method !== null && file.method !== "PUBLISH") return;
 
   const db = createDb(env.DB);
 
@@ -214,21 +215,21 @@ async function readable(
   return { db, row: row ?? null };
 }
 
-/** The event added from the message to one of the person's calendars, if one was. */
+/** The event added from the message, on a calendar the person may use, if one was. */
 async function addedEvent(
   db: ReturnType<typeof createDb>,
   actor: Actor,
   uid: string
 ) {
-  const own = db
+  const usable = db
     .select({ id: calendars.id })
     .from(calendars)
-    .where(eq(calendars.ownerUserId, actor.id));
+    .where(usableBy(db, actor.id));
 
   const [row] = await db
     .select({ id: events.id, start: events.startAt })
     .from(events)
-    .where(and(eq(events.uid, uid), inArray(events.calendarId, own)))
+    .where(and(eq(events.uid, uid), inArray(events.calendarId, usable)))
     .limit(1);
 
   return row ?? null;

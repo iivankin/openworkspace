@@ -51,11 +51,11 @@ let visitors = 0;
 function book(
   start: number,
   name = "Grace Guest",
-  email = "grace@example.net"
+  email = "grace@example.net",
+  path = page
 ) {
   const form = new URLSearchParams({
     slot: String(start),
-    tz: "UTC",
     name,
     email,
     notes: "",
@@ -64,7 +64,7 @@ function book(
 
   visitors += 1;
 
-  return worker.fetch(`${ORIGIN}${page}`, {
+  return worker.fetch(`${ORIGIN}${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
@@ -90,14 +90,6 @@ const bookings = async () =>
 beforeAll(async () => {
   cookie = await signIn();
   calendarId = await defaultCalendar(cookie);
-  expect(
-    (
-      await call(cookie, "/api/calendar/preferences", {
-        method: "PUT",
-        body: { handle: "admin" },
-      })
-    ).status
-  ).toBe(200);
 
   const created = await call<{ type: { url: string | null } }>(
     cookie,
@@ -708,7 +700,6 @@ describe("booking pages", () => {
       },
       body: new URLSearchParams({
         slot: String(next),
-        tz: "UTC",
         name: "Pia",
         email: "pia@example.net",
         notes: "",
@@ -737,6 +728,17 @@ describe("booking pages", () => {
       (await bookings()).find((item) => item.guestEmail === "nia@example.net"),
       "Nia's booking"
     );
+
+    const [path, token] = required(manage, "its address").split("/manage/");
+
+    const reschedule = async () =>
+      (
+        await worker.fetch(
+          `${ORIGIN}${path}/admin/intro?reschedule=${token}&tz=UTC`
+        )
+      ).text();
+
+    expect(await reschedule()).toContain("<span>30 min</span>");
 
     // The host gives it an hour, and has something at 14:50.
     expect(
@@ -771,6 +773,8 @@ describe("booking pages", () => {
       ).status
     ).toBe(201);
 
+    expect(await reschedule()).toContain("<span>60 min</span>");
+
     // 14:00 is open for half an hour, not for the hour it is.
     const moved = await worker.fetch(`${ORIGIN}${manage}/move`, {
       method: "POST",
@@ -793,7 +797,7 @@ describe("booking pages", () => {
     // 12:00 UTC is 9:00 PM in Tokyo.
     const start = day + 4 * DAY + 12 * HOUR;
 
-    const answer = await worker.fetch(`${ORIGIN}${page}`, {
+    const answer = await worker.fetch(`${ORIGIN}${page}?tz=Asia/Tokyo`, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
@@ -801,7 +805,6 @@ describe("booking pages", () => {
       },
       body: new URLSearchParams({
         slot: String(start),
-        tz: "Asia/Tokyo",
         name: "Kenji",
         email: "kenji@example.net",
         notes: "",
@@ -822,6 +825,355 @@ describe("booking pages", () => {
 
     expect(shown).toContain("9:00pm – 9:30pm");
     expect(shown).not.toContain("12:00pm");
+  });
+
+  it("mails the guest the time where they picked it", async () => {
+    const { mailboxId } = await ownMailbox(cookie);
+
+    const created = await call<{ type: { url: string | null } }>(
+      cookie,
+      "/api/calendar/booking-types",
+      {
+        method: "POST",
+        body: {
+          slug: "mailed",
+          title: "Mailed call",
+          description: "",
+          location: "",
+          duration: 30,
+          interval: 30,
+          bufferBefore: 0,
+          bufferAfter: 0,
+          notice: 0,
+          horizon: 30,
+          dailyCap: null,
+          weekly: Array.from({ length: 7 }, () => nineToFive),
+          overrides: {},
+          timeZone: "UTC",
+          calendarId,
+          mailboxId,
+          enabled: true,
+        },
+      }
+    );
+
+    expect(created.status).toBe(201);
+
+    const mailed = new URL(
+      required(created.body.type.url, "the type has a page")
+    ).pathname;
+
+    // 16:00 UTC is 1:00 the next day in Tokyo.
+    const start = day + 9 * DAY + 16 * HOUR;
+
+    const answer = await book(
+      start,
+      "Aiko",
+      "aiko@example.net",
+      `${mailed}?tz=Asia/Tokyo`
+    );
+
+    expect(answer.status).toBe(303);
+    await answer.arrayBuffer();
+
+    const weekday = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Tokyo",
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      // Mail names the year of a time that isn't in this one.
+      ...(new Date(start).getUTCFullYear() !== new Date().getUTCFullYear() && {
+        year: "numeric",
+      }),
+    }).format(start);
+
+    const there = `Mailed call, ${weekday}, 01:00 – 01:30 GMT+9`;
+
+    await eventually(
+      async () =>
+        (await sentSubjects(cookie, mailboxId)).includes(`Booked: ${there}`),
+      "the confirmation names the time in Tokyo"
+    );
+
+    // Rescheduling opens on the day it's on, there.
+    const location = required(
+      answer.headers.get("location"),
+      "a booking redirects to its page"
+    );
+
+    const shown = await (await worker.fetch(`${ORIGIN}${location}`)).text();
+
+    expect(shown).toContain(
+      `&amp;date=${new Date(start + 9 * HOUR).toISOString().slice(0, 10)}&amp;`
+    );
+
+    const booking = required(
+      (await bookings()).find((item) => item.guestEmail === "aiko@example.net"),
+      "the host has the booking"
+    );
+
+    // The host moves it on their calendar: an hour later, still named there.
+    const moved = await call(
+      cookie,
+      `/api/calendar/events/${required(booking.eventId, "it has an event")}`,
+      {
+        method: "PUT",
+        body: {
+          calendarId,
+          title: "Mailed call with Aiko",
+          start: start + HOUR,
+          end: start + 1.5 * HOUR,
+          allDay: false,
+          timeZone: "UTC",
+        },
+      }
+    );
+
+    expect(moved.status).toBe(200);
+
+    const later = `Mailed call, ${weekday}, 02:00 – 02:30 GMT+9`;
+
+    await eventually(
+      async () =>
+        (await sentSubjects(cookie, mailboxId)).includes(`Moved: ${later}`),
+      "the guest hears of the host's move as of their booking"
+    );
+
+    // Cancelling it themselves takes it off the guest's own calendar too.
+    const cancelled = await worker.fetch(
+      `${ORIGIN}${location.split("?")[0]}/cancel`,
+      { method: "POST", redirect: "manual" }
+    );
+
+    expect(cancelled.status).toBeLessThan(400);
+    await cancelled.arrayBuffer();
+    await eventually(
+      async () =>
+        (await sentSubjects(cookie, mailboxId)).includes(`Cancelled: ${later}`),
+      "the cancellation names it there too"
+    );
+  });
+
+  it("keeps the guest's day, zone and clock at the address a refused time leaves them at", async () => {
+    // 11:00 and 12:00 UTC are 20:00 and 21:00 in Tokyo.
+    const taken = day + 6 * DAY + 11 * HOUR;
+    const other = taken + HOUR;
+    const tokyo = "tz=Asia%2FTokyo&clock=24";
+
+    const read = async (path: string) =>
+      (await worker.fetch(`${ORIGIN}${path}`)).text();
+
+    /** Where a page's form for `slot` posts to. */
+    const actionOf = (html: string, slot: number) =>
+      required(
+        new RegExp(
+          `action="([^"]+)"><input type="hidden" name="slot" value="${slot}"`,
+          "u"
+        ).exec(html)?.[1],
+        "the page has a form for the time"
+      ).replaceAll("&amp;", "&");
+
+    /** The times of the picked day, as the guest reads them. */
+    const times = (html: string) =>
+      [...html.matchAll(/class="slot"[^>]*>([^<]+)</gu)].map(
+        ([, time]) => time
+      );
+
+    // Two guests have 20:00 open; both pick it.
+    const action = actionOf(
+      await read(`${page}?slot=${taken}&${tokyo}`),
+      taken
+    );
+
+    const mine = await book(other, "Yui", "yui@example.net");
+    const first = await book(taken, "Aoi", "aoi@example.net", action);
+    const second = await book(taken, "Ren", "ren@example.net", action);
+
+    expect([mine.status, first.status]).toEqual([303, 303]);
+    await Promise.all([mine.arrayBuffer(), first.arrayBuffer()]);
+    expect(await second.text()).toContain("This time was just taken.");
+    // 14:00 UTC, on the day they picked.
+    expect(times(await read(action))).toContain("23:00");
+
+    // The same for a booking moved to a time that's gone.
+    const token = required(
+      /\/manage\/([^?]+)/u.exec(mine.headers.get("location") ?? "")?.[1],
+      "a booking redirects to its page"
+    );
+
+    const days = `${page}?reschedule=${token}&date=${new Date(taken).toISOString().slice(0, 10)}&${tokyo}`;
+    const free = taken + 2 * HOUR;
+    const move = actionOf(await read(days), free);
+    await (await book(free, "Mei", "mei@example.net")).arrayBuffer();
+
+    const refused = await worker.fetch(`${ORIGIN}${move}`, {
+      method: "POST",
+      body: new URLSearchParams({ slot: String(free) }),
+      redirect: "manual",
+    });
+
+    expect(await refused.text()).toContain("This time was just taken.");
+
+    // Back there, or a reload, leads to the days.
+    const reloaded = await worker.fetch(`${ORIGIN}${move}`, {
+      redirect: "manual",
+    });
+
+    const again = await read(reloaded.headers.get("location") ?? "");
+    expect(again).toContain("Pick a new time.");
+    expect(times(again)).toContain("23:00");
+  });
+
+  it.each([
+    ["/book/Admin", "/book/admin"],
+    ["/book/admin/", "/book/admin"],
+    ["/book/Admin/Intro/?tz=UTC", "/book/admin/intro?tz=UTC"],
+    ["/book//admin//intro", "/book/admin/intro"],
+    ["/book/manage/To-Ken/", "/book/manage/To-Ken"],
+    ["/book/", "/book"],
+  ])("leads from %s to the page's own address", async (typed, address) => {
+    const response = await worker.fetch(`${ORIGIN}${typed}`, {
+      redirect: "manual",
+    });
+
+    await response.arrayBuffer();
+    expect([response.status, response.headers.get("location")]).toEqual([
+      302,
+      address,
+    ]);
+  });
+
+  it("links the web and mail addresses in a description, and nothing else", async () => {
+    const created = await call<{ type: { url: string | null } }>(
+      cookie,
+      "/api/calendar/booking-types",
+      {
+        method: "POST",
+        body: {
+          slug: "linked",
+          title: "Linked",
+          description: [
+            "Read https://example.org/a?b=1&c=2, first (or http://example.org/x).",
+            "Write to mailto:ada@example.org!",
+            'https://example.org/"onmouseover="alert(1) <script>alert(2)</script>',
+            "data:text/html,alert(3)",
+          ].join("\n"),
+          location: "",
+          duration: 30,
+          interval: 30,
+          bufferBefore: 0,
+          bufferAfter: 0,
+          notice: 0,
+          horizon: 30,
+          dailyCap: null,
+          weekly: Array.from({ length: 7 }, () => nineToFive),
+          overrides: {},
+          timeZone: "UTC",
+          calendarId,
+          mailboxId: null,
+          enabled: true,
+        },
+      }
+    );
+
+    const { pathname } = new URL(
+      required(created.body.type.url, "the page has an address")
+    );
+
+    const html = await (await worker.fetch(`${ORIGIN}${pathname}`)).text();
+    const about = /<p class="about">(.*?)<\/p>/su.exec(html)?.[1];
+    const rel = 'target="_blank" rel="noopener nofollow"';
+
+    expect(about?.split("\n")).toEqual([
+      `Read <a href="https://example.org/a?b=1&amp;c=2" ${rel}>https://example.org/a?b=1&amp;c=2</a>, first (or <a href="http://example.org/x" ${rel}>http://example.org/x</a>).`,
+      `Write to <a href="mailto:ada@example.org" ${rel}>mailto:ada@example.org</a>!`,
+      `<a href="https://example.org/" ${rel}>https://example.org/</a>&quot;onmouseover=&quot;alert(1) &lt;script&gt;alert(2)&lt;/script&gt;`,
+      "data:text/html,alert(3)",
+    ]);
+  });
+
+  it("names its event no longer than an event's title may be, so the host can change it", async () => {
+    const { body } = await call<{ types: BookingType[] }>(
+      cookie,
+      "/api/calendar/booking-types"
+    );
+
+    const {
+      id: _id,
+      url: _url,
+      ...input
+    } = required(
+      body.types.find((item) => item.slug === "intro"),
+      "the type"
+    );
+
+    const title = "Long ".repeat(39).trim();
+
+    const created = await call<{ type: { id: string; url: string | null } }>(
+      cookie,
+      "/api/calendar/booking-types",
+      { method: "POST", body: { ...input, slug: "long", title } }
+    );
+
+    expect(created.status).toBe(201);
+    const start = day + 12 * DAY + 9 * HOUR;
+
+    const booked = await book(
+      start,
+      "Grace Guest",
+      "long@example.net",
+      new URL(required(created.body.type.url, "its page")).pathname
+    );
+
+    expect(booked.status).toBe(303);
+    await booked.arrayBuffer();
+
+    const event = required(
+      (await occurrences(cookie, start, start + HOUR))[0],
+      "the booking's event"
+    );
+
+    expect(event.title).toBe(`${title} with`);
+
+    const changed = await call(
+      cookie,
+      `/api/calendar/events/${event.eventId}`,
+      {
+        method: "PUT",
+        body: {
+          calendarId,
+          title: event.title,
+          location: "Room 2",
+          start,
+          end: start + HOUR / 2,
+          allDay: false,
+          timeZone: "UTC",
+          mailboxId: (await ownMailbox(cookie)).mailboxId,
+        },
+      }
+    );
+
+    expect(changed.status).toBe(200);
+
+    // The tests after this one look for the only page.
+    expect(
+      (
+        await call(
+          cookie,
+          `/api/calendar/bookings/${required(event.booking, "a booking").id}`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          cookie,
+          `/api/calendar/booking-types/${created.body.type.id}`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(200);
   });
 
   it("finds no page for a type that is turned off", async () => {
@@ -968,7 +1320,6 @@ describe("booking pages on a hostname of their own", () => {
       },
       body: new URLSearchParams({
         slot: String(at(11)),
-        tz: "UTC",
         name: "Hedy",
         email: "hedy@example.net",
         notes: "",
@@ -1008,6 +1359,19 @@ describe("booking pages on a hostname of their own", () => {
     expect(moved.headers.get("location")).toBe(
       `https://${host}/admin/elsewhere?tz=UTC&clock=24`
     );
+  });
+
+  it("have one address each, on their own hostname", async () => {
+    const response = await worker.fetch(
+      `http://${host}/Admin/Elsewhere/?tz=UTC`,
+      { headers: own, redirect: "manual" }
+    );
+
+    await response.arrayBuffer();
+    expect([response.status, response.headers.get("location")]).toEqual([
+      302,
+      "/admin/elsewhere?tz=UTC",
+    ]);
   });
 
   it("serve nothing of the workspace", async () => {

@@ -221,6 +221,7 @@ export async function runCreate(options: CreateOptions, deps: CreateDeps) {
         account,
         primary: mail.domains[0] ?? "",
         mail: modules.includes("email"),
+        calendar: modules.includes("calendar"),
         alchemy,
         profile: credentials.profile,
       },
@@ -1207,6 +1208,8 @@ async function deploy(
     primary: string;
     /** The mail module is installed: mail can be brought over. */
     mail: boolean;
+    /** So is the calendar: calendars can be. */
+    calendar: boolean;
     profile: string;
     alchemy: ProjectAlchemy;
   },
@@ -1232,7 +1235,7 @@ async function deploy(
 
   const migrating = () =>
     ui.note(
-      "bunx @open-workspace/create import --help   # bring people, teams, SSO apps and mail into the workspace",
+      "bunx @open-workspace/create import --help   # bring people, teams, SSO apps, mail and calendars into the workspace",
       "Migrating?"
     );
 
@@ -1326,7 +1329,10 @@ Then invite your team in Administration → People.`,
 
   if (deps.interactive) {
     try {
-      await migrationGuide(ui, url, target.primary, target.mail);
+      await migrationGuide(ui, url, target.primary, {
+        mail: target.mail,
+        calendar: target.calendar,
+      });
     } catch (error) {
       if (!(error instanceof Cancelled)) throw error;
     }

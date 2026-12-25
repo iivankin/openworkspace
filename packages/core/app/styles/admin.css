@@ -42,8 +42,10 @@
   width: 18px;
   height: 18px;
 }
-.dlg-notes {
-  width: min(600px, 100%);
+@media (min-width: 761px) {
+  .dlg-notes {
+    width: min(600px, 100%);
+  }
 }
 .release-notes {
   display: grid;
@@ -206,6 +208,8 @@
 :where(.admin-page) .card3 > header small {
   color: var(--ink-2);
   font-size: 13.5px;
+  /* A long address wraps instead of running under Edit. */
+  overflow-wrap: anywhere;
 }
 .card-empty {
   padding: 14px 18px;
@@ -464,6 +468,9 @@
   flex-wrap: wrap;
   gap: 4px;
 }
+.scope-chips .chip {
+  white-space: normal;
+}
 .chip-quiet {
   background: var(--tint);
   color: var(--ink-2);
@@ -481,7 +488,6 @@
 }
 .logo-preview .brand-mark {
   border-radius: 14px;
-  object-fit: cover;
 }
 .file-button {
   position: relative;
@@ -503,10 +509,12 @@
 @media (max-width: 760px) {
   .ph-row {
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
+    margin-bottom: 16px;
   }
+  .ph-row .ph,
   .ph-row > .btn {
-    margin: 0 0 14px;
+    margin: 0;
   }
   /* Clear of the tab bar when it is scrolled to. */
   .access-link {
@@ -528,7 +536,7 @@
   }
   .connected-app > header > .chip,
   .connected-app > header > .link {
-    margin-left: 42px;
+    margin-left: 50px;
   }
   .connected-app > header > .chip + .link {
     margin-left: 0;

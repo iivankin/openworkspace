@@ -1,9 +1,14 @@
 /** Folders & AI sorting → Folders: custom folders and the one folder order. */
-import { ConfirmDialog, Icon } from "@open-workspace/core/ui";
+import {
+  ConfirmDialog,
+  Icon,
+  LoadFailed,
+  RefetchQuery,
+} from "@open-workspace/core/ui";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   ArrowDown,
   ArrowUp,
@@ -73,7 +78,10 @@ function folderGlyph(folder: Pick<MailFolder, "kind" | "systemType">) {
 
 /* Folders ------------------------------------------------------------ */
 
+const RetryFolders = RefetchQuery("mail/RetryFolders", GetFolders);
+
 export const FoldersTabMessage = UiSchema.TaggedEnum({
+  ClickedRetry: {},
   UpdatedNewName: { value: Schema.String },
   SubmittedNewFolder: {},
   SucceededCreateFolder: {},
@@ -96,6 +104,9 @@ export const FoldersTabMessage = UiSchema.TaggedEnum({
 export const FoldersTabEvents = UiSchema.TaggedEnum({
   DeletedFolder: { folderId: Schema.String },
 });
+
+/** Each folder's Rename button, which takes focus back when its form closes. */
+const RenameButton = Html.ref("RenameFolderButton", "button");
 
 export const FoldersTabNoDeps = Html.component({
   name: "FoldersTab",
@@ -132,6 +143,7 @@ export const FoldersTabNoDeps = Html.component({
     notice: null,
   }),
   update: {
+    ClickedRetry: ($) => $.run(RetryFolders.make()),
     UpdatedNewName: ($, { value }) => $.evolve({ newName: value }),
     SubmittedNewFolder: ($) => {
       const name = $.model.newName.trim();
@@ -187,7 +199,15 @@ export const FoldersTabNoDeps = Html.component({
         )
       );
     },
-    ClickedCancelRename: ($) => $.evolve({ renaming: null }),
+    ClickedCancelRename: ($) =>
+      $.model.renaming === null
+        ? $.model
+        : $.evolve({ renaming: null }).run(
+            HtmlCommand.focus(
+              RenameButton.at($.model.renaming.folderId),
+              () => Component.noop
+            )
+          ),
     SucceededRenameFolder: ($) =>
       $.evolve({
         busy: false,
@@ -312,10 +332,12 @@ export const FoldersTabNoDeps = Html.component({
       AsyncResult.isInitial(folders)
         ? h.div.class("mx-skel")
         : known === null
-          ? h.p
-              .class("mx-tab-error")
-              .attr("role", "alert")
-              .children("Folders couldn't be loaded.")
+          ? LoadFailed(
+              h,
+              "folders",
+              undefined,
+              FoldersTabMessage.ClickedRetry()
+            )
           : h.ol
               .class("mx-org-list")
               .attr("aria-label", "Folders")
@@ -330,6 +352,15 @@ export const FoldersTabNoDeps = Html.component({
                             .class("mx-org-rename")
                             .attr("novalidate", "")
                             .on("submit", FoldersTabMessage.SubmittedRename())
+                            // Escape gives up the new name, not the dialog.
+                            .on(
+                              "keydown",
+                              ({ key }) =>
+                                key === "Escape"
+                                  ? FoldersTabMessage.ClickedCancelRename()
+                                  : undefined,
+                              { preventDefault: true }
+                            )
                             .children(
                               h.input
                                 .class("input")
@@ -382,6 +413,7 @@ export const FoldersTabNoDeps = Html.component({
                                 ? [
                                     h.button
                                       .key("rename")
+                                      .ref(RenameButton.at(folder.id))
                                       .class("mx-icon-btn")
                                       .attrs({
                                         type: "button",

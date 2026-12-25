@@ -18,6 +18,7 @@ export const PushDeviceStatus = Schema.Literals([
 export type PushDeviceStatus = typeof PushDeviceStatus.Type;
 
 const SERVICE_WORKER_READY_TIMEOUT_MS = 10_000;
+const SUBSCRIBE_TIMEOUT_MS = 20_000;
 
 /** Set when the person turned this device's notifications off, so the app doesn't offer them again. */
 const TURNED_OFF_KEY = "openworkspace-push-off";
@@ -205,6 +206,15 @@ export class PushDevice extends Context.Service<
             found.pushManager.subscribe({
               userVisibleOnly: true,
               applicationServerKey: key,
+            })
+          ).pipe(
+            // The browser waits for its maker's push service without an end.
+            Effect.timeoutOrElse({
+              duration: SUBSCRIBE_TIMEOUT_MS,
+              orElse: () =>
+                fail(
+                  "The browser's notification service didn't answer. Check your connection and try again."
+                ),
             })
           );
         });

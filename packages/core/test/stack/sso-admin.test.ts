@@ -223,6 +223,92 @@ describe("identity provider details for administrators", () => {
     });
   });
 
+  it("shows a page to a browser whose app is unknown or turned off, and its error to an app", async () => {
+    const { clientId } = await json(
+      await admin("/api/admin/oidc-clients", {
+        method: "POST",
+        body: {
+          name: "Turned off",
+          clientType: "public",
+          accessTeams: [],
+          redirectUris: ["https://off.example.test/callback"],
+          postLogoutRedirectUris: [],
+          allowedOrigins: [],
+          allowedScopes: ["openid"],
+          trusted: false,
+          enabled: false,
+        },
+      }),
+      z.object({ clientId: z.string() })
+    );
+
+    const query = new URLSearchParams({
+      response_type: "code",
+      redirect_uri: "https://off.example.test/callback",
+      state: "<script>alert(1)</script>",
+    }).toString();
+
+    const signInPath = (id: string) =>
+      `/oauth/authorize?client_id=${encodeURIComponent(id)}&${query}`;
+
+    const open = (path: string, accept: string) =>
+      worker.fetch(
+        new Request(`${issuer}${path}`, {
+          headers: { cookie, accept },
+          redirect: "manual",
+        })
+      );
+
+    const pages = await Promise.all(
+      [
+        signInPath(clientId),
+        signInPath("<img src=x>"),
+        "/saml/launch/saml_unknown",
+      ].map((path) => open(path, "text/html,application/xhtml+xml,*/*;q=0.8"))
+    );
+
+    for (const page of pages) {
+      expect(page.status).toBe(400);
+      expect(page.headers.get("location")).toBeNull();
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(page.headers.get("cache-control")).toBe("no-store");
+    }
+
+    for (const text of await Promise.all(pages.map((page) => page.text()))) {
+      expect(text).toContain("This app isn't available");
+      // Nothing of the request is on it.
+      expect(text).not.toContain("off.example.test");
+      expect(text).not.toContain("<script");
+      expect(text).not.toContain("<img");
+    }
+
+    const called = await open(signInPath(clientId), "application/json");
+    expect(called.status).toBe(400);
+    expect(await called.json()).toEqual({
+      error: "invalid_request",
+      error_description: "Unknown OIDC client",
+    });
+
+    // Other endpoints answer in JSON whatever is accepted.
+    const token = await worker.fetch(
+      new Request(`${issuer}/oauth/token`, {
+        method: "POST",
+        headers: {
+          accept: "text/html",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: "none",
+        }),
+      })
+    );
+
+    expect(token.status).toBeGreaterThanOrEqual(400);
+    expect(await token.json()).toHaveProperty("error");
+  });
+
   it("lists the OIDC endpoints and the SAML certificate fingerprint", async () => {
     const state = await json(
       await admin("/api/admin/state"),

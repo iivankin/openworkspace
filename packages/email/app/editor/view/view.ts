@@ -65,7 +65,8 @@ export type ViewOptions = {
   readonly onSubmit?: () => void;
 };
 
-const isMac =
+/** Its Mod key is Cmd, elsewhere Ctrl. */
+export const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad|iPod/u.test(navigator.platform || navigator.userAgent);
 
@@ -91,6 +92,8 @@ export class EditorView {
   private readonly cleanups: (() => void)[] = [];
   private renderPending = false;
   private pointerFocus = false;
+  /** An image or card is being pressed. */
+  private pressedAtom = false;
   /** The DOM selection as we last wrote it, so reading it back doesn't undo an AllSelection or NodeSelection. */
   private written: {
     an: globalThis.Node | null;
@@ -142,11 +145,17 @@ export class EditorView {
     this.listen(root, "copy", (e) => this.onCopy(e, false));
     this.listen(root, "cut", (e) => this.onCopy(e, true));
     this.listen(root, "dragstart", (e) => this.onDragStart(e));
-    this.listen(root, "dragover", (e) => {
+    // On the whole surface, which is the drop target (rich-text-editor.ts).
+    this.listen(host, "dragover", (e) => {
       if (!this.options.readonly) e.preventDefault();
     });
-    this.listen(root, "drop", (e) => this.onDrop(e));
+    this.listen(host, "drop", (e) => this.onDrop(e));
     this.listen(root, "mousedown", (e) => this.onMouseDown(e));
+    // Safari takes the focus out of the text for a press on an image.
+    this.listen(this.doc, "mouseup", () => {
+      if (this.pressedAtom) this.focusRoot();
+      this.pressedAtom = false;
+    });
     this.listen(root, "focus", () => {
       if (!this.pointerFocus) this.writeSelection(true);
       this.pointerFocus = false;
@@ -267,7 +276,11 @@ export class EditorView {
 
     this.render(state, false);
 
-    if (tr?.getMeta("scrollIntoView") || tr?.docChanged) this.scrollIntoView();
+    if (!tr?.getMeta("scrollIntoView") && !tr?.docChanged) return;
+    this.scrollIntoView();
+
+    // Not for an upload settling while the person reads on above.
+    if (tr.getMeta("addToHistory") !== false) this.scrollPaneToText();
   }
 
   private render(state: EditorState, force: boolean, forceAtoms = false) {
@@ -624,24 +637,29 @@ export class EditorView {
     this.scrollIntoView();
   }
 
+  /** Where the selection is drawn; an empty line has only its element's box. */
+  private caretRect() {
+    const selection = this.doc.getSelection();
+
+    if (!selection || !selection.rangeCount) return null;
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+
+    if (rect.top !== 0 || rect.bottom !== 0) return rect;
+    const node = selection.focusNode;
+
+    // SAFETY: nodeType 1 is an Element.
+    const el =
+      node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+
+    return el?.getBoundingClientRect() ?? null;
+  }
+
   /** Scrolls the nearest scrolling ancestor so the caret is visible (not the page). */
   scrollIntoView() {
     if (!this.root.isConnected || this.doc.activeElement !== this.root) return;
-    const selection = this.doc.getSelection();
+    const rect = this.caretRect();
 
-    if (!selection || !selection.rangeCount) return;
-    let rect = selection.getRangeAt(0).getBoundingClientRect();
-
-    if (!rect || (rect.top === 0 && rect.bottom === 0)) {
-      const node = selection.focusNode;
-
-      // SAFETY: nodeType 1 is an Element.
-      const el =
-        node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
-
-      if (!el) return;
-      rect = el.getBoundingClientRect();
-    }
+    if (!rect) return;
 
     const surface =
       this.root.closest<HTMLElement>("[data-composer-editor-surface]") ??
@@ -662,6 +680,35 @@ export class EditorView {
       surface.scrollTop += rect.bottom - bottom + margin;
     } else if (rect.top < box.top + margin) {
       surface.scrollTop -= box.top + margin - rect.top;
+    }
+  }
+
+  /**
+   * An edit brings the text back into sight in what it scrolls in (the
+   * reader, a compose window too short for all of it).
+   */
+  private scrollPaneToText() {
+    const surface = this.root.closest<HTMLElement>(
+      "[data-composer-editor-surface]"
+    );
+
+    const pane = surface && scrollParent(surface);
+
+    if (!pane || this.doc.activeElement !== this.root) return;
+    const rect = this.caretRect();
+
+    if (!rect) return;
+    const shown = pane.getBoundingClientRect();
+    // What stays over its edges (the reader's bar, Send) is its scroll padding.
+    const style = getComputedStyle(pane);
+    // "auto" is none.
+    const pixels = (value: string) => Number(value.replace("px", "")) || 0;
+
+    if (
+      rect.top < shown.top + pixels(style.scrollPaddingTop) ||
+      rect.bottom > shown.bottom - pixels(style.scrollPaddingBottom)
+    ) {
+      surface.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -1307,30 +1354,35 @@ export class EditorView {
   // -------------------------------------------------------------------------
   // Mouse, clipboard, drag and drop
 
-  private onMouseDown(event: MouseEvent) {
-    if (isInsideControl(event.target)) return;
+  /** The image or card an event is on, if any. */
+  private atomAt(event: MouseEvent) {
+    if (isInsideControl(event.target)) return null;
     // SAFETY: a mouse event in the editor targets a node in it.
     let target = event.target as globalThis.Node | null;
 
     while (target && target !== this.root) {
-      const desc = descs.get(target);
-
-      if (desc?.kind === "atom") {
-        const pos = this.posAtDom(target, 0);
-
-        if (pos !== null && !this.options.readonly) {
-          // A click on an image or card selects it (dragging still works).
-          this.engine.selectNode(pos);
-
-          if (this.doc.activeElement !== this.root) {
-            this.root.focus({ preventScroll: true });
-          }
-        }
-
-        return;
-      }
-
+      if (descs.get(target)?.kind === "atom") return target;
       target = target.parentNode;
+    }
+
+    return null;
+  }
+
+  private focusRoot() {
+    if (this.doc.activeElement !== this.root) {
+      this.root.focus({ preventScroll: true });
+    }
+  }
+
+  private onMouseDown(event: MouseEvent) {
+    const atom = this.atomAt(event);
+    const pos = atom && this.posAtDom(atom, 0);
+    this.pressedAtom = pos !== null && !this.options.readonly;
+
+    if (pos !== null && !this.options.readonly) {
+      // A click on an image or card selects it (dragging still works).
+      this.engine.selectNode(pos);
+      this.focusRoot();
     }
   }
 
@@ -1458,8 +1510,6 @@ export class EditorView {
 
     if (files.length) {
       engine.files(files, nearestTextPos(state.doc, at));
-      // Taken here, where they fell: the composer around doesn't add them too.
-      event.stopPropagation();
 
       return;
     }

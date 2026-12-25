@@ -40,6 +40,8 @@ export const ReaderMessage = UiSchema.TaggedEnum({
   ClickedMessageDetails: { id: Schema.String },
   ClickedToggleQuote: { id: Schema.String },
   ClickedLoadOlder: {},
+  /** Loads a conversation that couldn't be opened again. */
+  ClickedRetry: {},
   ClickedAct: { act: ConversationAct },
   ClickedClose: {},
   ClickedStep: { direction: Schema.Literals(["previous", "next"]) },

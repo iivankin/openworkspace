@@ -67,6 +67,7 @@ const mail: ClientModule = {
     "preview",
     "panel",
     "organize",
+    "safety",
     "compose",
     // Settings → Sorting rules, AI sorting and Blocked senders: the mailbox shown.
     "mailbox",

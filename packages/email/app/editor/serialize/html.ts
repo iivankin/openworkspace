@@ -4,7 +4,9 @@
  * (spec §1.12), without touching a DOM. Marks open outermost-first (link,
  * bold, italic, underline) and adjacent inline nodes sharing a mark share
  * one element. `sentHtml` is the same walk with the atoms replaced the way
- * `composerContent` did (spec §1.3).
+ * `composerContent` did (spec §1.3), and with what the editor
+ * shows by its stylesheet or by `dir="auto"` written out: a mail program has
+ * neither.
  */
 import type { Fragment, Mark, Node, TextNode } from "../model/node.ts";
 
@@ -31,6 +33,45 @@ const attrs = (
 
 /** How atoms render; the editor HTML keeps their references, the sent HTML resolves them. */
 export type AtomRenderer = (node: Node) => string;
+
+/** Inline styles for what only the editor's stylesheet (editor.css) draws. */
+type Looks = {
+  readonly table: string;
+  readonly cell: string;
+  /** In a list item or a table's cell. */
+  readonly innerParagraph: string | null;
+  /**
+   * Whether a paragraph says what the editor shows of it: an empty one's
+   * line, spaces typed in a row, and that it reads from the right.
+   */
+  readonly asShown: boolean;
+};
+
+const NO_LOOKS: Looks = {
+  table: "",
+  cell: "",
+  innerParagraph: null,
+  asShown: false,
+};
+
+const SENT_LOOKS: Looks = {
+  table: "border-collapse: collapse; ",
+  cell: "border: 1px solid #d5d9e2; padding: 4px 8px; vertical-align: top;",
+  innerParagraph: "margin: 0;",
+  asShown: true,
+};
+
+/** A picture no wider than the message, as in the editor. */
+const IMAGE = "max-width: 100%; height: auto;";
+
+const FIRST_LETTER = /\p{L}/u;
+
+const RIGHT_TO_LEFT =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+/** Whether the text reads from the right, by its first letter, as `dir="auto"` in the editor tells. */
+const fromRight = (text: string) =>
+  RIGHT_TO_LEFT.test(FIRST_LETTER.exec(text)?.[0] ?? "");
 
 export const editorAtom: AtomRenderer = (node) => {
   if (node.type === "composerAsset") {
@@ -87,7 +128,7 @@ const MARK_CLOSE = {
 } as const;
 
 /** Tiptap's table colgroup and width style (createColGroup, cellMinWidth 25). */
-function tableOpen(node: Node) {
+function tableOpen(node: Node, looks: Looks) {
   const row = node.firstChild;
   let total = 0;
   let fixed = true;
@@ -115,10 +156,10 @@ function tableOpen(node: Node) {
 
   const style = fixed ? `width: ${total}px;` : `min-width: ${total}px;`;
 
-  return `<table style="${style}"><colgroup>${cols.join("")}</colgroup><tbody>`;
+  return `<table style="${looks.table}${style}"><colgroup>${cols.join("")}</colgroup><tbody>`;
 }
 
-function cellOpen(node: Node) {
+function cellOpen(node: Node, looks: Looks) {
   const tag = node.type === "tableHeader" ? "th" : "td";
   const colspan = Number(node.attr("colspan") ?? 1);
   const rowspan = Number(node.attr("rowspan") ?? 1);
@@ -132,18 +173,32 @@ function cellOpen(node: Node) {
     ["colwidth", colwidth ? colwidth.join(",") : null],
     [
       "style",
-      align === "left" || align === "right" || align === "center"
-        ? `text-align: ${align};`
-        : null,
+      [
+        looks.cell,
+        align === "left" || align === "right" || align === "center"
+          ? `text-align: ${align};`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
     ],
   ])}>`;
 }
 
-function serializeNode(node: Node, atom: AtomRenderer) {
+function serializeNode(
+  node: Node,
+  atom: AtomRenderer,
+  looks: Looks,
+  inside: boolean
+) {
   switch (node.type) {
     case "text": {
       // SAFETY: only TextNode has the type "text".
-      return escapeText((node as TextNode).text);
+      const { text } = node as TextNode;
+
+      return escapeText(
+        looks.asShown ? text.replaceAll(/ (?= )/gu, "\u00A0") : text
+      );
     }
 
     case "hardBreak": {
@@ -156,15 +211,21 @@ function serializeNode(node: Node, atom: AtomRenderer) {
     }
 
     case "paragraph": {
-      return `<p>${serializeFragment(node.content, atom)}</p>`;
+      const { asShown, innerParagraph } = looks;
+      const content = serializeFragment(node.content, atom, looks);
+
+      return `<p${attrs([
+        ["dir", asShown && fromRight(node.textContent) ? "rtl" : null],
+        ["style", inside ? innerParagraph : null],
+      ])}>${asShown && content === "" ? "<br>" : content}</p>`;
     }
 
     case "blockquote": {
-      return `<blockquote>${serializeFragment(node.content, atom)}</blockquote>`;
+      return `<blockquote>${serializeFragment(node.content, atom, looks)}</blockquote>`;
     }
 
     case "bulletList": {
-      return `<ul>${serializeFragment(node.content, atom)}</ul>`;
+      return `<ul>${serializeFragment(node.content, atom, looks)}</ul>`;
     }
 
     case "orderedList": {
@@ -174,28 +235,28 @@ function serializeNode(node: Node, atom: AtomRenderer) {
       return `<ol${attrs([
         ["start", start === 1 ? null : String(start)],
         ["type", type && type !== "1" ? String(type) : null],
-      ])}>${serializeFragment(node.content, atom)}</ol>`;
+      ])}>${serializeFragment(node.content, atom, looks)}</ol>`;
     }
 
     case "listItem": {
-      return `<li>${serializeFragment(node.content, atom)}</li>`;
+      return `<li>${serializeFragment(node.content, atom, looks, true)}</li>`;
     }
 
     case "table": {
-      return `${tableOpen(node)}${serializeFragment(node.content, atom)}</tbody></table>`;
+      return `${tableOpen(node, looks)}${serializeFragment(node.content, atom, looks)}</tbody></table>`;
     }
 
     case "tableRow": {
-      return `<tr>${serializeFragment(node.content, atom)}</tr>`;
+      return `<tr>${serializeFragment(node.content, atom, looks)}</tr>`;
     }
 
     case "tableCell":
     case "tableHeader": {
-      return `${cellOpen(node)}${serializeFragment(node.content, atom)}</${node.type === "tableHeader" ? "th" : "td"}>`;
+      return `${cellOpen(node, looks)}${serializeFragment(node.content, atom, looks, true)}</${node.type === "tableHeader" ? "th" : "td"}>`;
     }
 
     case "doc": {
-      return serializeFragment(node.content, atom);
+      return serializeFragment(node.content, atom, looks);
     }
 
     default: {
@@ -208,7 +269,9 @@ function serializeNode(node: Node, atom: AtomRenderer) {
 
 export function serializeFragment(
   fragment: Fragment,
-  atom: AtomRenderer = editorAtom
+  atom: AtomRenderer = editorAtom,
+  looks: Looks = NO_LOOKS,
+  inside = false
 ) {
   let out = "";
   const active: Mark[] = [];
@@ -233,7 +296,7 @@ export function serializeFragment(
       }
     }
 
-    out += serializeNode(node, atom);
+    out += serializeNode(node, atom, looks, inside);
   });
 
   for (const closed of active.splice(0).reverse()) {
@@ -288,7 +351,7 @@ export function sentHtml(doc: Node, assets: SentAssets) {
   const linkedAssetIds: string[] = [];
   const storedImages: StoredImageRef[] = [];
 
-  const bodyHtml = serializeFragment(doc.content, (node) => {
+  const renderAtom: AtomRenderer = (node) => {
     if (node.type === "storedImage") {
       const alt = String(node.attr("alt") ?? "");
       const contentId = String(node.attr("contentId") ?? "");
@@ -301,6 +364,7 @@ export function sentHtml(doc: Node, assets: SentAssets) {
         ["alt", alt],
         ["title", alt],
         ["src", `cid:${contentId}`],
+        ["style", IMAGE],
       ])}>`;
     }
 
@@ -324,11 +388,14 @@ export function sentHtml(doc: Node, assets: SentAssets) {
         ["src", `cid:${asset.contentId}`],
         ["alt", asset.filename],
         ["title", asset.filename],
+        ["style", IMAGE],
       ])}>`;
     }
 
     return "";
-  });
+  };
+
+  const bodyHtml = serializeFragment(doc.content, renderAtom, SENT_LOOKS);
 
   return { bodyHtml, inlineAssetIds, linkedAssetIds, storedImages };
 }

@@ -124,6 +124,8 @@ export const OutboxMessage = UiSchema.TaggedEnum({
     notice: Schema.NullOr(
       Schema.Struct({ title: Schema.String, description: Schema.String })
     ),
+    /** Refused as signed out: the sign-in page that comes up says so. */
+    signedOut: Schema.Boolean,
   },
   FinishedSend: {
     draftId: Schema.String,
@@ -143,6 +145,18 @@ export const OutboxMessage = UiSchema.TaggedEnum({
 
 export type OutboxMessage = typeof OutboxMessage.Type;
 
+const UNCONFIRMED =
+  "Delivery could not be confirmed. Check Sent before sending again.";
+
+const NOT_SENT = "The message was not sent.";
+
+/** What says where the message is, when its send failed after its composer went. */
+const SendNotice = Schema.Struct({
+  title: Schema.String,
+  /** It may have been sent (its draft is then gone, and can't be saved). */
+  uncertain: Schema.Boolean,
+});
+
 /**
  * Saves a draft. `notice` is set for the draft a failed send left behind,
  * whose composer is gone: the toast says where the message is.
@@ -154,7 +168,7 @@ export class SaveOutboxDraft extends Command.Service<SaveOutboxDraft>()(
       ...draftWrite,
       body: DraftBody,
       edits: Schema.Number,
-      notice: Schema.NullOr(Schema.String),
+      notice: Schema.NullOr(SendNotice),
       keepalive: Schema.Boolean,
     },
     success: OutboxMessage,
@@ -178,9 +192,10 @@ export class SaveOutboxDraft extends Command.Service<SaveOutboxDraft>()(
                   args.notice === null
                     ? null
                     : {
-                        title: args.notice,
+                        title: args.notice.title,
                         description: "Message saved in Drafts.",
                       },
+                signedOut: false,
               }),
             onFailure: ({ failure, unconfirmed }) => {
               const changed = failure.code === "DRAFT_CHANGED";
@@ -201,9 +216,13 @@ export class SaveOutboxDraft extends Command.Service<SaveOutboxDraft>()(
                   args.notice === null
                     ? null
                     : {
-                        title: args.notice,
-                        description: `Could not save the draft: ${failure.message}`,
+                        title: args.notice.title,
+                        description:
+                          args.notice.uncertain || changed
+                            ? UNCONFIRMED
+                            : `Could not save the draft: ${failure.message}`,
                       },
+                signedOut: failure.code === "UNAUTHORIZED",
               });
             },
           })
@@ -212,21 +231,19 @@ export class SaveOutboxDraft extends Command.Service<SaveOutboxDraft>()(
   );
 }
 
-const UNCONFIRMED =
-  "Delivery could not be confirmed. Check Sent before sending again.";
-
-const NOT_SENT = "The message was not sent.";
-
 /**
- * Sends a message: the last save first if its answer was lost, then the
- * message, naming the draft so the server deletes it. A lost answer or a
- * server failure is asked once more with the same request id.
+ * Sends a message: the last save first if its answer was lost, or the first
+ * one, then the message, naming the draft so the server deletes it: what is
+ * in Drafts wasn't sent. A lost answer or a server failure is asked once
+ * more with the same request id.
  */
 export class SendOutboxMessage extends Command.Service<SendOutboxMessage>()(
   "mail/SendOutboxMessage",
   {
     args: {
       ...draftWrite,
+      /** The message as a draft, when none was saved. */
+      unsaved: Schema.NullOr(DraftBody),
       target: SendTarget,
       body: SendBody,
       requestId: Schema.String,
@@ -263,33 +280,45 @@ export class SendOutboxMessage extends Command.Service<SendOutboxMessage>()(
               },
             });
 
-          // The last save, written again if its answer was lost, names the draft.
-          const replayed = args.replay
+          const notSent =
+            target.kind === "reply"
+              ? "Could not send reply"
+              : "Could not send message";
+
+          const first = args.replay ?? args.unsaved;
+
+          // A first save refused (Drafts is full, the conversation has another
+          // reply) keeps nothing back: the message goes without a draft.
+          const saved = first
             ? yield* writeDraft(client, {
                 ...args,
-                body: args.replay,
+                replay: null,
+                body: first,
                 keepalive: false,
               }).pipe(
                 Effect.map(
                   (version) => ({ version, unconfirmed: null }) as const
                 ),
                 Effect.catch(({ unconfirmed }) =>
-                  Effect.succeed({ version: null, unconfirmed } as const)
+                  Effect.succeed({
+                    version: args.replay || unconfirmed ? null : 0,
+                    unconfirmed,
+                  } as const)
                 )
               )
             : { version: args.expectedVersion, unconfirmed: null };
 
-          if (replayed.version === null) {
+          if (saved.version === null) {
             return failed({
-              message: "Could not confirm the last draft save. Try again.",
-              detail: null,
+              message: notSent,
+              detail: NOT_SENT,
               retryable: false,
               version: args.expectedVersion,
-              unconfirmed: replayed.unconfirmed,
+              unconfirmed: saved.unconfirmed,
             });
           }
 
-          const { version } = replayed;
+          const { version } = saved;
           const { forwardedAttachmentIds, ...content } = body;
 
           const common: typeof content & {
@@ -366,11 +395,7 @@ export class SendOutboxMessage extends Command.Service<SendOutboxMessage>()(
 
                 return failed({
                   message:
-                    failure.code === "NETWORK"
-                      ? target.kind === "reply"
-                        ? "Could not send reply"
-                        : "Could not send message"
-                      : failure.message,
+                    failure.code === "NETWORK" ? notSent : failure.message,
                   detail: uncertain(failure) ? UNCONFIRMED : null,
                   retryable: isTransient(failure.code),
                   version,
@@ -515,7 +540,7 @@ const current = (model: OutboxModel, kept: KeptDraft) => {
     : kept;
 };
 
-const saveKept = (kept: KeptDraft, notice: string | null) =>
+const saveKept = (kept: KeptDraft, notice: typeof SendNotice.Type | null) =>
   SaveOutboxDraft.make({
     draftId: kept.draftId,
     mailboxId: kept.mailboxId,
@@ -656,7 +681,11 @@ export const MailOutbox = Component.define({
   model: OutboxModel,
   message: OutboxMessage,
   shares: {
-    value: ({ model }) => ({ pending: model.pending, answers: model.answers }),
+    value: ({ model }) => ({
+      pending: model.pending,
+      answers: model.answers,
+      versions: model.versions,
+    }),
     // The requests a composer sends.
     receives: [
       "RequestedSaveDraft",
@@ -736,7 +765,12 @@ export const MailOutbox = Component.define({
         held: holding
           ? { ...model.held, [send.draftId]: { ...holding, sending: true } }
           : model.held,
-      }).run(SendOutboxMessage.make(send));
+      }).run(
+        SendOutboxMessage.make({
+          ...send,
+          unsaved: send.expectedVersion ? null : (holding?.body ?? null),
+        })
+      );
     },
 
     RequestedDiscard: ($, { _tag, ...discard }) => {
@@ -766,7 +800,7 @@ export const MailOutbox = Component.define({
       return $.set(model).run(...saves);
     },
 
-    FinishedSaveDraft: ($, { draftId, answer, saved, notice }) => {
+    FinishedSaveDraft: ($, { draftId, answer, saved, notice, signedOut }) => {
       const noted = $.model.noted[draftId];
       const model = finished($.model, draftId, answer);
 
@@ -783,6 +817,8 @@ export const MailOutbox = Component.define({
             }
           : model
       );
+
+      if (signedOut) return next;
 
       if (notice) {
         return next.send(
@@ -802,8 +838,7 @@ export const MailOutbox = Component.define({
         : next;
     },
 
-    // A send that fails after its composer went: a refusal keeps the
-    // message in Drafts; a lost answer can't be put back.
+    // A send that fails after its composer went keeps the message in Drafts.
     FinishedSend: ($, { draftId, answer, failure }) => {
       const holding = $.model.held[draftId];
       const alone = !$.model.open.includes(draftId);
@@ -817,33 +852,28 @@ export const MailOutbox = Component.define({
 
       if (!failure || !alone) return $.set(model);
 
-      // Maybe sent: saving it to Drafts could lead to sending it twice.
-      if (failure.uncertain) {
-        return $.set(model).send(
-          ToastProvider,
-          sendToast(draftId, failure.message, UNCONFIRMED)
-        );
-      }
-
-      // Refused, even after a retry (503 included): the message stays in
-      // Drafts, what the composer held saved over it.
-      if (!holding) {
-        return $.set(model).send(
-          ToastProvider,
-          sendToast(draftId, failure.message, NOT_SENT)
-        );
-      }
-
-      return $.set(began(model, draftId)).run(
-        saveKept(
-          {
-            ...holding,
-            expectedVersion: failure.version,
-            replay: failure.unconfirmed,
-          },
-          failure.message
-        )
-      );
+      // What the composer held is saved over the draft the send named. Had it
+      // been sent, that draft is gone, and the save is refused. A message that
+      // went without a draft and may be sent isn't saved, or it could go twice.
+      return holding && (failure.version || !failure.uncertain)
+        ? $.set(began(model, draftId)).run(
+            saveKept(
+              {
+                ...holding,
+                expectedVersion: failure.version,
+                replay: failure.unconfirmed,
+              },
+              { title: failure.message, uncertain: failure.uncertain }
+            )
+          )
+        : $.set(model).send(
+            ToastProvider,
+            sendToast(
+              draftId,
+              failure.message,
+              failure.uncertain ? UNCONFIRMED : NOT_SENT
+            )
+          );
     },
 
     FinishedDiscard: ($, { draftId, answer }) => {

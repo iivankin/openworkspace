@@ -23,7 +23,8 @@ export type PublicAreaContext<R extends AppRoute = AppRoute> = {
   readonly entry: AppEntry;
   readonly workspaceName: string | null;
   readonly logoUrl: string | null;
-  readonly signedIn: boolean;
+  /** Who is signed in here already, if anyone. */
+  readonly userName: string | null;
 };
 
 export type AreaView<C> = <M>(

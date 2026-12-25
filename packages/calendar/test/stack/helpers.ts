@@ -1,7 +1,9 @@
 import { expect } from "bun:test";
 
+import { createDb } from "@open-workspace/core/module";
+import { users } from "@open-workspace/core/schema";
 import { required } from "@open-workspace/core/shared";
-import { poll, worker } from "@open-workspace/core/testing";
+import { env, poll, worker } from "@open-workspace/core/testing";
 
 export const ORIGIN = "http://example.test";
 
@@ -22,6 +24,42 @@ export async function signIn(email = "admin@example.test", name = "Admin") {
   ).split(";", 1);
 
   return required(cookie, "the cookie has a name=value");
+}
+
+/** A member who isn't an administrator, signed in; their id and cookie. */
+export async function member(name: string) {
+  const userId = `usr_${crypto.randomUUID()}`;
+  const now = new Date();
+
+  await createDb(env.DB)
+    .insert(users)
+    .values({
+      id: userId,
+      name,
+      email: `${userId}@example.test`,
+      role: "member",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+  const login = await worker.fetch(`${ORIGIN}/api/auth/mock/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ userId }),
+  });
+
+  expect(login.status).toBe(200);
+  await login.arrayBuffer();
+
+  return {
+    userId,
+    email: `${userId}@example.test`,
+    cookie: required(
+      login.headers.get("set-cookie")?.split(";", 1)[0],
+      "login sets a session cookie"
+    ),
+  };
 }
 
 /** A JSON call to the Worker as the signed-in person: its status and body. */
@@ -133,4 +171,36 @@ export async function sentSubjects(cookie: string, mailboxId: string) {
   expect(status).toBe(200);
 
   return body.conversations.map((conversation) => conversation.subject);
+}
+
+/** Turns a person's notifications on in a browser; where its pushes go. */
+export async function addDevice(cookie: string, name: string) {
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${name}`;
+
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"]
+  );
+
+  const publicKey = await crypto.subtle.exportKey("raw", pair.publicKey);
+
+  const device = await worker.fetch(`${ORIGIN}/api/push/subscriptions`, {
+    method: "PUT",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({
+      endpoint,
+      keys: {
+        p256dh: Buffer.from(publicKey).toString("base64url"),
+        auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString(
+          "base64url"
+        ),
+      },
+    }),
+  });
+
+  expect(device.status).toBe(200);
+  await device.arrayBuffer();
+
+  return endpoint;
 }

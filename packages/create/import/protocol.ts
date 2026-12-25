@@ -50,6 +50,13 @@ export const MAIL_IMPORT_SCOPES = [
   "offline_access",
 ];
 
+/** For calendars: one's own, or with "Manage calendars" anyone's. */
+export const CALENDAR_IMPORT_SCOPES = [
+  "calendar.write",
+  "admin.calendars",
+  "offline_access",
+];
+
 /** For the directory import: people, teams and their mailboxes. */
 export const DIRECTORY_SCOPES = [
   "people.read",

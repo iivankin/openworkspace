@@ -46,6 +46,40 @@ export function workspaceModulesPlugin(modules: WorkspaceModuleClient[]) {
 }
 
 /**
+ * Puts the entry's stylesheet (app.css, the base) before those of the chunks
+ * it imports. Vite links an entry's own styles last, where the base would
+ * win over a screen's rules of the same weight.
+ */
+function baseStylesFirst() {
+  return {
+    name: "open-workspace:base-styles-first",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, { chunk }) {
+        const base = chunk?.viteMetadata?.importedCss ?? new Set<string>();
+
+        const isBase = (link: string) =>
+          [...base].some((file) => link.includes(file));
+
+        const links =
+          html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/gu) ?? [];
+
+        const ordered = [
+          ...links.filter(isBase),
+          ...links.filter((link) => !isBase(link)),
+        ];
+
+        let page = html;
+
+        for (const link of links) page = page.replace(link, "");
+
+        return page.replace("</head>", () => `${ordered.join("")}</head>`);
+      },
+    },
+  } satisfies Plugin;
+}
+
+/**
  * Vite's config for the browser app with these modules. The app's root is
  * app/: index.html, the entry, and public/ (service worker, icons,
  * `_headers`).
@@ -62,7 +96,7 @@ function clientConfig(props: {
     // The service worker, icons and `_headers`, served as they are.
     publicDir: join(appDir, "public"),
     logLevel: "warn",
-    plugins: [workspaceModulesPlugin(props.modules)],
+    plugins: [workspaceModulesPlugin(props.modules), baseStylesFirst()],
     resolve: {
       // Modules import Effect too; the app needs one copy, one set of type ids.
       dedupe: ["effect"],

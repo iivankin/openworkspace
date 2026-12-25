@@ -162,7 +162,7 @@ export function listConversations(
       ...(searchPage && {
         matchId: sql<string>`email_search.email_id`,
         needsQuote: sql<number>`${searchPage.directHit} is null`,
-        snippet: sql<string>`snippet(email_search, case when ${searchPage.directHit} is null then 7 else -1 end, '', '', '…', 18)`,
+        snippet: sql<string>`snippet(email_search, case when ${searchPage.directHit} is null then 7 else 6 end, ${HIT}, '', '…', 18)`,
       }),
       timelineAt: conversations.timelineAt,
       hasIncoming: conversations.hasIncoming,
@@ -223,17 +223,30 @@ export function listConversations(
   );
 
   // Names for the rows your own message is the latest of: its recipients
-  // are addresses, so they take the names their own mail gave.
+  // are addresses, so they take the names the mail received there gave, their
+  // own first.
   const named = emailRows.filter((email) => email.direction === "outgoing");
   const senderNames = new Map<string, Record<string, string>>();
 
   if (named.length) {
-    const address = sql<string>`lower(json_extract(${emails.fromJson}, '$[0].address'))`;
-    const name = sql<string>`trim(json_extract(${emails.fromJson}, '$[0].name'))`;
+    const person = sql.raw("person.value");
+    const address = sql<string>`lower(json_extract(${person}, '$.address'))`;
+    const name = sql<string>`trim(json_extract(${person}, '$.name'))`;
 
     const nameRows = m.db
-      .select({ conversationId: emails.conversationId, address, name })
+      .select({
+        conversationId: emails.conversationId,
+        address,
+        name,
+        // Of a group's rows SQLite takes the names from the one with this.
+        field: sql<number>`min(field.key)`,
+      })
       .from(emails)
+      .innerJoin(
+        sql`json_each(json_array(json(${emails.fromJson}), json(${emails.toJson}), json(${emails.ccJson}))) as field`,
+        sql`true`
+      )
+      .innerJoin(sql`json_each(field.value) as person`, sql`true`)
       .where(
         and(
           inJsonList(
@@ -264,7 +277,7 @@ export function listConversations(
             searchMatch: row.matchId
               ? {
                   id: row.matchId,
-                  snippet: row.snippet ?? "",
+                  snippet: matchLine(row.snippet ?? "", email.preview),
                   quoted: Boolean(row.needsQuote),
                 }
               : null,
@@ -293,6 +306,13 @@ export function listConversations(
     version: m.version(),
   } satisfies ConversationPage;
 }
+
+/** Marks a matched word in a search's snippet: no message's text has it. */
+const HIT = "\u0002";
+
+/** The text around the matched words; the preview for a hit elsewhere (the subject, a name), which the row shows already. */
+const matchLine = (snippet: string, preview: string) =>
+  snippet.includes(HIT) ? snippet.replaceAll(HIT, "") : preview;
 
 export function getConversation(m: MailboxContext, conversationId: string) {
   return m.db

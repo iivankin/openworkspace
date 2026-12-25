@@ -365,6 +365,10 @@ export function cancelled(
   });
 }
 
+/** Whether an event on the calendar is at the time an invitation gives it: only then is the answer to the one an answer to the other. */
+export const atItsTime = (row: EventRow, item: IcsEvent) =>
+  !rescheduled(row, { ...row, ...invitedFields(item) });
+
 /** An event's fields as an organizer's file has them. */
 const invitedFields = (item: IcsEvent) => ({
   ...clippedText(item),

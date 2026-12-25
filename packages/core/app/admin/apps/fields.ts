@@ -1,8 +1,3 @@
-/**
- * View functions the app wizard and the app page share: what to give the
- * app (with Copy buttons), who may sign in, scopes, switches. Stateless:
- * the components pass values and messages in.
- */
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Switch } from "effect/ui/kit";
@@ -19,6 +14,12 @@ import { Icon } from "../../components/icon.ts";
 import type { HostShared } from "../../modules/contract.ts";
 import { Chip } from "../../ui/blocks.ts";
 import { CopyButton } from "../../ui/copy-button.ts";
+/**
+ * View functions the app wizard and the app page share: what to give the
+ * app (with Copy buttons), who may sign in, scopes, switches. Stateless:
+ * the components pass values and messages in.
+ */
+import { dateLocale } from "../../ui/date-locale.ts";
 import type { AccessTeamDraft, testSignIn } from "./app-form.ts";
 import {
   accessTeamOrder,
@@ -204,7 +205,7 @@ export const SamlProviderDetails = <M>(
       : ` SHA-256 fingerprint ${provider.certificateFingerprint}.`,
     provider.certificateExpiresAt === null
       ? ""
-      : ` Valid until ${new Date(provider.certificateExpiresAt).toLocaleDateString(undefined, { dateStyle: "medium" })}.`,
+      : ` Valid until ${new Date(provider.certificateExpiresAt).toLocaleDateString(dateLocale, { dateStyle: "medium" })}.`,
   ].join("");
 
   return ProviderCard(h, {
@@ -322,84 +323,90 @@ export const WhoCanSignIn = <M>(
 
   const ordered = accessTeamOrder(options.teams);
 
-  return h.fieldset.class("who", options.error !== undefined && "bad").children(
-    h.legend.class("l").children("Who can sign in?"),
-    h.small
-      .class("help")
+  return (
+    h.fieldset
+      .class("who", options.error !== undefined && "bad")
+      // A refused form focuses the first team in it.
+      .attr("aria-invalid", options.error === undefined ? undefined : "true")
       .children(
-        "Members of the teams you pick. To let one person in, add them to a team."
-      ),
-    options.sendTeamsSwitch !== undefined &&
-      h.div.class("group inset").children(
-        SwitchRow(h, {
-          label: "Send teams to the app",
-          detail: `Give teams a value, such as a role name the app knows; the app receives the values of each person's teams. ${options.sendTeamsSwitch.detail}`,
-          checked: options.sendTeams,
-          onToggle: options.sendTeamsSwitch.onToggle,
-        })
-      ),
-    options.value.length === 0 &&
-      h.p
-        .class("inline-warn")
-        .children(
-          Icon(h, TriangleAlert),
-          "Nobody can sign in yet. Pick at least one team, or Everyone."
-        ),
-    h.div.class("group team-picks").children(
-      ordered.length === 0
-        ? h.p.class("empty-line").children("No teams yet")
-        : ordered.map((team) => {
-            const access = chosen.get(team.id);
+        h.legend.class("l").children("Who can sign in?"),
+        h.small
+          .class("help")
+          .children(
+            "Members of the teams you pick. To let one person in, add them to a team."
+          ),
+        options.sendTeamsSwitch !== undefined &&
+          h.div.class("group inset").children(
+            SwitchRow(h, {
+              label: "Send teams to the app",
+              detail: `Give teams a value, such as a role name the app knows; the app receives the values of each person's teams. ${options.sendTeamsSwitch.detail}`,
+              checked: options.sendTeams,
+              onToggle: options.sendTeamsSwitch.onToggle,
+            })
+          ),
+        options.value.length === 0 &&
+          h.p
+            .class("inline-warn")
+            .children(
+              Icon(h, TriangleAlert),
+              "Nobody can sign in yet. Pick at least one team, or Everyone."
+            ),
+        h.div.class("group team-picks").children(
+          ordered.length === 0
+            ? h.p.class("empty-line").children("No teams yet")
+            : ordered.map((team) => {
+                const access = chosen.get(team.id);
 
-            return h.div
-              .key(team.id)
-              .class("team-pick")
-              .children(
-                h.label.class("pick").children(
-                  h.input
-                    .attr("type", "checkbox")
-                    .checked(access !== undefined)
-                    .on("change", ({ checked }) => toggle(team, checked)),
-                  h.span
-                    .class("grow")
-                    .children(
-                      h.b(team.name),
-                      h.small(
-                        team.everyone
-                          ? "Everyone with an active account"
-                          : team.slug
-                      )
-                    )
-                ),
-                access !== undefined &&
-                  options.sendTeams &&
-                  h.input
-                    .class("input sent-as code")
-                    .attrs({
-                      "aria-label": `${team.name}: sent to the app as`,
-                      placeholder: "Value for the app, e.g. a role",
-                    })
-                    .value(access.sentAs)
-                    .on("input", ({ value }) =>
-                      options.onChange(
-                        options.value.map((item) =>
-                          item.teamId === team.id
-                            ? { ...item, sentAs: value }
-                            : item
+                return h.div
+                  .key(team.id)
+                  .class("team-pick")
+                  .children(
+                    h.label.class("pick").children(
+                      h.input
+                        .attr("type", "checkbox")
+                        .checked(access !== undefined)
+                        .on("change", ({ checked }) => toggle(team, checked)),
+                      h.span
+                        .class("grow")
+                        .children(
+                          h.b(team.name),
+                          h.small(
+                            team.everyone
+                              ? "Everyone with an active account"
+                              : team.slug
+                          )
                         )
-                      )
-                    )
-              );
-          })
-    ),
-    options.sendTeams &&
-      h.small
-        .class("help")
-        .children(
-          "The app receives the values of the teams each person is in. A team without a value isn't sent."
+                    ),
+                    access !== undefined &&
+                      options.sendTeams &&
+                      h.input
+                        .class("input sent-as code")
+                        .attrs({
+                          "aria-label": `${team.name}: sent to the app as`,
+                          placeholder: "Value, e.g. editor",
+                        })
+                        .value(access.sentAs)
+                        .on("input", ({ value }) =>
+                          options.onChange(
+                            options.value.map((item) =>
+                              item.teamId === team.id
+                                ? { ...item, sentAs: value }
+                                : item
+                            )
+                          )
+                        )
+                  );
+              })
         ),
-    options.error !== undefined &&
-      h.span.class("err").attr("role", "alert").children(options.error)
+        options.sendTeams &&
+          h.small
+            .class("help")
+            .children(
+              "The app receives the values of the teams each person is in. A team without a value isn't sent."
+            ),
+        options.error !== undefined &&
+          h.span.class("err").attr("role", "alert").children(options.error)
+      )
   );
 };
 

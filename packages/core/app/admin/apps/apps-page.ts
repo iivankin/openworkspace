@@ -14,11 +14,11 @@ import {
   Banner,
   Chip,
   DashedPrompt,
-  LoadFailed,
   LoadingRows,
   PageHeader,
 } from "../../ui/blocks.ts";
 import { StepDialog } from "../../ui/dialog-route.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { OneTimeSecretDialog } from "../../ui/one-time-secret-dialog.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import { AppDetail } from "./app-detail.ts";
@@ -44,6 +44,8 @@ import {
   UpdateOidcClient,
   UpdateSamlApplication,
 } from "./apps-queries.ts";
+
+const AppsFailed = FailedLoad("admin/AppsFailed", GetAdminState);
 
 export const AppsPageMessage = UiSchema.TaggedEnum({
   ReceivedSecret: { secret: Schema.String },
@@ -102,7 +104,7 @@ export const AppsPageNoDeps = Html.component({
               onFailure: () =>
                 h.div.children(
                   PageHeader(h, "Single sign-on apps"),
-                  LoadFailed(h, "the apps")
+                  AppsFailed(h, { key: "failed", props: { what: "the apps" } })
                 ),
               onSuccess: ({ value }) => AppList(h, value),
             })

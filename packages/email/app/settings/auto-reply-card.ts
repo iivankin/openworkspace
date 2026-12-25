@@ -1,9 +1,3 @@
-/**
- * One mailbox's auto-reply, read first and edited in a dialog: when it runs,
- * and one message for people inside the workspace and one for everyone
- * else, each able to be off. Settings → Auto-reply shows one per own
- * mailbox; an address's page under Administration shows its own.
- */
 import type { HostShared } from "@open-workspace/core/ui";
 import {
   addToast,
@@ -12,11 +6,18 @@ import {
   Facts,
   FormDialog,
   Icon,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   StepDialog,
   TextField,
 } from "@open-workspace/core/ui";
+/**
+ * One mailbox's auto-reply, read first and edited in a dialog: when it runs,
+ * and one message for people inside the workspace and one for everyone
+ * else, each able to be off. Settings → Auto-reply shows one per own
+ * mailbox; an address's page under Administration shows its own.
+ */
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -38,6 +39,8 @@ import {
 } from "./rich-content.ts";
 
 import "../styles/mail-settings.css";
+
+const AutoReplyFailed = FailedLoad("mail/AutoReplyFailed", GetAutoReply);
 
 const Audience = Schema.Literals(autoReplyAudiences);
 const Who = Schema.Literals(["inside", "outside"]);
@@ -163,7 +166,7 @@ export class SaveAutoReplyText extends Command.Service<SaveAutoReplyText>()(
   );
 }
 
-const dateTime = new Intl.DateTimeFormat(undefined, {
+const dateTime = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "medium",
   timeStyle: "short",
 });
@@ -458,7 +461,10 @@ export const AutoReplyCardNoDeps = Html.component({
           onFailure: (failure) =>
             Option.match(AsyncResult.value(failure), {
               onNone: () =>
-                LoadFailed(h, `the auto-reply for ${props.address}`),
+                AutoReplyFailed(h, {
+                  key: "failed",
+                  props: { what: `the auto-reply for ${props.address}` },
+                }),
               onSome: (value) => summary(h, value),
             }),
           onSuccess: ({ value }) => summary(h, value),
@@ -666,6 +672,7 @@ function editDialog(
       "Mailing lists, bounces, other auto-responders, Spam and Trash are never answered.",
     submit: isSaving(model) ? "Saving…" : "Save auto-reply",
     busy: isSaving(model),
+    unsaved: JSON.stringify(draft) !== JSON.stringify(openDraft(state)),
     error: model.error,
     onSubmit: AutoReplyCardMessage.SubmittedAutoReply(),
     onCancel: AutoReplyCardMessage.RequestedCloseEditDialog(),

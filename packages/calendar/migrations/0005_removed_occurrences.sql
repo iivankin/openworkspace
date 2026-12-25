@@ -1,1 +1,0 @@
-ALTER TABLE `calendar_events` ADD `removed` text DEFAULT '[]' NOT NULL;

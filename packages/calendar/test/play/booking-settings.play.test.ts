@@ -1,7 +1,6 @@
 /**
- * Booking pages in Settings: choosing the link people book at, and what a
- * taken one says. The Worker's rules (unique handles, slots) are the stack
- * tests'; these fake its answers.
+ * Booking pages in Settings: their form, and what the server refuses. The
+ * Worker's rules (links, slots) are the stack tests'; these fake its answers.
  */
 import { expect, test } from "bun:test";
 
@@ -39,58 +38,6 @@ const introCall: BookingType = {
 const { role, label } = HtmlLocator;
 const { inside, text } = Locator;
 
-test("choosing a booking link says when it's taken, and shows it once saved", () => {
-  const calendar = new FakeCalendar();
-  const api = calendarApi(sam, calendar.fakes());
-  let taken = true;
-
-  api.answer({
-    calendars: {
-      preferences: ({ payload }) => {
-        if (taken) {
-          return {
-            ok: false,
-            error: {
-              code: "CONFLICT",
-              message: "Someone uses this booking link already",
-            },
-          };
-        }
-
-        calendar.preferences = {
-          ...calendar.preferences,
-          handle: payload.handle ?? null,
-        };
-
-        return { ok: true, preferences: calendar.preferences };
-      },
-    },
-  });
-
-  return playApp({ url: "/settings/booking", api }, (play) =>
-    Effect.gen(function* () {
-      yield* play.click(role("button", { name: "Choose a link" }));
-      const dialog = role("dialog", { name: "Your booking link" });
-      yield* play.expect(dialog).toExist();
-      yield* play.type(inside(dialog, label("Link")), "sam");
-      yield* play.click(inside(dialog, role("button", { name: "Save link" })));
-      yield* play
-        .expect(inside(dialog, text("Someone uses this booking link already")))
-        .toExist();
-
-      taken = false;
-      yield* play.type(inside(dialog, label("Link")), "sam-b");
-      yield* play.click(inside(dialog, role("button", { name: "Save link" })));
-      yield* play.expect(dialog).toBeAbsent();
-      yield* play.expect(text("/book/sam-b")).toExist();
-      expect(api.bodies("PUT", "/api/calendar/preferences")).toEqual([
-        { handle: "sam" },
-        { handle: "sam-b" },
-      ]);
-    })
-  );
-});
-
 test("a booking page the server won't delete says why, in the dialog", () => {
   const calendar = new FakeCalendar();
   const api = calendarApi(sam, calendar.fakes());
@@ -105,6 +52,7 @@ test("a booking page the server won't delete says why, in the dialog", () => {
         handle: "sam",
         base: "https://example.com/book",
         types: [introCall],
+        teams: [],
       }),
       deleteType: () => ({
         ok: false,
@@ -138,6 +86,7 @@ test("a page that emailed guests saves once the workspace has no mail", () => {
         handle: "sam",
         base: "https://example.com/book",
         types: [mailed],
+        teams: [],
       }),
       updateType: ({ payload }) => ({
         ok: true,
@@ -172,6 +121,7 @@ test("a booking page opened by its address starts from the page, and its hours' 
         handle: "sam",
         base: "https://example.com/book",
         types: [stored],
+        teams: [],
       }),
       updateType: ({ payload }) => {
         stored = { ...stored, ...payload };
@@ -207,5 +157,49 @@ test("a booking page opened by its address starts from the page, and its hours' 
           },
         ]);
       })
+  );
+});
+
+test("a team's page in Settings is there to copy and open, not to change", () => {
+  const calendar = new FakeCalendar();
+  const api = calendarApi(sam, calendar.fakes());
+
+  api.answer({
+    booking: {
+      types: () => ({
+        ok: true,
+        handle: "sam",
+        base: "https://example.com/book",
+        types: [introCall],
+        teams: [
+          {
+            ...introCall,
+            id: "bt_demo",
+            slug: "demo",
+            title: "Product demo",
+            url: "https://example.com/book/customer-care/demo",
+            hosting: "any",
+            hostIds: null,
+            team: "Customer care",
+          },
+        ],
+      }),
+    },
+  });
+
+  return playApp({ url: "/settings/booking", api }, (play) =>
+    Effect.gen(function* () {
+      const list = role("list", { name: "Your teams' pages" });
+      yield* play.expect(inside(list, text("Customer care"))).toExist();
+      yield* play
+        .expect(
+          inside(list, role("button", { name: "Copy link to Product demo" }))
+        )
+        .toExist();
+      yield* play.expect(role("button", { name: "Edit Intro call" })).toExist();
+      yield* play
+        .expect(role("button", { name: "Edit Product demo" }))
+        .toBeAbsent();
+    })
   );
 });

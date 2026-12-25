@@ -39,6 +39,12 @@ import { UploadEvent } from "./uploads.ts";
 export const ChipTitle = Html.ref("ComposerChipTitle", "button");
 export const MinimizeButton = Html.ref("ComposerMinimize", "button");
 
+/** The reply box, which scrolls into view when it is asked for. */
+export const ReplySection = Html.ref("ComposerReply", "section");
+
+/** The Reply-to field, which takes focus as its button opens it. */
+export const ReplyToInput = Html.ref("ComposerReplyTo", "input");
+
 const Recipient = Schema.Struct({
   address: Schema.String,
   name: Schema.NullOr(Schema.String),
@@ -109,6 +115,8 @@ export const ComposerModel = Schema.Struct({
   showCc: Schema.Boolean,
   showBcc: Schema.Boolean,
   showReplyTo: Schema.Boolean,
+  /** Cc or Bcc just opened with its button: the field takes focus. */
+  openedField: Schema.NullOr(Schema.Literals(["cc", "bcc"])),
   subject: Schema.String,
   replyMode: Schema.NullOr(ReplyMode),
   bodyText: Schema.String,
@@ -122,6 +130,8 @@ export const ComposerModel = Schema.Struct({
   edits: Schema.Number,
   savedEdits: Schema.Number,
   saveError: Schema.NullOr(Schema.String),
+  /** Why the last send failed or was refused, until an edit or the next send. */
+  sendError: Schema.NullOr(Schema.String),
   /** Another window changed the draft, or it went: nothing saves it here any more. */
   stopped: Schema.Boolean,
   /** The draft's version on the server as far as it knows: what the next write expects. */
@@ -200,6 +210,8 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   ChangedCc: { value: RecipientValue },
   ChangedBcc: { value: RecipientValue },
   UpdatedSubject: { value: Schema.String },
+  /** Enter in the subject. */
+  FinishedSubject: {},
   UpdatedReplyTo: { value: Schema.String },
   ClickedShowCc: {},
   ClickedShowBcc: {},
@@ -505,6 +517,10 @@ export const discarding = (model: ComposerModel) =>
 /** The menu open over it, if any. */
 export const openMenu = (model: ComposerModel) =>
   model.overlay?._tag === "Menu" ? model.overlay.id : null;
+
+/** The discard question is open over it. */
+export const askingDiscard = (model: ComposerModel) =>
+  model.overlay?._tag === "ConfirmDiscard";
 
 export const unsaved = (model: ComposerModel) =>
   isReady(model) && !model.stopped && model.edits !== model.savedEdits;

@@ -238,13 +238,16 @@ describe("an inbound reply", () => {
     expect(replyAll.conversationId).toBe(parent.conversationId);
   });
 
-  it("names its sender in the list after your own reply to it", async () => {
+  it("names its people in the list after your own reply to them", async () => {
     await mailboxStub(mailboxId).insertEmail({
       id: "msg_named_parent",
       conversationId: "conv_named_parent",
       direction: "incoming",
       fromJson: [{ address: "Kai@Lumen.example", name: "Kai Lindqvist" }],
-      toJson: [{ address: own, name: null }],
+      toJson: [
+        { address: own, name: null },
+        { address: "lena@lumen.example", name: "Lena Fischer" },
+      ],
       subject: "Lumen",
       timelineAt: new Date(Date.now() - 60_000),
       transportState: "received",
@@ -259,7 +262,7 @@ describe("an inbound reply", () => {
           body: JSON.stringify({
             requestId: crypto.randomUUID(),
             mailboxId,
-            mode: "reply",
+            mode: "reply_all",
             bodyText: "Thanks",
             attachments: [],
           }),
@@ -288,12 +291,12 @@ describe("an inbound reply", () => {
       })
     );
 
-    // The row's latest message is the reply, which names Kai by address.
+    // The row's latest message is the reply, which names them by address.
     expect(
       conversations.find((row) => row.conversationId === "conv_named_parent")
     ).toMatchObject({
       direction: "outgoing",
-      conversationLabel: "Kai Lindqvist",
+      conversationLabel: "Kai Lindqvist, Lena Fischer",
     });
   });
 });

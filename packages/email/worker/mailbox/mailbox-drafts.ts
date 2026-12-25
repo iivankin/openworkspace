@@ -7,7 +7,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { draftSender } from "../mail/draft-sender";
 import type { DraftSenders } from "../mail/draft-sender";
-import { plainBody, readableDraftText } from "../mail/plain-body";
+import { plainBody, previewLine, readableDraftText } from "../mail/plain-body";
 import { draftSearchMatcher } from "../mail/search";
 import * as mailboxStorage from "./mailbox-storage";
 import { drafts, emails } from "./schema";
@@ -192,7 +192,7 @@ export function searchDrafts(
     items.push({
       ...row,
       sender,
-      preview: text.replaceAll(/\s+/gu, " ").trim().slice(0, 200),
+      preview: previewLine(text, 200),
     });
 
     if (items.length > limit) break;

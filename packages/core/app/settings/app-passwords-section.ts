@@ -19,12 +19,12 @@ import { ActionFailed } from "../ui/action-failed.ts";
 import {
   DashedPrompt,
   EmptyState,
-  LoadFailed,
   LoadingRows,
   PageHeader,
 } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
 import { StepDialog } from "../ui/dialog-route.ts";
+import { FailedLoad } from "../ui/failed-load.ts";
 import { FormDialog } from "../ui/form-dialog.ts";
 import { keepLoaded } from "../ui/keep-loaded.ts";
 import { OneTimeSecretDialog } from "../ui/one-time-secret-dialog.ts";
@@ -32,6 +32,11 @@ import { TextField } from "../ui/text-field.ts";
 import { addToast } from "../ui/toast.ts";
 import { AppPasswordsTag, GetAppPasswords } from "./account-queries.ts";
 import { fullDate, shortDate } from "./format.ts";
+
+const AppPasswordsFailed = FailedLoad(
+  "settings/AppPasswordsFailed",
+  GetAppPasswords
+);
 
 /** POST /api/auth/app-passwords: the password comes back once. */
 export class CreateAppPassword extends UiHttpApi.CommandService<CreateAppPassword>()(
@@ -286,7 +291,11 @@ export const AppPasswordsSectionNoDeps = Html.component({
         }),
       AsyncResult.match(keepLoaded(h.queries.passwords), {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your app passwords"),
+        onFailure: () =>
+          AppPasswordsFailed(h, {
+            key: "failed",
+            props: { what: "your app passwords" },
+          }),
         onSuccess: ({ value: passwords }) =>
           passwordsView(h, passwords, server, busy, h.props.now),
       }),

@@ -158,6 +158,25 @@ describe("an appointment a message names", () => {
     });
   });
 
+  it("is worth asking for again only while the message has just come", async () => {
+    const asked = async (receivedAt: number) =>
+      (
+        await call<{ event: Card | null; arriving: boolean }>(
+          cookie,
+          `/api/calendar/mail-events?mailboxId=${message.mailboxId}&messageId=msg_other&receivedAt=${new Date(receivedAt).toISOString()}`
+        )
+      ).body;
+
+    expect(await asked(Date.now())).toMatchObject({
+      event: null,
+      arriving: true,
+    });
+    expect(await asked(Date.now() - 10 * 60_000)).toMatchObject({
+      event: null,
+      arriving: false,
+    });
+  });
+
   it("goes on the default calendar once, however often it's added", async () => {
     const first = await add(cookie, message);
 

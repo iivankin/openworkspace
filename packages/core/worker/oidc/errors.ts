@@ -26,6 +26,9 @@ export class OidcError extends Error {
   }
 }
 
+/** The app a request names isn't known here, or an administrator turned it off. */
+export class OidcAppUnavailable extends OidcError {}
+
 export function oidcError(cause: unknown) {
   if (cause instanceof OidcError) return cause;
   console.error(cause);

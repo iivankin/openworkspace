@@ -37,7 +37,7 @@ const httpsOnly = (value: string) => {
   }
 };
 
-const noCredentials = (value: string) => {
+export const noCredentials = (value: string) => {
   try {
     const url = new URL(value);
 

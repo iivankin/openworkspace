@@ -1,13 +1,13 @@
-import { Icon } from "@open-workspace/core/ui";
+import { discardQuestion, GuardedDialog, Icon } from "@open-workspace/core/ui";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Dialog } from "effect/ui/kit";
 import { X } from "lucide";
 
 /**
  * A dialog that isn't a single form (a bottom sheet on a phone): title, the
  * sentence under it, a body, and an optional footer. The caller owns
- * `open`; Esc, the backdrop and × send `onClose`.
+ * `open`; Esc, the backdrop and × send `onClose`, asking first if something
+ * in it is `unsaved`.
  */
 export const MailDialog = <M, R>(
   h: Html.H<M>,
@@ -17,21 +17,21 @@ export const MailDialog = <M, R>(
     readonly title: string;
     readonly detail?: string;
     readonly wide?: boolean;
+    /** Something was entered that closing would lose. */
+    readonly unsaved?: boolean;
     readonly onClose: M;
     readonly body: View.Content<M, R>;
     readonly footer?: View.Content<M, R>;
   }
 ) =>
-  Dialog(h, {
+  GuardedDialog(h, {
     key: options.key,
-    props: { open: options.open },
-    onEmit: {
-      RequestedOpen: () => undefined,
-      RequestedClose: () => options.onClose,
-      Settled: () => undefined,
-    },
-    view: (dialog) =>
-      h.div.style({ display: "contents" }).children(
+    props: { open: options.open, unsaved: options.unsaved === true },
+    onEmit: { RequestedClose: () => options.onClose },
+    view: (guarded) => {
+      const { dialog } = guarded;
+
+      return h.div.style({ display: "contents" }).children(
         dialog.portal(h.div)?.children(
           dialog.backdrop(h.div.class("backdrop")),
           dialog.viewport(h.div.class("viewport")).children(
@@ -65,6 +65,8 @@ export const MailDialog = <M, R>(
                   : h.footer.children(options.footer)
               )
           )
-        )
-      ),
+        ),
+        discardQuestion(h, guarded)
+      );
+    },
   });

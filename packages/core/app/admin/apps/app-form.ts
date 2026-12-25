@@ -24,6 +24,7 @@ import { samlNameIdFormats } from "../../../shared/saml.ts";
 import {
   isAllowedOidcClientRedirectUri,
   isAllowedOidcRedirectUri,
+  normalizeAllowedOidcOrigin,
 } from "../../../shared/sso-checks.ts";
 import {
   oidcClientDefaults,
@@ -77,35 +78,44 @@ const whoMaySignIn = (values: { readonly enabled: boolean }) =>
 
 // --- OpenID Connect ----------------------------------------------------------
 
+const REDIRECT_URLS =
+  "Redirect URLs must start with https:// (or be the app's own scheme, like myapp://callback) and have no #";
+
+const redirectUrls = [
+  (value: string) => lines(value).every(isAllowedOidcClientRedirectUri),
+  REDIRECT_URLS,
+] as const;
+
 export const OidcForm = Validation.make(
   {
     name: {
       required: "Give the app a name",
       rules: [
-        [(name: string) => name.trim().length >= 2, "Give the app a name"],
+        [
+          (name: string) => name.trim().length >= 2,
+          "Use at least 2 characters",
+        ],
       ],
     },
     clientType: { value: Schema.Literals(["public", "confidential"]) },
     accessTeams: { value: AccessTeams, required: whoMaySignIn },
     redirectUri: {
       required: "Add the app's redirect URL",
+      rules: [redirectUrls],
+    },
+    extraRedirectUris: { rules: [redirectUrls] },
+    postLogoutRedirectUris: { rules: [redirectUrls] },
+    allowedOrigins: {
       rules: [
         [
-          (_: string, values) =>
-            lines(
-              [
-                values.redirectUri,
-                values.extraRedirectUris,
-                values.postLogoutRedirectUris,
-              ].join("\n")
-            ).every(isAllowedOidcClientRedirectUri),
-          "Redirect URLs must start with https:// (or be the app's own scheme, like myapp://callback) and have no #",
+          (value: string) =>
+            lines(value).every(
+              (origin) => normalizeAllowedOidcOrigin(origin) !== null
+            ),
+          "Give each origin as https:// and a host, without a path",
         ],
       ],
     },
-    extraRedirectUris: {},
-    postLogoutRedirectUris: {},
-    allowedOrigins: {},
     allowedScopes: { value: Strings },
     trusted: { value: Schema.Boolean },
     enabled: { value: Schema.Boolean },
@@ -121,6 +131,18 @@ export const OidcForm = Validation.make(
   },
   { mode: "onBlur" }
 );
+
+/** Whether something to fix is among the fields under Advanced. */
+export function oidcAdvancedInvalid(state: typeof OidcForm.State.Type) {
+  const { fields } = OidcForm.validate(state);
+
+  return [
+    fields.extraRedirectUris,
+    fields.postLogoutRedirectUris,
+    fields.allowedOrigins,
+    fields.backchannelLogoutUri,
+  ].some((field) => field._tag === "Invalid");
+}
 
 export type OidcValues = (typeof OidcForm.State.Type)["values"];
 
@@ -252,7 +274,10 @@ export const SamlForm = Validation.make(
     name: {
       required: "Give the app a name",
       rules: [
-        [(name: string) => name.trim().length >= 2, "Give the app a name"],
+        [
+          (name: string) => name.trim().length >= 2,
+          "Use at least 2 characters",
+        ],
       ],
     },
     entityId: {
@@ -293,6 +318,17 @@ export const SamlForm = Validation.make(
   },
   { mode: "onBlur" }
 );
+
+/** Whether something to fix is among the fields under Advanced. */
+export function samlAdvancedInvalid(state: typeof SamlForm.State.Type) {
+  const { fields } = SamlForm.validate(state);
+
+  return [
+    fields.emailAttributeName,
+    fields.nameAttributeName,
+    fields.spSigningCertificate,
+  ].some((field) => field._tag === "Invalid");
+}
 
 export type SamlValues = (typeof SamlForm.State.Type)["values"];
 

@@ -232,7 +232,8 @@ export function buildAutoReply(input: {
     subject: oneLine(
       input.message.subject?.trim() || `Auto: ${input.original.subject}`
     ),
-    text: input.message.text,
+    // The editor's text has a gap for every list and item around a line.
+    text: input.message.text.replaceAll(/\n{3,}/gu, "\n\n"),
     html: input.message.html,
     attachments: (input.images ?? []).map((image) => ({
       disposition: "inline" as const,

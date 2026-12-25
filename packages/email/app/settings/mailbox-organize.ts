@@ -5,7 +5,7 @@
  */
 import {
   EmptyState,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   PageHeader,
 } from "@open-workspace/core/ui";
@@ -17,10 +17,16 @@ import { Inbox } from "lucide";
 
 import type { Mailbox } from "../../shared/api/mail-schemas.ts";
 import { kept, ListMailboxes } from "../mail/api.ts";
+import { mailboxLabel } from "../mail/format.ts";
 import { OrganizeLayer } from "../mail/organize-api.ts";
 import { AiTabNoDeps } from "../mail/organize/ai-tab.ts";
 import { BlockedTabNoDeps } from "../mail/organize/blocked-tab.ts";
 import { RulesTabNoDeps } from "../mail/rules.ts";
+
+const OrganizeMailboxesFailed = FailedLoad(
+  "mail/OrganizeMailboxesFailed",
+  ListMailboxes
+);
 
 export const MailboxOrganizeSection = Schema.Literals([
   "rules",
@@ -57,11 +63,6 @@ const ordered = (mailboxes: readonly Mailbox[]) =>
       a.displayName.localeCompare(b.displayName)
   );
 
-const labelOf = (mailbox: Mailbox) =>
-  mailbox.kind === "personal"
-    ? "Your mailbox"
-    : mailbox.displayName || mailbox.address;
-
 export const MailboxOrganizeNoDeps = Html.component({
   name: "MailboxOrganize",
   props: Schema.Struct({
@@ -83,7 +84,11 @@ export const MailboxOrganizeNoDeps = Html.component({
       PageHeader(h, page.title, page.lede),
       AsyncResult.match(kept(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your mailboxes"),
+        onFailure: () =>
+          OrganizeMailboxesFailed(h, {
+            key: "failed",
+            props: { what: "your mailboxes" },
+          }),
         onSuccess: ({ value }) => {
           const mailboxes = ordered(value);
 
@@ -116,7 +121,9 @@ export const MailboxOrganizeNoDeps = Html.component({
                         "aria-current":
                           mailbox.id === open.id ? "page" : undefined,
                       })
-                      .children(labelOf(mailbox))
+                      .children(
+                        mailboxLabel(mailbox, mailboxes, "Your mailbox")
+                      )
                   )
                 ),
             open.kind === "shared" &&

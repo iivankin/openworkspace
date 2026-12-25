@@ -9,9 +9,10 @@ import {
   keptReminders,
 } from "../shared/module.ts";
 import type { EditScope, InvitationAnswer } from "../shared/module.ts";
-import { cancelBooking } from "./booking.ts";
+import { cancelBooking, hostChangeMails } from "./booking.ts";
 import { toDecline, whoHears } from "./hearing.ts";
 import { declineMails, guestMails, replyMails } from "./itip.ts";
+import type { ItipMail } from "./itip.ts";
 import { mailboxAccessOf, mailInstalled } from "./mail.ts";
 import { removalFits, removalOf } from "./removals.ts";
 import { answered, revised } from "./scheduling.ts";
@@ -32,9 +33,10 @@ import type { Asked, Change, Rows, Shown } from "./series.ts";
 import {
   CalendarError,
   checkFields,
+  calendarFor,
+  eventFor,
   mergeGuests,
   ownCalendar,
-  ownEvent,
   rowValues,
   seriesRows,
   setUp,
@@ -149,10 +151,34 @@ async function organizerFor(
 }
 
 /**
- * Saves changes of events the person organizes and tells the guests.
- * Refused, with nothing saved, when guests would hear of it from a mailbox
- * the person can't send from any more: they'd never know.
+ * Refuses a change whose guests would hear of it from a mailbox the person
+ * can't send from: one they lost, or, on a team's calendar, someone else's.
+ * The guests would never know.
  */
+export async function ensureSends(
+  env: Env,
+  userId: string,
+  mails: readonly ItipMail[]
+) {
+  const senders = new Map(
+    mails.map((mail) => [mail.mailboxId, mail.events[0]?.organizer])
+  );
+
+  await Promise.all(
+    [...senders].map(async ([mailboxId, sender]) => {
+      const access = await mailboxAccessOf(env, { userId, mailboxId });
+
+      if (!access?.canSend) {
+        throw new CalendarError(
+          "FORBIDDEN",
+          `You can't send from ${sender?.address ?? "this address"}, so the guests wouldn't hear of this. Pick another address, or don't email the guests.`
+        );
+      }
+    })
+  );
+}
+
+/** Saves changes of events the person organizes and tells the guests, or refuses (`ensureSends`) with nothing saved. */
 async function commitOwn(
   env: Env,
   actor: Actor,
@@ -161,30 +187,18 @@ async function commitOwn(
 ) {
   const changes = asked.map((change) => revised(change));
 
+  const db = createDb(env.DB);
+
+  const news = await Promise.all(
+    changes.map((change) => hostChangeMails(env, db, actor.id, change.before))
+  );
+
   const mails = (done: readonly Change[]) =>
     notify && mailInstalled()
-      ? done.flatMap((change) => guestMails(actor.id, change))
+      ? done.flatMap((change, index) => news[index]?.(change) ?? [])
       : [];
 
-  const senders = new Map(
-    mails(changes).map((mail) => [mail.mailboxId, mail.events[0]?.organizer])
-  );
-
-  await Promise.all(
-    [...senders].map(async ([mailboxId, sender]) => {
-      const access = await mailboxAccessOf(env, {
-        userId: actor.id,
-        mailboxId,
-      });
-
-      if (!access?.canSend) {
-        throw new CalendarError(
-          "FORBIDDEN",
-          `You can't send from ${sender?.address ?? "this address"} any more, so the guests wouldn't hear of this. Pick another address, or don't email the guests.`
-        );
-      }
-    })
-  );
+  await ensureSends(env, actor.id, mails(changes));
 
   return (await commit(env, { changes, mails })).saved;
 }
@@ -197,7 +211,7 @@ export async function createEvent(
 ) {
   const db = createDb(env.DB);
   await setUp(db, actor.id);
-  await ownCalendar(db, actor.id, input.calendarId);
+  await calendarFor(db, actor.id, input.calendarId);
   const values = rowValues(fieldsOf(input, null));
 
   const attendees = mergeGuests([], input.guests ?? []).filter(
@@ -238,7 +252,8 @@ export async function createEvent(
   return row;
 }
 
-export type EventChangeInput = EventInputFields & {
+/** What's left out stays as the event has it. */
+export type EventChangeInput = Partial<EventInputFields> & {
   readonly scope?: EditScope | undefined;
   readonly occurrence?: number | null | undefined;
 };
@@ -259,7 +274,7 @@ async function uidFree(db: Database, calendarId: string, uid: string) {
   }
 }
 
-/** An invitation the person got: only their own reminders, busy time and calendar change, on all of it. */
+/** An invitation the person got: only their own reminders, busy time and calendar (one of their own) change, on all of it. */
 async function changeInvitation(
   env: Env,
   db: Database,
@@ -267,9 +282,11 @@ async function changeInvitation(
   actor: Actor,
   change: EventChangeInput
 ) {
-  if (change.calendarId !== row.calendarId) {
-    await ownCalendar(db, actor.id, change.calendarId);
-    await uidFree(db, change.calendarId, row.uid);
+  const calendarId = change.calendarId ?? row.calendarId;
+
+  if (calendarId !== row.calendarId) {
+    await ownCalendar(db, actor.id, calendarId);
+    await uidFree(db, calendarId, row.uid);
   }
 
   const reminders = [...new Set(change.reminders ?? row.reminders)].sort(
@@ -278,7 +295,7 @@ async function changeInvitation(
 
   const after = rows.map((item) => ({
     ...item,
-    calendarId: change.calendarId,
+    calendarId,
     reminders,
     busy: change.busy ?? row.busy,
   }));
@@ -286,6 +303,19 @@ async function changeInvitation(
   await commit(env, { changes: [{ before: rows, after }] });
 
   return row.id;
+}
+
+/** The times a change leaves as they are: the occurrence's it was made on, or the event's. */
+function timesOf(target: Target) {
+  const own = target.kind === "occurrence" ? target.override : null;
+
+  if (own === null && target.kind !== "event" && target.shown !== null) {
+    return target.shown;
+  }
+
+  const { startAt, endAt, allDay, timeZone } = own ?? target.row;
+
+  return { start: startAt, end: endAt, allDay, timeZone };
 }
 
 /** What a change makes of the event it's for, and of another when a series is split. */
@@ -371,7 +401,7 @@ async function changeOnce(
   notify: boolean
 ) {
   const db = createDb(env.DB);
-  const { event: named } = await ownEvent(db, actor.id, eventId);
+  const { event: named, teamId } = await eventFor(db, actor.id, eventId);
   const target = await resolveTarget(db, named, change);
   const { row } = target;
 
@@ -381,7 +411,24 @@ async function changeOnce(
 
   // What's changed, as it is: the occurrence's own row, once it has one.
   const before = target.kind === "occurrence" ? (target.override ?? row) : row;
-  const fields = fieldsOf(change, before);
+  const times = timesOf(target);
+  const calendarId = change.calendarId ?? row.calendarId;
+
+  const fields = fieldsOf(
+    {
+      ...change,
+      calendarId,
+      title: change.title ?? before.title,
+      description: change.description ?? before.description,
+      location: change.location ?? before.location,
+      start: change.start ?? times.start,
+      end: change.end ?? times.end,
+      allDay: change.allDay ?? times.allDay,
+      timeZone: change.timeZone ?? times.timeZone,
+      rrule: change.rrule === undefined ? row.rrule : change.rrule,
+    },
+    before
+  );
 
   // Refused before anything is worked out from it, or written.
   checkFields(fields);
@@ -392,12 +439,12 @@ async function changeOnce(
     (target.kind === "event" || target.kind === "series") &&
     change.status === "cancelled" &&
     row.status !== "cancelled" &&
-    (await cancelBookingOf(env, db, [row]))
+    (await cancelBookingOf(env, db, actor.id, [row]))
   ) {
     return row.id;
   }
 
-  if (change.calendarId !== row.calendarId) {
+  if (calendarId !== row.calendarId) {
     if (target.kind === "occurrence") {
       throw new CalendarError(
         "BAD_REQUEST",
@@ -405,31 +452,45 @@ async function changeOnce(
       );
     }
 
-    await ownCalendar(db, actor.id, change.calendarId);
+    // A booking stays with its hosts: with one person on their calendars,
+    // with several on their team's.
+    const booked = await isBooked(db, target.rows);
+
+    if (booked && teamId !== null) throw new BookedTogetherError();
+    await (booked ? ownCalendar : calendarFor)(db, actor.id, calendarId);
 
     // From an occurrence on is a new event, with its own UID.
     if (target.kind !== "following") {
-      await uidFree(db, change.calendarId, row.uid);
+      await uidFree(db, calendarId, row.uid);
     }
   }
 
-  const attendees = mergeGuests(
+  // On a team's calendar it may be a guest who changes it: they stay one.
+  const host =
+    (teamId === null ? null : before.organizer?.address) ??
+    actor.email.toLowerCase();
+
+  const guests = mergeGuests(
     before.attendees,
     change.guests ?? before.attendees
-  ).filter((attendee) => attendee.address !== actor.email.toLowerCase());
+  ).filter((attendee) => attendee.address !== host);
 
   const organizer = await organizerFor(
     env,
     actor,
     change.mailboxId,
-    attendees,
+    guests,
     before.organizer ?? null,
     before.attendees
   );
 
+  const attendees = guests.filter(
+    (attendee) => attendee.address !== organizer?.address
+  );
+
   const changes = planned(env, target, {
     ...rowValues(fields),
-    calendarId: change.calendarId,
+    calendarId,
     organizer,
     attendees,
   });
@@ -486,7 +547,7 @@ async function removeOnce(
   options: RemoveOptions
 ) {
   const db = createDb(env.DB);
-  const { event: named } = await ownEvent(db, actor.id, eventId);
+  const { event: named } = await eventFor(db, actor.id, eventId);
   const target = await resolveTarget(db, named, options);
   const { rows, row } = target;
   const notify = options.notify ?? true;
@@ -495,7 +556,7 @@ async function removeOnce(
   // tells the guest (not one repeat of it, if the host made it repeat).
   if (
     (target.kind === "event" || target.kind === "series") &&
-    (await cancelBookingOf(env, db, [row]))
+    (await cancelBookingOf(env, db, actor.id, [row]))
   ) {
     return;
   }
@@ -530,12 +591,13 @@ async function removeOnce(
 export async function cancelBookingOf(
   env: Env,
   db: Database,
+  userId: string,
   rows: readonly EventRow[]
 ) {
   const booked = await bookingOf(db, rows);
 
   if (booked?.status !== "confirmed") return false;
-  await cancelBooking(env, booked.id, "host");
+  await cancelBooking(env, booked.id, { host: userId });
 
   return true;
 }
@@ -555,6 +617,20 @@ async function bookingOf(db: Database, rows: readonly EventRow[]) {
   return booked ?? null;
 }
 
+/** A meeting booked with several of a team, put on one's own calendar: the others would lose it. */
+export class BookedTogetherError extends CalendarError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "This was booked with the team, so it stays on the team's calendar"
+    );
+  }
+}
+
+/** Whether an event is a guest's booking, still on. */
+export const isBooked = async (db: Database, rows: Rows) =>
+  (await bookingOf(db, rows))?.status === "confirmed";
+
 /**
  * Whether others know of a whole event (its rows), so its deletion may
  * concern them: its booking's guest, its guests, or the organizer of an
@@ -562,10 +638,7 @@ async function bookingOf(db: Database, rows: readonly EventRow[]) {
  * told then: a move of it isn't a new event to them either.
  */
 export async function knownToOthers(db: Database, rows: Rows) {
-  return (
-    (await bookingOf(db, rows))?.status === "confirmed" ||
-    whoHears(rows) !== null
-  );
+  return (await isBooked(db, rows)) || whoHears(rows) !== null;
 }
 
 /** Deletes a whole event, telling what deleting it tells. */
@@ -593,7 +666,12 @@ export async function tellRemoval(
   const booked = await bookingOf(createDb(env.DB), rows);
 
   if (booked?.status === "confirmed") {
-    await cancelBooking(env, booked.id, "host", { removed: rows, also });
+    await cancelBooking(
+      env,
+      booked.id,
+      { host: actor.id },
+      { removed: rows, also }
+    );
 
     return;
   }
@@ -713,7 +791,7 @@ async function answerOnce(
   options: AnswerOptions
 ) {
   const db = createDb(env.DB);
-  const { event: named } = await ownEvent(db, actor.id, eventId);
+  const { event: named } = await eventFor(db, actor.id, eventId);
   const target = await resolveTarget(db, named, options);
   const { rows, row } = target;
 

@@ -10,7 +10,7 @@ const AccessLinkPage = Component.lazy("AccessLinkPage", () =>
   import("./access-link-page.ts").then((m) => m.AccessLinkPage)
 );
 
-/** Invitation and recovery links: who the link is for, then a passkey. Signed-in visitors go home. */
+/** Invitation and recovery links: who the link is for, then a passkey. */
 export const AccessArea: AreaView<PublicAreaContext> = <M>(
   h: Html.H<M>,
   context: PublicAreaContext
@@ -26,7 +26,7 @@ export const AccessArea: AreaView<PublicAreaContext> = <M>(
     props: {
       kind: route._tag === "Invite" ? "invitation" : "recovery",
       token: route.params.token,
-      signedIn: context.signedIn,
+      userName: context.userName,
       logoUrl: context.logoUrl,
     },
     fallback: accessFallback(h),

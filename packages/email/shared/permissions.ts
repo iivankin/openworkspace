@@ -31,7 +31,8 @@ export const emailPermissions: PermissionDefinition[] = [
     id: IMPORT_MAIL,
     label: "Import mail",
     scope: IMPORT_MAIL_SCOPE,
-    description: "Import existing mail into any mailbox in the workspace.",
+    description:
+      "Import existing mail into any mailbox in the workspace, with the import commands.",
   },
 ];
 

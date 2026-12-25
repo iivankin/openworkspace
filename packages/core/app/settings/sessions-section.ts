@@ -16,12 +16,12 @@ import {
   Chip,
   EmptyState,
   Group,
-  LoadFailed,
   LoadingRows,
   PageHeader,
   Row,
 } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
+import { FailedLoad } from "../ui/failed-load.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetSessions, SessionsTag } from "./account-queries.ts";
 import {
@@ -30,6 +30,8 @@ import {
   sessionLocation,
   shortDate,
 } from "./format.ts";
+
+const SessionsFailed = FailedLoad("settings/SessionsFailed", GetSessions);
 
 /** DELETE /api/auth/sessions/:id. Revoking this browser's own session signs it out, so the session refreshes too. */
 export class RevokeSession extends UiHttpApi.CommandService<RevokeSession>()(
@@ -46,6 +48,7 @@ export class RevokeSession extends UiHttpApi.CommandService<RevokeSession>()(
 const Confirming = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
+  signedIn: Schema.String,
   current: Schema.Boolean,
 });
 
@@ -119,7 +122,11 @@ export const SessionsSectionNoDeps = Html.component({
         }),
       AsyncResult.match(h.queries.sessions, {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your sessions"),
+        onFailure: () =>
+          SessionsFailed(h, {
+            key: "failed",
+            props: { what: "your sessions" },
+          }),
         onSuccess: ({ value }) =>
           value.sessions.length === 0
             ? EmptyState(h, {
@@ -141,7 +148,7 @@ export const SessionsSectionNoDeps = Html.component({
         detail:
           model.confirming?.current === true
             ? "You will be signed out."
-            : "This sign-in will be revoked.",
+            : `${model.confirming?.label ?? "This browser"}, signed in ${model.confirming?.signedIn ?? ""}, will be signed out.`,
         confirm: "Revoke",
         danger: true,
         busy,
@@ -205,6 +212,7 @@ function sessionRow(
             session: {
               id: session.id,
               label: device.label,
+              signedIn: shortDate(session.createdAt, now),
               current: session.isCurrent,
             },
           })

@@ -3,8 +3,9 @@ import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { CopyButton } from "../../ui/copy-button.ts";
+import { dateLocale } from "../../ui/date-locale.ts";
 
-const timeFormat = new Intl.DateTimeFormat("en", {
+const timeFormat = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "medium",
   timeStyle: "short",
 });

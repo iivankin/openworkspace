@@ -32,8 +32,37 @@ export function plainBody(text?: string | null, html?: string | null) {
     selectors: [
       { selector: "img", format: "skip" },
       { selector: "style", format: "skip" },
+      { selector: "a", options: { hideLinkHrefIfSameAsText: true } },
+      ...["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({
+        selector,
+        options: { uppercase: false },
+      })),
+      // Cells in a row are words apart, rows are lines.
+      {
+        selector: "tr",
+        format: "block",
+        options: { leadingLineBreaks: 1, trailingLineBreaks: 1 },
+      },
+      ...["td", "th"].map((selector) => ({
+        selector,
+        format: "inlineSurround",
+        options: { suffix: " " },
+      })),
     ],
   });
 
-  return convert(html);
+  return convert(html)
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replaceAll(/\n{3,}/gu, "\n\n");
+}
+
+/** A list's line of a message: its text in one line, without the link targets `plainBody` writes after link texts. */
+export function previewLine(text: string, length: number) {
+  const line = (value: string) => value.replaceAll(/\s+/gu, " ").trim();
+
+  return (
+    line(text.replaceAll(/\s*\[https?:\/\/[^\]\s]*\]/giu, "")) || line(text)
+  ).slice(0, length);
 }

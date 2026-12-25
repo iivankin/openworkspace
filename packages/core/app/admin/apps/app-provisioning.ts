@@ -10,8 +10,10 @@ import { AppKind } from "../../../shared/api/groups/admin-apps.ts";
 import { Icon } from "../../components/icon.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
 import { ActionFailed } from "../../ui/action-failed.ts";
-import { Chip, LoadFailed, LoadingRows } from "../../ui/blocks.ts";
+import { Chip, LoadingRows } from "../../ui/blocks.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
+import { dateLocale } from "../../ui/date-locale.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { TextField } from "../../ui/text-field.ts";
 import { addToast } from "../../ui/toast.ts";
 import {
@@ -27,6 +29,16 @@ import {
   TestSamlProvisioning,
 } from "./apps-queries.ts";
 import { SwitchRow } from "./fields.ts";
+
+const OidcProvisioningFailed = FailedLoad(
+  "admin/OidcProvisioningFailed",
+  GetOidcProvisioning
+);
+
+const SamlProvisioningFailed = FailedLoad(
+  "admin/SamlProvisioningFailed",
+  GetSamlProvisioning
+);
 
 const ProvisioningForm = Validation.make(
   {
@@ -79,7 +91,7 @@ const sameServer = (a: string, b: string) => {
 const when = (value: string | null) =>
   value === null
     ? "never"
-    : new Date(value).toLocaleString(undefined, {
+    : new Date(value).toLocaleString(dateLocale, {
         dateStyle: "medium",
         timeStyle: "short",
       });
@@ -185,10 +197,10 @@ export const AppProvisioning = Html.component({
     ClickedTest: ($) => {
       const { baseUrl, token } = current($).values;
 
-      if (baseUrl.trim() === "") {
-        return $.evolve({ form: ProvisioningForm.submit(current($)) }).run(
-          FormFocusInvalid.make({ ref: FormRef })
-        );
+      const form = ProvisioningForm.submit(current($));
+
+      if (ProvisioningForm.validate(form).fields.baseUrl._tag === "Invalid") {
+        return $.evolve({ form }).run(FormFocusInvalid.make({ ref: FormRef }));
       }
 
       const params = { id: $.props.id };
@@ -284,7 +296,13 @@ export const AppProvisioning = Html.component({
 
     return AsyncResult.match(result, {
       onInitial: () => LoadingRows(h, 2),
-      onFailure: () => LoadFailed(h, "provisioning"),
+      onFailure: () =>
+        (h.props.kind === "oidc-clients"
+          ? OidcProvisioningFailed
+          : SamlProvisioningFailed)(h, {
+          key: "failed",
+          props: { what: "provisioning" },
+        }),
       onSuccess: ({ value }) =>
         view(
           h,

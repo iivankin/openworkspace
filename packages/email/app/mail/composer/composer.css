@@ -4,7 +4,8 @@
 .cx-dock {
   position: fixed;
   right: 24px;
-  bottom: 0;
+  /* Above the on-screen keyboard of a tablet. */
+  bottom: var(--keyboard, 0px);
   z-index: 50;
   display: flex;
   align-items: flex-end;
@@ -12,17 +13,29 @@
   pointer-events: none;
   max-width: calc(100vw - 48px);
 }
-.cx-slot {
-  pointer-events: auto;
-  min-width: 0;
+/* The minimised stop short of the rail, whose account button they covered. */
+@media (min-width: 761px) {
+  .cx-dock {
+    max-width: calc(100vw - 24px - 104px);
+  }
 }
+.cx-slot {
+  flex: none;
+  pointer-events: auto;
+}
+/* The minimised ones share what the open one leaves. */
 .cx-slot.is-min {
+  flex: 0 1 auto;
+  width: 280px;
+  min-width: 0;
   margin-bottom: 24px;
 }
 .cx-window {
   width: min(560px, calc(100vw - 48px));
-  height: min(620px, calc(100dvh - 48px));
-  margin-bottom: 24px;
+  /* Closer to the edges over a tablet's keyboard, which leaves little. */
+  --edge: max(8px, calc(24px - var(--keyboard, 0px)));
+  height: min(620px, calc(var(--viewport-height, 100dvh) - 2 * var(--edge)));
+  margin-bottom: var(--edge);
   display: flex;
   flex-direction: column;
   border-radius: 20px;
@@ -31,6 +44,12 @@
     0 0 0 1px var(--line),
     0 30px 70px -30px rgb(22 28 43 / 0.5);
   animation: cx-rise 0.18s ease-out;
+  /* Too short for the fields and a usable text at once (many recipients over
+     a phone's keyboard, a phone on its side), it scrolls as a whole. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Send stays over its end. */
+  scroll-padding-bottom: 60px;
 }
 @keyframes cx-rise {
   from {
@@ -38,11 +57,47 @@
     opacity: 0;
   }
 }
+/* Toasts, in the same corner: over the window's text, not its Send. */
+body:has(.cx-window) .toasts {
+  bottom: 88px;
+  right: 36px;
+}
+/* Where there's room, beside it: its files and Send stay in reach. */
+@media (min-width: 960px) {
+  body:has(.cx-window) .toasts {
+    bottom: 24px;
+    right: calc(560px + 36px);
+  }
+}
+@media (min-width: 761px) {
+  /* The mail screen's notices: beside the window, or over its text. */
+  body:has(.cx-window) .mx-notices {
+    left: auto;
+    right: 60px;
+    bottom: 140px;
+    transform: none;
+  }
+  /* Minimised messages keep their row: what else is down there goes over it. */
+  body:has(.cx-chip-window) .toasts {
+    bottom: 84px;
+  }
+  body:has(.cx-chip-window) .mx-fab {
+    bottom: 84px;
+  }
+}
+@media (min-width: 960px) {
+  body:has(.cx-window) .mx-notices {
+    right: calc(560px + 36px);
+  }
+  body:not(:has(.cx-chip-window)) .mx-notices {
+    bottom: 78px;
+  }
+}
 .cx-chip-window {
   display: flex;
   align-items: center;
   gap: 2px;
-  width: min(280px, calc(100vw - 48px));
+  width: 100%;
   height: 48px;
   padding: 0 6px 0 16px;
   border-radius: 16px;
@@ -169,12 +224,14 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  max-width: 100%;
+  /* A long one leaves room to tap after it. */
+  max-width: calc(100% - 28px);
   height: 26px;
   padding: 0 2px 0 9px;
   border-radius: 8px;
   background: var(--accent-soft);
-  color: var(--cobalt-ink);
+  /* The mailbox's own colour, dark enough to read on its tint. */
+  color: color-mix(in srgb, var(--accent, var(--cobalt)) 70%, var(--ink));
   font-size: 13px;
   font-weight: 550;
 }
@@ -223,9 +280,12 @@
 .cx-input.is-invalid {
   color: var(--warn);
 }
-/* After a chip, the empty field keeps to its line. */
-.cx-chip ~ .cx-input:not(:focus) {
-  min-width: 40px;
+/* After a chip, the empty field takes what is left of its line, if anything (4px: the gap). */
+.cx-chip ~ .cx-input.is-empty:not(:focus) {
+  flex-basis: 0;
+  min-width: 0;
+  padding-inline: 0;
+  margin-left: -4px;
 }
 .cx-subject .cx-input {
   font-weight: 600;
@@ -299,7 +359,8 @@
 }
 .cx-body {
   flex: 1;
-  min-height: 0;
+  /* Three lines over the toolbar. */
+  min-height: 150px;
   display: flex;
   flex-direction: column;
 }
@@ -327,6 +388,7 @@
   gap: 4px;
   /* Three files whole; more scroll, the fourth cut to show it. */
   max-height: 166px;
+  flex: none;
   overflow: auto;
   border-top: 1px solid var(--line);
 }
@@ -386,6 +448,11 @@
   padding: 10px 12px;
   border-top: 1px solid var(--line);
 }
+.cx-window .cx-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+}
 .cx-send {
   margin-right: 4px;
 }
@@ -434,7 +501,7 @@
 .cx-reply:focus-within {
   box-shadow:
     inset 0 0 0 1px var(--accent),
-    0 0 0 4px #e3e9fb;
+    0 0 0 4px var(--accent-soft);
 }
 .cx-reply-head {
   display: flex;
@@ -524,6 +591,12 @@
   .cx-minimize {
     display: none;
   }
+  /* Under the window's head, whose Close stays free; its foot can be under the keyboard. */
+  body:has(.cx-window) .toasts {
+    top: calc(env(safe-area-inset-top) + 64px);
+    right: 12px;
+    bottom: auto;
+  }
   .cx-label {
     width: 52px;
   }
@@ -547,22 +620,16 @@
   }
 }
 
-/* A phone on its side has no height for all of it at once: the window scrolls. */
+/* A phone on its side: as much of its height as there is. */
 @media (min-width: 761px) and (max-height: 480px) {
   .cx-window {
-    height: calc(100dvh - 24px);
-    margin-bottom: 12px;
-    overflow-y: auto;
+    --edge: 4px;
+    height: calc(var(--viewport-height, 100dvh) - 2 * var(--edge));
+    scroll-padding-bottom: 0;
   }
-  .cx-window .cx-body {
-    flex: none;
-    min-height: 160px;
-  }
+  /* The keyboard leaves room for the fields or Send, not both. */
   .cx-window .cx-foot {
-    position: sticky;
-    bottom: 0;
-    background: var(--surface);
-    border-radius: 0 0 20px 20px;
+    position: static;
   }
 }
 

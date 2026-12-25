@@ -6,6 +6,8 @@ import {
   ActionFailed,
   Icon,
   keepLoaded,
+  LoadFailed,
+  RefetchQuery,
   SelectField,
   verbatim,
 } from "@open-workspace/core/ui";
@@ -13,7 +15,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
+import { FormFocusInvalid, Switch } from "effect/ui/kit";
 import {
   ArrowDown,
   ArrowUp,
@@ -340,8 +342,12 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 
 export const RuleEditorEvents = UiSchema.TaggedEnum({
   Saved: { created: Schema.Boolean },
+  /** Something in it was changed. */
+  Edited: {},
   Cancelled: {},
 });
+
+const RuleForm = Html.ref("RuleForm", "form");
 
 export const RuleEditorNoDeps = Html.component({
   name: "RuleEditor",
@@ -390,7 +396,8 @@ export const RuleEditorNoDeps = Html.component({
           )
         : [];
 
-    const edit = (next: RuleDraft) => $.evolve({ draft: next, error: null });
+    const edit = (next: RuleDraft) =>
+      $.evolve({ draft: next, error: null }).emit(RuleEditorEvents.Edited());
 
     switch (message._tag) {
       case "UpdatedName": {
@@ -531,7 +538,9 @@ export const RuleEditorNoDeps = Html.component({
         const problems = problemsOf(draft, customFolders());
 
         if (Object.keys(problems).some((key) => key.startsWith("condition-"))) {
-          return $.evolve({ checked: true });
+          return $.evolve({ checked: true }).run(
+            FormFocusInvalid.make({ ref: RuleForm })
+          );
         }
 
         const key = criteriaKey(draft);
@@ -576,7 +585,9 @@ export const RuleEditorNoDeps = Html.component({
         if ($.model.saving) return $.model;
 
         if (Object.keys(problemsOf(draft, customFolders())).length > 0) {
-          return $.evolve({ checked: true });
+          return $.evolve({ checked: true }).run(
+            FormFocusInvalid.make({ ref: RuleForm })
+          );
         }
 
         return $.evolve({ saving: true, checked: true, error: null }).run(
@@ -633,6 +644,7 @@ export const RuleEditorNoDeps = Html.component({
     const nextAction = unusedActions(draft, folders.length > 0)[0];
 
     return h.form
+      .ref(RuleForm)
       .class("mx-rule-form")
       .attrs({ novalidate: "", "aria-label": "Rule" })
       .on("submit", RuleEditorMessage.SubmittedRule())
@@ -698,32 +710,45 @@ export const RuleEditorNoDeps = Html.component({
                     onPick: (value) =>
                       RuleEditorMessage.PickedConditionOp({ index, value }),
                   }),
-                needsValue(condition) &&
-                  h.input
-                    .class("input mx-rule-value")
-                    .attrs({
-                      type: "text",
-                      "aria-label": "Value",
-                      maxlength: "320",
-                      placeholder: placeholder(condition),
-                      ...verbatim,
-                      "aria-invalid": error === undefined ? undefined : "true",
-                      "aria-describedby":
-                        error === undefined ? undefined : errorId,
-                    })
-                    .value(condition.value)
-                    .on("input", ({ value }) =>
-                      RuleEditorMessage.UpdatedConditionValue({ index, value })
-                    ),
-                h.button
-                  .class("mx-icon-btn")
-                  .attrs({ type: "button", "aria-label": "Remove condition" })
-                  .disabled(draft.conditions.length === 1)
-                  .on(
-                    "click",
-                    RuleEditorMessage.ClickedRemoveCondition({ index })
+                h.div
+                  .class(
+                    needsValue(condition) ? "mx-rule-end" : "mx-rule-cross"
                   )
-                  .children(Icon(h, X)),
+                  .children(
+                    needsValue(condition) &&
+                      h.input
+                        .class("input mx-rule-value")
+                        .attrs({
+                          type: "text",
+                          "aria-label": "Value",
+                          maxlength: "320",
+                          placeholder: placeholder(condition),
+                          ...verbatim,
+                          "aria-invalid":
+                            error === undefined ? undefined : "true",
+                          "aria-describedby":
+                            error === undefined ? undefined : errorId,
+                        })
+                        .value(condition.value)
+                        .on("input", ({ value }) =>
+                          RuleEditorMessage.UpdatedConditionValue({
+                            index,
+                            value,
+                          })
+                        ),
+                    h.button
+                      .class("mx-icon-btn")
+                      .attrs({
+                        type: "button",
+                        "aria-label": "Remove condition",
+                      })
+                      .disabled(draft.conditions.length === 1)
+                      .on(
+                        "click",
+                        RuleEditorMessage.ClickedRemoveCondition({ index })
+                      )
+                      .children(Icon(h, X))
+                  ),
                 error !== undefined &&
                   h.span.id(errorId).class("err mx-rule-err").children(error)
               );
@@ -917,7 +942,7 @@ function describeAction(action: RuleAction, folders: readonly MailFolder[]) {
   return actionLabels[action.type].toLowerCase();
 }
 
-export /**
+/**
  * The editor takes the list's place, and with it the button that had focus:
  * its title gets it (not the first field, which would open a phone's keyboard).
  */
@@ -925,7 +950,10 @@ const FocusTitle = Mount.make("mail/FocusRuleTitle", {}, (title: HTMLElement) =>
   Effect.sync(() => title.focus()).pipe(Effect.as(Component.noop))
 );
 
-const RulesTabMessage = UiSchema.TaggedEnum({
+const RetryRules = RefetchQuery("mail/RetryRules", GetRules);
+
+export const RulesTabMessage = UiSchema.TaggedEnum({
+  ClickedRetry: {},
   ClickedNewRule: {},
   ClickedEditRule: { ruleId: Schema.String },
   ToggledRule: { ruleId: Schema.String, enabled: Schema.Boolean },
@@ -963,6 +991,7 @@ export const RulesTabNoDeps = Html.component({
 }).make({
   init: () => ({ editing: null, notice: null, error: null }),
   update: {
+    ClickedRetry: ($) => $.run(RetryRules.make()),
     ClickedNewRule: ($) =>
       $.evolve({ editing: "new", notice: null, error: null }),
     ClickedEditRule: ($, { ruleId }) =>
@@ -1055,6 +1084,7 @@ export const RulesTabNoDeps = Html.component({
           },
           onEmit: {
             Saved: ({ created }) => RulesTabMessage.SavedRule({ created }),
+            Edited: () => undefined,
             Cancelled: () => RulesTabMessage.CancelledEditor(),
           },
           fallback: () => h.span.attr("hidden", ""),
@@ -1071,14 +1101,12 @@ export const RulesTabNoDeps = Html.component({
       onFailure: (failure) => {
         const error = AsyncResult.error(failure);
 
-        return h.p
-          .class("mx-tab-error")
-          .attr("role", "alert")
-          .children(
-            error._tag === "Some"
-              ? failureText(error.value)
-              : "Rules couldn't be loaded."
-          );
+        return LoadFailed(
+          h,
+          "rules",
+          error._tag === "Some" ? failureText(error.value) : undefined,
+          RulesTabMessage.ClickedRetry()
+        );
       },
       onSuccess: ({ value }) =>
         h.div.class("mx-tab-body").children(

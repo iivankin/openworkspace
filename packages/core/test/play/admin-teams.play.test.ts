@@ -7,7 +7,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import type { AdminOidcClient } from "../../shared/api/groups/admin-people.ts";
 import { back, follow, goto, playApp } from "../../testing/play/app.ts";
 import { adminApi, stateOf, team } from "./admin.fixture.ts";
-import { sam } from "./demo.fixture.ts";
+import { kate, sam } from "./demo.fixture.ts";
 
 const { role } = HtmlLocator;
 const { inside, text } = Locator;
@@ -58,6 +58,33 @@ test("direct admin links select loaded SSO and team records", () => {
         .expect(role("heading", { name: "Direct-link team" }))
         .toExist();
       yield* play.expect(role("link", { name: "Back to list" })).toExist();
+    })
+  );
+});
+
+test("a teams manager is offered only the people they may manage", () => {
+  const manager = { ...kate, permissions: ["manage_teams"] };
+  const { api, directory } = adminApi(manager);
+
+  directory.users = directory.users.map((user) =>
+    user.id === manager.id ? { ...user, permissions: ["manage_teams"] } : user
+  );
+  directory.teams.push(team("team_ops", "Operations", [sam.id, manager.id]));
+
+  return playApp({ url: "/admin/teams/team_ops", api }, (play) =>
+    Effect.gen(function* () {
+      const members = role("region", { name: "Members" });
+
+      yield* play
+        .expect(
+          inside(members, role("button", { name: `Remove ${kate.name}` }))
+        )
+        .toExist();
+      // An administrator is on the team, but not theirs to change.
+      yield* play.expect(inside(members, text(sam.name))).toExist();
+      yield* play
+        .expect(inside(members, role("button", { name: `Remove ${sam.name}` })))
+        .toBeAbsent();
     })
   );
 });
@@ -323,6 +350,38 @@ test("Back after Edit team closes leaves the team, not into Edit again", () => {
       yield* play.expect(dialog).toBeAbsent();
       yield* back;
       expect(browser.url()).toBe("/admin/teams");
+    })
+  );
+});
+
+test("a taken handle is refused under its field, for a new team and an edited one", () => {
+  const { api } = adminApi(sam);
+  const taken = "Team handle is already in use";
+
+  const refusal = () => ({
+    ok: false as const,
+    error: { code: "CONFLICT" as const, message: taken },
+  });
+
+  api.answer({ adminTeams: { createTeam: refusal, updateTeam: refusal } });
+
+  return playApp({ url: "/admin/teams", api }, (play, browser) =>
+    Effect.gen(function* () {
+      const handle = HtmlLocator.label("Handle", { exact: false });
+
+      yield* play.click(role("button", { name: "New team" }));
+      yield* play.type(HtmlLocator.label("Name"), "Customer care");
+      yield* play.click(role("button", { name: "Create team" }));
+      yield* play.expect(text(taken)).toExist();
+      yield* play.expect(handle).toHaveAttribute("aria-invalid", "true");
+
+      yield* goto("/admin/teams/team_demo_support?dialog=edit");
+      yield* play.expect(text(taken)).toBeAbsent();
+      yield* play.type(handle, "workspace");
+      yield* play.click(role("button", { name: "Save team" }));
+      yield* play.expect(text(taken)).toExist();
+      yield* play.expect(handle).toHaveAttribute("aria-invalid", "true");
+      expect(browser.url()).toBe("/admin/teams/team_demo_support?dialog=edit");
     })
   );
 });

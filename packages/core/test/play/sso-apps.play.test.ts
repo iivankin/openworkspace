@@ -140,7 +140,8 @@ test("adds an OpenID Connect app and shows what to give it", () => {
         .toExist();
       yield* play.expect(testSignIn).toBeAbsent();
       yield* play.click(role("tab", { name: "Access" }));
-      yield* play.expect(save).toBeDisabled();
+      // Greyed, and still where the focus is.
+      yield* play.expect(save).toHaveAttribute("aria-disabled", "true");
       yield* play.expect(text("Nothing to save yet.")).toExist();
       yield* play
         .expect(role("checkbox", { name: /Customer care/u }))
@@ -188,6 +189,40 @@ test("adds an OpenID Connect app and shows what to give it", () => {
 
 const wikiPath = `/admin/sso-applications/${importedWiki.id}`;
 
+test("an app's refused addresses say so under their own fields", () => {
+  const { api } = ssoApi();
+  const redirects = /^Redirect URLs must start with/u;
+  const origins = "Give each origin as https:// and a host, without a path";
+
+  return playApp({ url: "/admin/sso-applications/new", api }, (play) =>
+    Effect.gen(function* () {
+      const advanced = disclosure("Advanced");
+      const add = role("button", { name: "Add app" });
+      // Found by role only while Advanced is open.
+      const allowed = role("textbox", { name: /^Browser origins/u });
+
+      yield* play.click(role("radio", { name: /OpenID Connect/u }));
+      yield* play.type(label("Name"), "Grafana");
+      yield* play.type(label("Redirect URL"), "http://grafana.example.com");
+      yield* play.click(add);
+
+      // The one to fix is above: Advanced stays closed.
+      yield* play.expect(textMatching(redirects)).toHaveCount(1);
+      yield* play.expect(allowed).toBeAbsent();
+
+      yield* play.type(label("Redirect URL"), "https://grafana.example.com/cb");
+      yield* play.expect(textMatching(redirects)).toBeAbsent();
+      yield* play.fire(advanced, "toggle", { open: true });
+      yield* play.type(allowed, "https://grafana.example.com/app");
+      yield* play.fire(advanced, "toggle", { open: false });
+      yield* play.click(add);
+      yield* play.expect(allowed).toHaveAttribute("aria-invalid", "true");
+      yield* play.expect(text(origins)).toExist();
+      expect(api.requests("POST", "/api/admin/oidc-clients")).toHaveLength(0);
+    })
+  );
+});
+
 test("edits a disabled imported app before assigning access", () => {
   const { api } = ssoApi({ oidcClients: [importedWiki] });
 
@@ -231,6 +266,109 @@ test("edits a disabled imported app before assigning access", () => {
       yield* play.click(role("button", { name: "Save changes" }));
       yield* play.click(toggle);
       yield* play.expect(toggle).toBeChecked();
+    })
+  );
+});
+
+/** "Wiki" with sign-in on for Customer care. */
+const openWiki = oidcClient("cli_wiki", {
+  name: "Wiki",
+  redirectUris: ["https://wiki.example.test/callback"],
+  accessTeams: [{ teamId: "team_demo_support", sentAs: null }],
+});
+
+const openWikiPath = `/admin/sso-applications/${openWiki.id}`;
+
+test("Edit sign-in leaves what the tabs haven't saved alone", () => {
+  const { api } = ssoApi({ oidcClients: [openWiki] });
+
+  return playApp({ url: openWikiPath, api }, (play) =>
+    Effect.gen(function* () {
+      const everyone = role("checkbox", { name: /^Everyone/u });
+      const dialog = role("dialog", { name: "Edit sign-in" });
+      const name = inside(dialog, label("Name"));
+      const save = role("button", { name: "Save changes" });
+      const unsaved = text("You have unsaved changes.");
+
+      const edit = Effect.gen(function* () {
+        yield* play.click(role("tab", { name: "Overview" }));
+        yield* play.click(
+          inside(
+            role("region", { name: "Sign-in" }),
+            role("button", { name: "Edit" })
+          )
+        );
+      });
+
+      yield* play.click(role("tab", { name: "Access" }));
+      yield* play.click(everyone);
+
+      // Cancel drops only what was typed in the dialog.
+      yield* edit;
+      yield* play.type(name, "Not this");
+      yield* play.click(inside(dialog, role("button", { name: "Cancel" })));
+      yield* play.click(role("tab", { name: "Access" }));
+      yield* play.expect(everyone).toBeChecked();
+      yield* play.expect(unsaved).toExist();
+      yield* edit;
+      yield* play.expect(name).toHaveValue("Wiki");
+
+      // Save sends only the dialog's fields; the tab's wait for their own.
+      yield* play.type(name, "Handbook");
+      yield* play.click(inside(dialog, save));
+      yield* play.expect(dialog).toBeAbsent();
+      yield* play.expect(role("heading", { name: "Handbook" })).toExist();
+      yield* play.click(role("tab", { name: "Access" }));
+      yield* play.expect(everyone).toBeChecked();
+      yield* play.expect(unsaved).toExist();
+      yield* play.click(save);
+      yield* play.expect(text("Nothing to save yet.")).toExist();
+
+      expect(
+        api.bodies("PATCH", `/api/admin/oidc-clients/${openWiki.id}`)
+      ).toEqual([
+        { name: "Handbook" },
+        {
+          accessTeams: [
+            { teamId: "team_demo_support", sentAs: null },
+            { teamId: "team_everyone", sentAs: null },
+          ],
+        },
+      ]);
+    })
+  );
+});
+
+test("a save refused for a field in another tab opens that tab", () => {
+  const { api } = ssoApi({ oidcClients: [openWiki] });
+
+  return playApp({ url: openWikiPath, api }, (play, browser) =>
+    Effect.gen(function* () {
+      const logout = label("Sign-out notification URL", { exact: false });
+      const save = role("button", { name: "Save changes" });
+      const path = `/api/admin/oidc-clients/${openWiki.id}`;
+
+      yield* play.click(role("tab", { name: "Advanced" }));
+      yield* play.type(logout, "http://wiki.example.test/logout");
+      yield* play.click(role("tab", { name: "Access" }));
+      yield* play.click(save);
+
+      expect(browser.url()).toBe(`${openWikiPath}?tab=advanced`);
+      yield* play.expect(logout).toHaveAttribute("aria-invalid", "true");
+      yield* play
+        .expect(text("The sign-out notification URL must start with https://"))
+        .toExist();
+
+      // The other way around: nobody may sign in any more.
+      yield* play.type(logout, "https://wiki.example.test/logout");
+      yield* play.click(role("tab", { name: "Access" }));
+      yield* play.click(role("checkbox", { name: /Customer care/u }));
+      yield* play.click(role("tab", { name: "Advanced" }));
+      yield* play.click(save);
+
+      expect(browser.url()).toBe(`${openWikiPath}?tab=access`);
+      yield* play.expect(text("Choose who may sign in")).toExist();
+      expect(api.requests("PATCH", path)).toHaveLength(0);
     })
   );
 });
@@ -407,6 +545,44 @@ test("adds a SAML app from pasted metadata and reopens it from its link", () => 
         },
         { enabled: false, baseUrl: "https://wiki.example.test/scim/v3" },
       ]);
+    })
+  );
+});
+
+test("Enter in the metadata URL reads it, and a refusal opens Advanced", () => {
+  const { api } = ssoApi();
+
+  return playApp({ url: "/admin/sso-applications/new", api }, (play) =>
+    Effect.gen(function* () {
+      const advanced = disclosure("Advanced");
+      const url = label("Metadata URL");
+      // Found by role only while Advanced is open.
+      const certificate = role("textbox", { name: /signing certificate/u });
+
+      yield* play.click(role("radio", { name: /^SAML/u }));
+      yield* play.type(url, "https://wiki.example.test/saml/metadata");
+      yield* play.keydown(url, "Enter");
+      expect(
+        api.bodies("POST", "/api/admin/saml-applications/parse-metadata")
+      ).toEqual([{ url: "https://wiki.example.test/saml/metadata" }]);
+      yield* play
+        .expect(label("App's entity ID", { exact: false }))
+        .toHaveValue("urn:example:wiki");
+      yield* play.expect(text("Give the app a name")).toBeAbsent();
+
+      yield* play.type(label("Name"), "Signed wiki");
+      yield* play.click(role("checkbox", { name: /^Everyone/u }));
+      yield* play.fire(advanced, "toggle", { open: true });
+      yield* play.click(
+        role("switch", { name: /^Only accept signed requests/u })
+      );
+      yield* play.fire(advanced, "toggle", { open: false });
+      yield* play.click(role("button", { name: "Add app" }));
+
+      yield* play.expect(certificate).toHaveAttribute("aria-invalid", "true");
+      expect(api.requests("POST", "/api/admin/saml-applications")).toHaveLength(
+        0
+      );
     })
   );
 });

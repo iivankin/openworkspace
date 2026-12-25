@@ -9,7 +9,11 @@ export type {
   WorkspacePermission,
 } from "./workspace";
 
-export { hasWorkspacePermission, workspaceIconPath } from "./workspace";
+export {
+  hasWorkspacePermission,
+  userTargetRefusalReason,
+  workspaceIconPath,
+} from "./workspace";
 
 export type { WebhookEventDeclaration } from "./webhooks";
 

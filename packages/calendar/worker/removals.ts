@@ -55,24 +55,26 @@ export const deferRemoval = (env: Env, userId: string, rows: Rows) =>
     ],
   });
 
-/**
- * The rows of an event the person deleted moments ago, taken back: the PUT
- * of a move, with when it was deleted. Null when there's none, or others
- * were told already.
- */
-export async function takeRemoval(db: Database, userId: string, uid: string) {
+/** The event the person deleted moments ago, still to be told of; null when there's none. */
+export async function removalFor(db: Database, userId: string, uid: string) {
   const [found] = await db
-    .select({ id: removals.id })
+    .select({ id: removals.id, rows: removals.rows })
     .from(removals)
     .where(and(eq(removals.userId, userId), eq(removals.uid, uid)))
     .orderBy(asc(removals.dueAt))
     .limit(1);
 
-  if (!found) return null;
+  return found ?? null;
+}
 
+/**
+ * A deleted event's rows taken back, with when it was deleted: the PUT of
+ * a move. Null when others were told already.
+ */
+export async function takeRemoval(db: Database, id: string) {
   const [taken] = await db
     .delete(removals)
-    .where(eq(removals.id, found.id))
+    .where(eq(removals.id, id))
     .returning();
 
   return taken ? { rows: taken.rows, removedAt: taken.createdAt } : null;

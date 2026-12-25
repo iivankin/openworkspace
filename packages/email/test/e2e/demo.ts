@@ -105,7 +105,7 @@ type PickedFile = { name: string; mimeType: string; buffer: Buffer };
 
 /**
  * Attaches files from a composer (`scope`, the window or the reply) as the
- * person does: Add attachments → This device, then the system file picker.
+ * person does: Add attachments, then the system file picker.
  */
 export async function attachFiles(
   scope: Locator,
@@ -114,7 +114,6 @@ export async function attachFiles(
   const page = scope.page();
   const chooser = page.waitForEvent("filechooser");
   await scope.getByRole("button", { name: "Add attachments" }).click();
-  await page.getByRole("menuitem", { name: "This device" }).click();
   await (await chooser).setFiles(files);
 }
 

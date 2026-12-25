@@ -10,9 +10,10 @@ import type { WallClock } from "./time.ts";
 /**
  * The RFC 5545 recurrence rules the calendar keeps: FREQ (daily, weekly,
  * monthly, yearly), INTERVAL, BYDAY (with an ordinal in monthly and yearly
- * rules: "2TU", "-1FR"), BYMONTHDAY, BYMONTH, COUNT and UNTIL. That covers
- * what calendars make from their menus; an import with more (BYSETPOS,
- * BYWEEKNO, hourly rules) is reported, never repeated wrongly.
+ * rules: "2TU", "-1FR"), BYMONTHDAY, BYMONTH, BYSETPOS (the last weekday of
+ * the month), COUNT and UNTIL. That covers what calendars make from their
+ * menus; an import with more (BYWEEKNO, hourly rules) is reported, never
+ * repeated wrongly.
  */
 
 export const frequencies = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"] as const;
@@ -38,6 +39,8 @@ export type RecurrenceRule = {
   readonly byDay: readonly string[];
   readonly byMonthDay: readonly number[];
   readonly byMonth: readonly number[];
+  /** Which of a period's days it keeps: 1 the first, -1 the last; empty for all. */
+  readonly bySetPos: readonly number[];
   readonly count: number | null;
   /** The last instant an occurrence may start, as ms. */
   readonly until: number | null;
@@ -127,6 +130,7 @@ export function parseRule(
   let byDay: string[] = [];
   let byMonthDay: number[] = [];
   let byMonth: number[] = [];
+  let bySetPos: number[] = [];
   let count: number | null = null;
   let until: number | null = null;
   let weekStart = 0;
@@ -210,6 +214,15 @@ export function parseRule(
         break;
       }
 
+      case "BYSETPOS": {
+        const places = integers(raw, 366, true);
+
+        if (!places) return { error: "BYSETPOS isn't a list of places" };
+        bySetPos = places;
+
+        break;
+      }
+
       default: {
         return { error: `${key} isn't supported` };
       }
@@ -227,6 +240,7 @@ export function parseRule(
       byDay,
       byMonthDay,
       byMonth,
+      bySetPos,
       count,
       until,
       // Kept only where it changes the dates, so one rule has one spelling.
@@ -255,6 +269,7 @@ export function formatRule(rule: RecurrenceRule) {
       ? `BYMONTHDAY=${rule.byMonthDay.join(",")}`
       : null,
     rule.byMonth.length > 0 ? `BYMONTH=${rule.byMonth.join(",")}` : null,
+    rule.bySetPos.length > 0 ? `BYSETPOS=${rule.bySetPos.join(",")}` : null,
     rule.count === null ? null : `COUNT=${rule.count}`,
     rule.until === null ? null : `UNTIL=${icsUtc(rule.until)}`,
     rule.weekStart === 0 ? null : `WKST=${weekdays[rule.weekStart]}`,
@@ -392,6 +407,19 @@ function periodDays(
   start: WallClock,
   periodStart: number
 ) {
+  const days = everyDay(rule, start, periodStart);
+
+  if (rule.bySetPos.length === 0) return days;
+
+  const kept = new Set(
+    rule.bySetPos.map((place) => days.at(place > 0 ? place - 1 : place))
+  );
+
+  return days.filter((day) => kept.has(day));
+}
+
+/** `periodDays` before BYSETPOS picks of them. */
+function everyDay(rule: RecurrenceRule, start: WallClock, periodStart: number) {
   const first = fromWallClockMs(periodStart);
 
   switch (rule.freq) {

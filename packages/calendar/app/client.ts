@@ -12,7 +12,6 @@ import {
   CALENDAR_MODULE,
   CALENDAR_PATH,
   calendarWebhookEvents,
-  MANAGE_CALENDARS,
 } from "../shared/module";
 import { BookingSettings, CalendarSettings } from "./sections";
 
@@ -33,8 +32,16 @@ const MailEventCard = preloadedLazy("MailEventCard", () =>
   import("./mail-event-card.ts").then((m) => m.MailEventCard)
 );
 
-const CalendarAdmin = preloadedLazy("CalendarAdmin", () =>
-  import("./calendar-admin.ts").then((m) => m.CalendarAdmin)
+const TeamCalendarPanel = preloadedLazy("TeamCalendarPanel", () =>
+  import("./admin-panels.ts").then((m) => m.TeamCalendarPanel)
+);
+
+const TeamBookingPanel = preloadedLazy("TeamBookingPanel", () =>
+  import("./admin-panels.ts").then((m) => m.TeamBookingPanel)
+);
+
+const PersonCalendarPanel = preloadedLazy("PersonCalendarPanel", () =>
+  import("./admin-panels.ts").then((m) => m.PersonCalendarPanel)
 );
 
 const calendarScreen = <M>(h: Html.H<M>, context: ScreenContext) =>
@@ -96,20 +103,38 @@ const calendar: ClientModule = {
         }),
     },
   ],
-  admin: [
+  person: [
     {
-      id: "calendars",
-      label: "Calendars",
-      title: "Calendars",
-      icon: CalendarDays,
-      permission: MANAGE_CALENDARS,
-      description:
-        "Booking page addresses, and deleting someone's calendar data.",
-      view: (h) =>
-        CalendarAdmin(h, { key: "calendar-admin", fallback: lazyFallback(h) }),
+      id: "calendar",
+      view: (h, context) =>
+        PersonCalendarPanel(h, {
+          key: `calendar-${context.personId}`,
+          props: { userId: context.personId },
+          fallback: () => h.span.attr("hidden", ""),
+        }),
     },
   ],
-  personErasure: "Their calendars, events and booking pages are deleted.",
+  team: [
+    {
+      id: "calendar",
+      view: (h, context) =>
+        TeamCalendarPanel(h, {
+          key: `calendar-${context.teamId}`,
+          props: { teamId: context.teamId },
+          fallback: () => h.span.attr("hidden", ""),
+        }),
+    },
+    {
+      id: "booking",
+      view: (h, context) =>
+        TeamBookingPanel(h, {
+          key: `booking-${context.teamId}`,
+          props: { teamId: context.teamId, dialog: context.dialog },
+          fallback: () => h.span.attr("hidden", ""),
+        }),
+    },
+  ],
+  personErasure: "Their own calendars, events and booking pages are deleted.",
   extensions: {
     // Above a message with an invitation: what it is, and Accept, Maybe or Decline.
     "email.messageCards": [
@@ -128,10 +153,10 @@ const calendar: ClientModule = {
     "email.everyMessageCards": [
       {
         id: "calendar.mailEvent",
-        view: (h, { mailboxId, messageId }) =>
+        view: (h, { mailboxId, messageId, receivedAt }) =>
           MailEventCard(h, {
             key: `mail-event-${messageId}`,
-            props: { mailboxId, messageId },
+            props: { mailboxId, messageId, receivedAt },
             fallback: () => h.span.attr("hidden", ""),
           }),
       },

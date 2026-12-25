@@ -1,4 +1,5 @@
 import { CopyButton, Icon } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
@@ -305,7 +306,9 @@ export const OriginalSheetNoDeps = Html.component({
                       parsed &&
                         h.span
                           .class("mx-og-bytes")
-                          .children(`${parsed.bytes.toLocaleString()} bytes`),
+                          .children(
+                            `${parsed.bytes.toLocaleString("en")} bytes`
+                          ),
                       raw !== null &&
                         CopyButton(h, {
                           key: "copy-source",
@@ -834,7 +837,7 @@ function senderIntelRows(h: H, intel: SenderIntel) {
     "Checked",
     muted(
       h,
-      `${new Date(intel.checkedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}${intel.source === "demo" ? " · demo data" : " · DNS over HTTPS, Team Cymru"}`
+      `${new Date(intel.checkedAt).toLocaleString(dateLocale, { dateStyle: "medium", timeStyle: "short" })}${intel.source === "demo" ? " · demo data" : " · DNS over HTTPS, Team Cymru"}`
     ),
   ]);
 

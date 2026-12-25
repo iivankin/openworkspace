@@ -54,6 +54,9 @@ export const RichTextEditorMessage = UiSchema.TaggedEnum({
   RequestedEditorSend: {},
   RequestedToolbarInsertImage: {},
   RequestedToolbarInsert: { id: Schema.String },
+  /** Files are dragged over the text, or no longer. */
+  ChangedFileDrag: { over: Schema.Boolean },
+  DroppedFiles: {},
 });
 
 export const RichTextEditorEvents = UiSchema.TaggedEnum({
@@ -62,6 +65,7 @@ export const RichTextEditorEvents = UiSchema.TaggedEnum({
   RequestedSend: {},
   RequestedInsertImage: {},
   RequestedInsert: { id: Schema.String },
+  DraggedFiles: { over: Schema.Boolean },
 });
 
 export const RichTextEditor = Html.component({
@@ -81,6 +85,10 @@ export const RichTextEditor = Html.component({
       $.emit(RichTextEditorEvents.RequestedInsertImage()),
     RequestedToolbarInsert: ($, { id }) =>
       $.emit(RichTextEditorEvents.RequestedInsert({ id })),
+    ChangedFileDrag: ($, { over }) =>
+      $.emit(RichTextEditorEvents.DraggedFiles({ over })),
+    // The view takes them, where they fell (`EditorSession.files`).
+    DroppedFiles: ($) => $.model,
   },
   view: (h) => {
     const { props } = h;
@@ -92,6 +100,15 @@ export const RichTextEditor = Html.component({
         h.div
           .class("ow-editor-surface")
           .attr("data-composer-editor-surface", "")
+          // A drop target of its own, or one around it would add the files too.
+          .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
+          .on("dragenter", () =>
+            RichTextEditorMessage.ChangedFileDrag({ over: true })
+          )
+          .on("dragleave", () =>
+            RichTextEditorMessage.ChangedFileDrag({ over: false })
+          )
+          .on("drop", () => RichTextEditorMessage.DroppedFiles())
           .onMount(
             AttachEditor({
               initialHtml: props.initialHtml,

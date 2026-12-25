@@ -1,10 +1,10 @@
 /**
- * A time typed without its colon: "3pm", "8 AM", "15", "930", "1530" and
- * "330p". Null for anything else, and for what has a colon, which the time
+ * A time typed without its colon: "3pm", "8 AM", "15", "930", "1530",
+ * "9.15" and "330p". Null for anything else, and for what has a colon, which the time
  * field reads itself.
  */
 export function parseShortTime(text: string) {
-  const typed = /^(\d{1,2})(\d{2})?\s*(?:([ap])\.?(?:m\.?)?)?$/iu.exec(
+  const typed = /^(\d{1,2})(?:\.?(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?$/iu.exec(
     text.trim()
   );
 

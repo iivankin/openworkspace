@@ -1,13 +1,17 @@
 /** The editor's Repeat choices, and how a rule reads in words. */
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
+
 import type { Occurrence } from "../shared/api";
-import {
-  formatRule,
-  indexOfWeekday,
-  parseRule,
-  weekdays,
-} from "../shared/recurrence";
+import { formatRule, weekdays } from "../shared/recurrence";
 import type { RecurrenceRule } from "../shared/recurrence";
+import { dayNames, describeRule, ordinals } from "../shared/rule-text";
 import { weekdayOf } from "./dates";
+
+const yearDay = new Intl.DateTimeFormat(dateLocale, {
+  timeZone: "UTC",
+  month: "long",
+  day: "numeric",
+});
 
 export const repeatPresets = [
   "none",
@@ -24,33 +28,6 @@ export type RepeatPreset = (typeof repeatPresets)[number] | "custom";
 /** The preset a select's value names; any other is "custom" (the rule the event has). */
 export const presetFrom = (value: string) =>
   repeatPresets.find((preset) => preset === value) ?? "custom";
-
-const dayNames = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
-
-const ordinals = ["first", "second", "third", "fourth", "fifth"];
-
-const monthNames = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
 
 /** The start day's place in its month: the 2nd Tuesday is "2TU", a last one "-1TU". */
 function nthOf(day: number) {
@@ -77,6 +54,7 @@ const base: RecurrenceRule = {
   byDay: [],
   byMonthDay: [],
   byMonth: [],
+  bySetPos: [],
   count: null,
   until: null,
   weekStart: 0,
@@ -160,93 +138,15 @@ export function repeatOptions(day: number, occurrence: Occurrence | null) {
     ["weekly", `Every week on ${dayNames[weekdayOf(day)]}`],
     ["monthly", `Every month on day ${new Date(day).getUTCDate()}`],
     ["monthlyNth", `Every month on the ${nthOf(day).text}`],
-    [
-      "yearly",
-      `Every year on ${monthNames[new Date(day).getUTCMonth()]} ${new Date(day).getUTCDate()}`,
-    ],
+    ["yearly", `Every year on ${yearDay.format(day)}`],
   ];
 
   if (occurrence && rrule !== null && presetOf(rrule, day) === "custom") {
-    options.push(["custom", describeRule({ ...occurrence, rrule })]);
+    options.push([
+      "custom",
+      describeRule({ ...occurrence, rrule }, dateLocale),
+    ]);
   }
 
   return options;
-}
-
-const list = (items: readonly string[]) =>
-  items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-
-function dayText(entry: string) {
-  const match = /^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$/u.exec(entry);
-
-  if (!match) return entry;
-
-  const name = dayNames[indexOfWeekday(match[2])] ?? entry;
-
-  if (match[1] === undefined) return name;
-  const nth = Number(match[1]);
-
-  return nth === -1
-    ? `last ${name}`
-    : `${ordinals[nth - 1] ?? `${nth}th`} ${name}`;
-}
-
-/** The last day of a rule, as the event's own zone has it. */
-const untilText = (until: number, timeZone: string) =>
-  new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "medium" }).format(
-    until
-  );
-
-/** "Every 2 weeks on Monday and Wednesday, 10 times", for the event's details. */
-export function describeRule({
-  rrule,
-  allDay,
-  timeZone,
-}: {
-  readonly rrule: string;
-  readonly allDay: boolean;
-  readonly timeZone: string;
-}) {
-  const parsed = parseRule(rrule);
-
-  if ("error" in parsed) return "Repeats";
-  const { rule } = parsed;
-
-  const unit = {
-    DAILY: "day",
-    WEEKLY: "week",
-    MONTHLY: "month",
-    YEARLY: "year",
-  }[rule.freq];
-
-  const every =
-    rule.interval === 1 ? `Every ${unit}` : `Every ${rule.interval} ${unit}s`;
-
-  const parts = [every];
-
-  if (rule.byDay.length > 0) parts.push(`on ${list(rule.byDay.map(dayText))}`);
-
-  if (rule.byMonthDay.length > 0) {
-    parts.push(`on day ${list(rule.byMonthDay.map(String))}`);
-  }
-
-  if (rule.byMonth.length > 0) {
-    parts.push(
-      `in ${list(rule.byMonth.map((month) => monthNames[month - 1] ?? String(month)))}`
-    );
-  }
-
-  let text = parts.join(" ");
-
-  if (rule.count !== null) {
-    text += rule.count === 1 ? ", once" : `, ${rule.count} times`;
-  }
-
-  if (rule.until !== null) {
-    text += `, until ${untilText(rule.until, allDay ? "UTC" : timeZone)}`;
-  }
-
-  return text;
 }

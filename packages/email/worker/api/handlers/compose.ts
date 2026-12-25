@@ -97,7 +97,7 @@ const access = (
     return found;
   });
 
-const SEND_ACCESS = "Send access is required";
+const SEND_ACCESS = "You can read this mailbox but not send from it.";
 
 /** The outgoing fields with the defaults the zod schemas filled in. */
 function content<

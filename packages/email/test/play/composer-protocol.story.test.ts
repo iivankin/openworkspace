@@ -121,6 +121,7 @@ const story = () => Story.start(ComposerNoDeps, props);
 /** The outbox's last answer for the draft (`seq` counts its answers). */
 const answer = (seq: number, value: OutboxAnswer) => ({
   pending: {},
+  versions: {},
   answers: { [props.id]: { seq, answer: value } },
 });
 
@@ -198,7 +199,7 @@ it("writes a save whose answer was lost again first, until one lands", () => {
         unconfirmed: body("Plans"),
       })
     )
-  ).sent(ToastProvider, toast("draft", "Could not save the draft"));
+  );
   expect(s.model.unconfirmed).toEqual(body("Plans"));
   // Nothing new to write, but the lost write is written again.
   expect(s.model.lastSavedKey).toBe("");
@@ -323,7 +324,7 @@ it("a failed save drops the close that waited for it, so nothing is lost", () =>
         unconfirmed: null,
       })
     )
-  ).sent(ToastProvider, toast("draft", "Could not save the draft"));
+  );
   expect(s.current.emitted).toEqual([]);
   expect(s.model.phase).toEqual(ComposerPhase.Editing());
   expect(s.model.saveError).toBe("Could not save the draft");

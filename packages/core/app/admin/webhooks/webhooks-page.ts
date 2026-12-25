@@ -4,9 +4,10 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronRight, Plus, Webhook } from "lucide";
 
+import type { WebhookSettings } from "../../../shared/api/groups/admin-webhooks.ts";
+
 import "../../styles/admin-apps.css";
 
-import type { WebhookSettings } from "../../../shared/api/groups/admin-webhooks.ts";
 import { Icon } from "../../components/icon.ts";
 import { AppRoute } from "../../routes.ts";
 import { CoreClient } from "../../services/core-client.ts";
@@ -16,10 +17,11 @@ import {
   LoadFailed,
   LoadingRows,
 } from "../../ui/blocks.ts";
+import { dateLocale } from "../../ui/date-locale.ts";
 import { OneTimeSecretDialog } from "../../ui/one-time-secret-dialog.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { RefreshFailed } from "../../ui/refresh-failed.ts";
-import { WebhookEditor } from "./webhook-editor.ts";
+import { offeredEvents, WebhookEditor } from "./webhook-editor.ts";
 import {
   CreateWebhook,
   DeleteWebhook,
@@ -49,7 +51,7 @@ const hookHref = (id: string) =>
 const when = (value: string | null) =>
   value === null
     ? "Not attempted"
-    : new Date(value).toLocaleString(undefined, {
+    : new Date(value).toLocaleString(dateLocale, {
         dateStyle: "medium",
         timeStyle: "short",
       });
@@ -271,6 +273,7 @@ function unavailableLine<M>(
 
 function Deliveries<M>(h: Html.H<M>, settings: WebhookSettings) {
   if (settings.webhooks.length === 0) return null;
+  const offered = offeredEvents();
   const names = new Map(settings.webhooks.map((hook) => [hook.id, hook.name]));
 
   return h.section
@@ -299,7 +302,8 @@ function Deliveries<M>(h: Html.H<M>, settings: WebhookSettings) {
                     h.b(
                       delivery.eventType === "webhook.test"
                         ? "Webhook test"
-                        : delivery.eventType
+                        : (offered.get(delivery.eventType)?.label ??
+                            delivery.eventType)
                     ),
                     h.small(
                       ` · ${names.get(delivery.webhookId) ?? "Deleted endpoint"}`

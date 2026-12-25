@@ -10,8 +10,10 @@ import {
   PageHeader,
   RefetchQuery,
   Row,
+  StepDialog,
   TextField,
 } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -33,7 +35,7 @@ import "../styles/mail-settings.css";
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+const dateFormat = new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium" });
 
 export const BlockedSendersMessage = UiSchema.TaggedEnum({
   ClickedRetry: {},
@@ -62,7 +64,6 @@ const RetryBlockedSenders = RefetchQuery(
 );
 
 const BlockedSendersModel = Schema.Struct({
-  blocking: Schema.Boolean,
   value: Schema.String,
   moveExisting: Schema.Boolean,
   showInvalid: Schema.Boolean,
@@ -70,16 +71,24 @@ const BlockedSendersModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 });
 
+/** `?dialog=` for "Block a sender". */
+const BLOCK_DIALOG = "block";
+
+const closeDialog = StepDialog.make({ dialog: null }).pipe(Command.asNoop);
+
 /** Administration → Blocked senders: addresses and domains blocked for every mailbox. */
 export const BlockedSendersNoDeps = Html.component({
   name: "BlockedSenders",
+  props: Schema.Struct({
+    /** The page's open dialog: the URL's `?dialog=`, so Back closes it. */
+    dialog: Schema.NullOr(Schema.String),
+  }),
   model: BlockedSendersModel,
   message: BlockedSendersMessage,
   queries: { list: { query: GetBlockedSenders, args: () => ({}) } },
-  restore: (model) => ({ ...model, blocking: false, submitting: false }),
+  restore: (model) => ({ ...model, submitting: false }),
 }).make({
   init: () => ({
-    blocking: false,
     value: "",
     moveExisting: true,
     showInvalid: false,
@@ -90,14 +99,13 @@ export const BlockedSendersNoDeps = Html.component({
     ClickedRetry: ($) => $.run(RetryBlockedSenders.make()),
     ClickedBlock: ($) =>
       $.evolve({
-        blocking: true,
         value: "",
         moveExisting: true,
         showInvalid: false,
         error: null,
-      }),
+      }).run(StepDialog.make({ dialog: BLOCK_DIALOG }).pipe(Command.asNoop)),
     RequestedCloseBlockDialog: ($) =>
-      $.model.submitting ? $.model : $.evolve({ blocking: false }),
+      $.model.submitting ? $.model : $.run(closeDialog),
     UpdatedPattern: ($, { value }) => $.evolve({ value, error: null }),
     ToggledMoveExisting: ($, { checked }) =>
       $.evolve({ moveExisting: checked }),
@@ -131,15 +139,17 @@ export const BlockedSendersNoDeps = Html.component({
       );
     },
     SucceededBlockSender: ($, { pattern, detail, warning }) => {
-      const next = $.evolve({ submitting: false, blocking: false }).send(
-        ToastProvider,
-        addToast(
-          "blocked",
-          `${pattern} is blocked for everyone`,
-          "success",
-          detail ?? undefined
-        )
-      );
+      const next = $.evolve({ submitting: false })
+        .run(closeDialog)
+        .send(
+          ToastProvider,
+          addToast(
+            "blocked",
+            `${pattern} is blocked for everyone`,
+            "success",
+            detail ?? undefined
+          )
+        );
 
       return warning === null
         ? next
@@ -243,7 +253,7 @@ export const BlockedSendersNoDeps = Html.component({
                   )
                 ),
       }),
-      blockDialog(h, model, pattern)
+      blockDialog(h, model, pattern, h.props.dialog === BLOCK_DIALOG)
     );
   },
 });
@@ -251,11 +261,12 @@ export const BlockedSendersNoDeps = Html.component({
 function blockDialog(
   h: Html.H<Msg>,
   model: typeof BlockedSendersModel.Type,
-  pattern: string | null
+  pattern: string | null,
+  open: boolean
 ) {
   return FormDialog(h, {
     key: "block",
-    open: model.blocking,
+    open,
     title: "Block a sender for everyone",
     detail:
       "Their mail goes to Spam in every mailbox of the workspace. They aren't told.",
@@ -300,6 +311,6 @@ export const BlockedSenders = BlockedSendersNoDeps.pipe(
       GetBlockedSenders.layer,
       BlockSender.layer,
       UnblockSender.layer
-    ).pipe(Layer.provide(MailClient.layer))
+    ).pipe(Layer.provide(MailClient.layer), Layer.merge(StepDialog.layer))
   )
 );

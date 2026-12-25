@@ -75,6 +75,13 @@ export {
   resourceChallenges,
 } from "./auth/protected-resource";
 
+// App passwords a module makes itself, to hand to an app in a file.
+export {
+  AppPasswordError,
+  createAppPassword,
+  unusedAppPassword,
+} from "./auth/app-passwords";
+
 export { oidcIssuer } from "./oidc/keys";
 
 // The workspace's D1 database: its client, and core's tables a module joins.

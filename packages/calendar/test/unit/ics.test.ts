@@ -4,6 +4,8 @@ import {
   foldLine,
   parseDuration,
   parseLine,
+  plainDescription,
+  readable,
   readCalendar,
   unescapeText,
   vtimezone,
@@ -97,6 +99,7 @@ describe("content lines", () => {
     ["/Europe/Berlin", "Europe/Berlin"],
     ["W. Europe Standard Time", "Europe/Berlin"],
     ["Pacific Standard Time", "America/Los_Angeles"],
+    ["Pacific SA Standard Time", "America/Santiago"],
     ["Mars/Olympus", null],
   ])("TZID %s is %p", (tzid, expected) => {
     expect<string | null>(zoneOf(tzid)).toBe(expected);
@@ -165,6 +168,7 @@ describe("reading events", () => {
       status: "confirmed",
       busy: true,
       sequence: 2,
+      changedAt: null,
       organizer: { address: "kate@example.com", name: "Kate Morgan" },
       attendees: [
         {
@@ -177,6 +181,21 @@ describe("reading events", () => {
       selfScheduled: [],
       reminders: [15],
     });
+  });
+
+  it("keeps 200 characters of a name, as many as a backup takes", () => {
+    const read = readCalendar(
+      calendar(
+        ...vevent(
+          "UID:long",
+          "SUMMARY:Review",
+          "DTSTART:20261208T140000Z",
+          `ORGANIZER;CN=${"n".repeat(201)}:mailto:kate@example.com`
+        )
+      )
+    );
+
+    expect(read?.events[0]?.organizer?.name).toBe("n".repeat(200));
   });
 
   it("names the attendees an app invites itself (SCHEDULE-AGENT)", () => {
@@ -306,7 +325,7 @@ describe("reading events", () => {
         "DTSTART:20261208T140000Z",
         "RDATE:20261209T140000Z",
       ],
-      "RDATE isn't supported",
+      "It repeats in a way the calendar can't: RDATE isn't supported",
     ],
     [
       [
@@ -315,12 +334,91 @@ describe("reading events", () => {
         "DTSTART:20261208T140000Z",
         "RRULE:FREQ=HOURLY",
       ],
-      "FREQ=HOURLY isn't supported",
+      "It repeats in a way the calendar can't: FREQ=HOURLY isn't supported",
     ],
   ])("skips %j: %s", (lines, reason) => {
     const read = readCalendar(calendar(...vevent(...lines)));
 
     expect(read?.skipped.map((skipped) => skipped.reason)).toEqual([reason]);
+  });
+
+  const rules = (part: string, offset: string, starts: string) => [
+    `BEGIN:${part}`,
+    `DTSTART:${starts}T020000`,
+    `TZOFFSETFROM:+0000`,
+    `TZOFFSETTO:${offset}`,
+    `END:${part}`,
+  ];
+
+  // 9:00 on June 15, 2027 there.
+  it.each([
+    // As in Berlin.
+    [
+      [
+        ...rules("STANDARD", "+0100", "16011028"),
+        ...rules("DAYLIGHT", "+0200", "16010325"),
+      ],
+      ["2027-06-15T07:00:00.000Z"],
+    ],
+    // Without summer time, as in Tokyo.
+    [rules("STANDARD", "+0900", "16010101"), ["2027-06-15T00:00:00.000Z"]],
+    // Summer in January, as in Sydney.
+    [
+      [
+        ...rules("STANDARD", "+1000", "16010401"),
+        ...rules("DAYLIGHT", "+1100", "16011007"),
+      ],
+      ["2027-06-14T23:00:00.000Z"],
+    ],
+    // No clocks like it anywhere.
+    [rules("STANDARD", "+0107", "16010101"), []],
+  ])("reads a zone no one knows by its rules: %#", (zone, expected) => {
+    const read = readCalendar(
+      calendar(
+        "BEGIN:VTIMEZONE",
+        "TZID:Customized Time Zone",
+        ...zone,
+        "END:VTIMEZONE",
+        ...vevent(
+          "UID:a",
+          "SUMMARY:Call",
+          "DTSTART;TZID=Customized Time Zone:20270615T090000"
+        )
+      )
+    );
+
+    expect(read?.events.map(({ start }) => iso(start))).toEqual(expected);
+  });
+
+  it.each([
+    ["Bring a < b, and R&amp;D", "Bring a < b, and R&amp;D"],
+    [
+      'Hallo Sam,<br><br>hier die <b>Agenda</b>:<ul><li>Budget &amp; Plan</li><li>Q&#38;A</li></ul><a href="https://meet.example/a?b=1&amp;c=2">Zum Raum</a>',
+      "Hallo Sam,\n\nhier die Agenda:\n- Budget & Plan\n- Q&A\n\nZum Raum (https://meet.example/a?b=1&c=2)",
+    ],
+    [
+      '<p>Join: <a href="https://meet.example/x">meet.example/x</a></p>',
+      "Join: https://meet.example/x",
+    ],
+  ])("the description %j reads as %j", (html, expected) => {
+    expect(plainDescription(html)).toBe(expected);
+  });
+
+  it.each([
+    [
+      ["DESCRIPTION:Agenda", "URL:https://meet.example/x"],
+      "Agenda\n\nhttps://meet.example/x",
+    ],
+    [["URL:https://meet.example/x", "LOCATION:https://meet.example/x"], ""],
+    [["URL:message:%3Cabc%3E"], ""],
+  ])("%j is described as %j", (lines, expected) => {
+    const read = readCalendar(
+      calendar(...vevent("UID:a", "DTSTART:20261208T140000Z", ...lines))
+    );
+
+    expect(read?.events.map((event) => readable(event).description)).toEqual([
+      expected,
+    ]);
   });
 
   it.each([
@@ -462,6 +560,7 @@ describe("writing events", () => {
       status: "confirmed",
       busy: true,
       sequence: 1,
+      changedAt: Date.UTC(2026, 11, 1, 10),
       organizer: event.organizer,
       attendees: event.attendees,
       selfScheduled: [],

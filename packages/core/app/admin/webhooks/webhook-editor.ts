@@ -7,6 +7,7 @@ import { FlaskConical, Inbox, RotateCw, Trash2, TriangleAlert } from "lucide";
 
 import type { WebhookChange } from "../../../shared/api/groups/admin-webhooks.ts";
 import {
+  noCredentials,
   WebhookListing,
   WebhookResourceChoices,
 } from "../../../shared/api/groups/admin-webhooks.ts";
@@ -68,7 +69,13 @@ export const WebhookForm = Validation.make(
     },
     url: {
       required: "Add the address that receives the events",
-      rules: [[isHttps, "Webhook URL must use HTTPS"]],
+      rules: [
+        [isHttps, "Webhook URL must use HTTPS"],
+        [
+          (value: string) => noCredentials(value.trim()),
+          "Webhook URL cannot contain credentials or a fragment",
+        ],
+      ],
     },
     events: {
       value: Schema.Array(Schema.String),
@@ -622,6 +629,9 @@ export const WebhookEditor = Html.component({
                 ? "Saving…"
                 : "Save changes",
         busy: model.submitting,
+        unsaved:
+          !managed &&
+          JSON.stringify(values) !== JSON.stringify(initialValues(initial)),
         formRef: EditorRef,
         error: model.error,
         onSubmit: managed
@@ -644,7 +654,7 @@ export const WebhookEditor = Html.component({
       ConfirmDialog(h, {
         key: "delete",
         open: model.confirming === "delete",
-        title: "Delete webhook?",
+        title: `Delete “${initial?.name ?? "webhook"}”?`,
         detail:
           "Delivery stops immediately and its recent delivery history is removed.",
         confirm: "Delete webhook",

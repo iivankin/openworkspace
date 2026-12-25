@@ -61,7 +61,7 @@ export async function uploadAvatar(c: Context<AppEnv>) {
   }
 
   if (file.size <= 0 || file.size > avatarImage.maxBytes) {
-    return apiError(c, 400, "BAD_REQUEST", "Avatar must be at most 2 MB");
+    return apiError(c, 400, "BAD_REQUEST", "The photo must be at most 2 MB");
   }
 
   const bytes = await file.arrayBuffer();
@@ -72,7 +72,7 @@ export async function uploadAvatar(c: Context<AppEnv>) {
       c,
       400,
       "BAD_REQUEST",
-      "Avatar must be a JPEG, PNG, WebP, or GIF image"
+      "The photo must be a JPEG, PNG, WebP or GIF image"
     );
   }
 

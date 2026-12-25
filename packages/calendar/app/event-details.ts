@@ -4,6 +4,7 @@ import {
   linkedText,
   SelectField,
 } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
@@ -14,6 +15,7 @@ import { CalendarDays, Clock, MapPin, Repeat, Users, Video, X } from "lucide";
 import { Calendar, Occurrence } from "../shared/api";
 import type { Attendee } from "../shared/api";
 import type { InvitationAnswer } from "../shared/module";
+import { describeRule } from "../shared/rule-text";
 import {
   AnswerEvent,
   CalendarClient,
@@ -21,7 +23,6 @@ import {
   failureMessage,
 } from "./api";
 import { reminderText, wallOf, whenText } from "./dates";
-import { describeRule } from "./repeat";
 import { scopeOptions, scopesFor } from "./scopes";
 
 const statusText: Record<Attendee["status"], string> = {
@@ -62,14 +63,19 @@ const DetailsModel = Schema.Struct({
   answering: Schema.NullOr(Schema.String),
   /**
    * Of a series: whether an answer is for this occurrence or all of them,
-   * as picked on the occurrence `answerForKey` (any other is "all").
+   * as picked on the occurrence `answerForKey`. On any other, it's for all;
+   * for one the organizer changed, or answered alone before, only for it.
    */
   answerFor: Schema.Literals(["this", "all"]),
   answerForKey: Schema.NullOr(Schema.String),
 });
 
 const answerScope = (model: typeof DetailsModel.Type, occurrence: Occurrence) =>
-  model.answerForKey === occurrence.key ? model.answerFor : "all";
+  model.answerForKey === occurrence.key
+    ? model.answerFor
+    : occurrence.apart
+      ? "this"
+      : "all";
 
 /**
  * An event, read first: when, where, who, and the person's answer to an
@@ -218,6 +224,8 @@ function details(
   const answerFor = answerScope(model, occurrence);
   const wall = wallOf(occurrence, timeZone);
   const invited = occurrence.answer !== null;
+  // An invitation the organizer took back: there's only clearing it away.
+  const gone = invited && occurrence.status === "cancelled";
   const link = URL_LIKE.test(occurrence.location) ? occurrence.location : null;
 
   const people = [
@@ -246,7 +254,11 @@ function details(
       )
     ),
     occurrence.rrule !== null &&
-      fact(h, Repeat, describeRule({ ...occurrence, rrule: occurrence.rrule })),
+      fact(
+        h,
+        Repeat,
+        describeRule({ ...occurrence, rrule: occurrence.rrule }, dateLocale)
+      ),
     occurrence.location !== "" &&
       fact(
         h,
@@ -373,15 +385,16 @@ function details(
         ),
     h.footer.children(
       h.button
-        .class("btn btn-quiet cal-delete")
+        .class(gone ? "btn btn-primary" : "btn btn-quiet cal-delete")
         .attr("type", "button")
         .on("click", EventDetailsMessage.ClickedDelete())
         .children(invited ? "Remove" : "Delete"),
-      h.button
-        .class("btn btn-primary")
-        .attr("type", "button")
-        .on("click", EventDetailsMessage.ClickedEdit())
-        .children("Edit")
+      !gone &&
+        h.button
+          .class("btn btn-primary")
+          .attr("type", "button")
+          .on("click", EventDetailsMessage.ClickedEdit())
+          .children("Edit")
     )
   );
 }

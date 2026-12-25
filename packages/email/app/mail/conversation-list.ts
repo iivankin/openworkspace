@@ -24,7 +24,10 @@ import {
 } from "lucide";
 
 import { MailApi } from "../../shared/api/mail-api.ts";
-import type { ConversationSummary } from "../../shared/api/mail-schemas.ts";
+import type {
+  ConversationListPage,
+  ConversationSummary,
+} from "../../shared/api/mail-schemas.ts";
 import { DRAFTS_FOLDER_ID } from "../../shared/folder-order.ts";
 import { AutoReplyBanner } from "../settings/auto-reply-banner.ts";
 import { failureText } from "../settings/queries.ts";
@@ -38,13 +41,14 @@ import {
   MailDataLayer,
   MailTag,
 } from "./api.ts";
-import type { MailError } from "./api.ts";
+import type { ListArgs, MailError } from "./api.ts";
 import {
   ConversationAct,
   conversationActionsIn,
   filedIn,
   MailChanges,
   MailChangesMessage,
+  madeSince,
   planChange,
   takes,
 } from "./changes.ts";
@@ -52,7 +56,6 @@ import {
   dayGroup,
   emptyFolderHint,
   folderName,
-  initials,
   listTime,
   orderedFolders,
   tintOf,
@@ -72,6 +75,7 @@ import { FolderCleanup } from "./organize/folder-cleanup.ts";
 import { Organize, OrganizeTab } from "./organize/organize.ts";
 import { PrefetchConversations, prefetchItems } from "./prefetch.ts";
 import { keptSearch, mailPlace } from "./routes.ts";
+import { senderFace } from "./sender-face.ts";
 import { ActionMenu, IconButton, MailToolbar } from "./ui.ts";
 import type { ToolSlot } from "./ui.ts";
 
@@ -146,6 +150,8 @@ const ConversationListModel = Schema.Struct({
   ),
   /** The selected drafts' discard is in flight. */
   discarding: Schema.Boolean,
+  /** The selection the last action was made on: one that fails brings it back. */
+  acted: Schema.Array(Schema.String),
   menu: Schema.NullOr(Schema.String),
   confirmDelete: Schema.Boolean,
 });
@@ -159,6 +165,8 @@ const ConversationListMessage = UiSchema.TaggedEnum({
     focusRow: Schema.NullOr(Schema.String),
   },
   FocusedRow: {},
+  /** What `MailChanges` says changed: a change that failed. */
+  ChangedChanges: {},
   ClickedRow: { conversationId: Schema.String },
   HoveredRow: { conversationId: Schema.String },
   PressedRow: { conversationId: Schema.String },
@@ -234,6 +242,35 @@ const toggled = (list: readonly string[], conversationId: string) =>
 const allSelected = (selected: readonly string[], all: readonly string[]) =>
   all.length > 0 && all.every((id) => selected.includes(id));
 
+/**
+ * Whether the rows are still those of the list shown before, kept while
+ * this one loads: they can't be opened or selected as this list's. (The
+ * query says so by a list both waiting and loading more.)
+ */
+const showsPrevious = (
+  list: AsyncResult.AsyncResult<
+    { readonly more: { readonly _tag: string } },
+    MailError
+  >
+) =>
+  AsyncResult.isSuccess(list) &&
+  list.waiting &&
+  list.value.more._tag === "Loading";
+
+/** A list whose refresh failed, with what was moved since it was read. */
+function withMoves<
+  A extends { readonly pages: readonly ConversationListPage[] },
+>(
+  made: Parameters<typeof madeSince>[0],
+  read: { readonly value: A; readonly timestamp: number },
+  list: ListArgs | undefined
+) {
+  if (!list) return read.value;
+  const pages = madeSince(made, read.timestamp, read.value.pages, list);
+
+  return { ...read.value, pages, items: ListConversations.items(pages) };
+}
+
 /** The rows Select all takes. */
 const selectable = (rows: readonly ConversationSummary[]) =>
   rows.map((row) => row.conversationId);
@@ -265,6 +302,26 @@ function selectionOf(
         : [];
     }),
   };
+}
+
+/**
+ * The selected conversations still listed: one that someone else filed
+ * elsewhere meanwhile is neither counted nor acted on.
+ */
+function stillSelected(
+  { selected }: ConversationListModel,
+  list: AsyncResult.AsyncResult<
+    {
+      readonly items: readonly ConversationSummary[];
+      readonly more: { readonly _tag: string };
+    },
+    MailError
+  >
+) {
+  if (selected.length === 0 || showsPrevious(list)) return selected;
+  const listed = new Set(selectable(rowsOfResult(list)));
+
+  return selected.filter((id) => listed.has(id));
 }
 
 /** The selected conversations an action applies to (Archive and Restore: those filed where it does). */
@@ -318,6 +375,12 @@ const ConversationListDef = Html.component({
   message: ConversationListMessage,
   events: ConversationListEvents,
   slots: ["search"],
+  reads: {
+    changes: {
+      provider: MailChanges,
+      onChange: () => ConversationListMessage.ChangedChanges(),
+    },
+  },
   queries: {
     mailboxes: { query: ListMailboxes, args: () => ({}) },
     folders: {
@@ -356,6 +419,7 @@ const ConversationListNoDeps = ConversationListDef.make({
     selected: [],
     selectedDrafts: [],
     discarding: false,
+    acted: [],
     menu: null,
     confirmDelete: false,
   }),
@@ -373,7 +437,9 @@ const ConversationListNoDeps = ConversationListDef.make({
   },
   update: {
     ChangedProps: ($, { clearsSelection, focusRow }) => {
-      const step = clearsSelection ? $.evolve({ selected: [] }) : $.evolve({});
+      const step = clearsSelection
+        ? $.evolve({ selected: [], acted: [] })
+        : $.evolve({});
 
       return focusRow === null
         ? step
@@ -384,8 +450,20 @@ const ConversationListNoDeps = ConversationListDef.make({
           );
     },
     FocusedRow: ($) => $.emit(ConversationListEvents.FocusedRow()),
+    ChangedChanges: ($) => {
+      const { acted, selected } = $.model;
+      const { failed } = $.reads.changes;
+
+      return failed.length > 0 &&
+        selected.length === 0 &&
+        failed.every((id) => acted.includes(id))
+        ? $.evolve({ selected: acted, acted: [] })
+        : $.model;
+    },
     ClickedRow: ($, { conversationId }) => {
-      if ($.model.selected.length === 0) {
+      if (showsPrevious($.queries.list)) return $.model;
+
+      if (stillSelected($.model, $.queries.list).length === 0) {
         return $.emit(ConversationListEvents.RequestedOpen({ conversationId }));
       }
 
@@ -438,7 +516,7 @@ const ConversationListNoDeps = ConversationListDef.make({
     LeftRow: ($) =>
       $.run(Command.interrupt(PrefetchConversations, { kind: "hover" })),
     ToggledSelected: ($, { conversationId }) =>
-      $.model.discarding
+      $.model.discarding || showsPrevious($.queries.list)
         ? $.model
         : $.evolve(
             selectionOf(
@@ -475,10 +553,11 @@ const ConversationListNoDeps = ConversationListDef.make({
 
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
       const rows = rowsOfResult($.queries.list);
+      const selected = stillSelected($.model, $.queries.list);
 
       // Those already there stay out of a move.
       const ids = move
-        ? $.model.selected.filter((id) => {
+        ? selected.filter((id) => {
             const row = rows.find((item) => item.conversationId === id);
 
             return (
@@ -487,7 +566,7 @@ const ConversationListNoDeps = ConversationListDef.make({
               filedIn(row) !== (move.folderId ?? "inbox")
             );
           })
-        : bulkTargets($.model.selected, rows, what);
+        : bulkTargets(selected, rows, what);
 
       const plan = planChange({
         r,
@@ -504,6 +583,7 @@ const ConversationListNoDeps = ConversationListDef.make({
 
       const step = $.evolve({
         selected: [],
+        acted: selected,
         menu: null,
         confirmDelete: false,
       }).send(MailChanges, MailChangesMessage.RequestedChange(plan.request));
@@ -684,6 +764,7 @@ const ConversationListNoDeps = ConversationListDef.make({
   view: (h, model) => {
     const r = resolve(h.props, h.queries.mailboxes, h.queries.folders);
     const listResult = h.queries.list;
+    const selected = stillSelected(model, listResult);
     const blocked = blockingError(h.queries.mailboxes, h.queries.folders);
 
     // A refresh that failed for a moment keeps the rows it had, with Retry refresh.
@@ -696,7 +777,11 @@ const ConversationListNoDeps = ConversationListDef.make({
           Option.getOrElse(() => "")
         )
       )
-        ? listResult.previousSuccess.value.value
+        ? withMoves(
+            h.reads.changes.made,
+            listResult.previousSuccess.value,
+            listArgs(r)
+          )
         : null;
 
     return h.section
@@ -759,14 +844,14 @@ const ConversationListNoDeps = ConversationListDef.make({
                 icon: RotateCw,
                 onPress: ConversationListMessage.ClickedRefresh(),
                 disabled: AsyncResult.isWaiting(listResult),
-                text: "Retry",
+                text: "Couldn't refresh. Retry",
                 danger: true,
               })
           ),
-          model.selected.length > 0 &&
+          selected.length > 0 &&
             SelectionBar(
               h,
-              model,
+              { ...model, selected },
               r,
               // Not while the list is loading: its rows may be about to go.
               AsyncResult.isSuccess(listResult) && !listResult.waiting
@@ -815,7 +900,7 @@ const ConversationListNoDeps = ConversationListDef.make({
                   ),
               onFailure: (failure) => {
                 if (kept) {
-                  return Rows(h, model, r, kept, false, h.props);
+                  return Rows(h, model, r, kept, false, false, h.props);
                 }
 
                 const error = AsyncResult.error(failure);
@@ -838,7 +923,15 @@ const ConversationListNoDeps = ConversationListDef.make({
                   );
               },
               onSuccess: ({ value, waiting }) =>
-                Rows(h, model, r, value, waiting, h.props),
+                Rows(
+                  h,
+                  model,
+                  r,
+                  value,
+                  waiting,
+                  showsPrevious(listResult),
+                  h.props
+                ),
             })
           : h.div
               .class("mx-list-msg")
@@ -1091,6 +1184,8 @@ function Rows(
     readonly more: { readonly _tag: string };
   },
   waiting: boolean,
+  /** The rows are still the list's before this one. */
+  previous: boolean,
   props: { readonly now: number }
 ) {
   const rows = list.items;
@@ -1153,50 +1248,57 @@ function Rows(
     ];
   });
 
-  return h.div
-    .class("mx-rows")
-    .attrs({ "aria-busy": waiting ? "true" : "false" })
-    .children(
-      h.ul
-        .class("mx-rowlist")
-        .attr("aria-label", `${name} conversations`)
-        .children(out),
-      more._tag === "Available" &&
-        h.div
-          .class("mx-more")
-          .onMount(
-            WatchEnd({}).pipe(
-              Mount.map(() => ConversationListMessage.ReachedListEnd())
+  return (
+    h.div
+      // Another list starts at its top.
+      .key(`rows-${JSON.stringify(listArgs(r))}`)
+      .class("mx-rows")
+      .attrs({ "aria-busy": waiting ? "true" : "false" })
+      .children(
+        h.ul
+          .class("mx-rowlist")
+          .attrs({
+            "aria-label": `${name} conversations`,
+            inert: previous ? "" : undefined,
+          })
+          .children(out),
+        more._tag === "Available" &&
+          h.div
+            .class("mx-more")
+            .onMount(
+              WatchEnd({}).pipe(
+                Mount.map(() => ConversationListMessage.ReachedListEnd())
+              )
             )
-          )
-          .children(
-            h.button
-              .class("btn btn-quiet btn-sm")
-              .attr("type", "button")
-              .on("click", ConversationListMessage.ClickedLoadMore())
-              .children("Load more")
-          ),
-      more._tag === "Loading" &&
-        h.div
-          .class("mx-more")
-          .children(
-            h.span
-              .class("mx-spin")
-              .attr("aria-label", "Loading more conversations")
-          ),
-      more._tag === "Failed" &&
-        h.div
-          .class("mx-more")
-          .attr("role", "alert")
-          .children(
-            h.span("Couldn't load more."),
-            h.button
-              .class("link")
-              .attr("type", "button")
-              .on("click", ConversationListMessage.ClickedLoadMore())
-              .children("Try again")
-          )
-    );
+            .children(
+              h.button
+                .class("btn btn-quiet btn-sm")
+                .attr("type", "button")
+                .on("click", ConversationListMessage.ClickedLoadMore())
+                .children("Load more")
+            ),
+        more._tag === "Loading" &&
+          h.div
+            .class("mx-more")
+            .children(
+              h.span
+                .class("mx-spin")
+                .attr("aria-label", "Loading more conversations")
+            ),
+        more._tag === "Failed" &&
+          h.div
+            .class("mx-more")
+            .attr("role", "alert")
+            .children(
+              h.span("Couldn't load more."),
+              h.button
+                .class("link")
+                .attr("type", "button")
+                .on("click", ConversationListMessage.ClickedLoadMore())
+                .children("Try again")
+            )
+      )
+  );
 }
 
 function RowView(
@@ -1206,7 +1308,12 @@ function RowView(
   selected: boolean,
   now: Date
 ) {
-  const tint = tintOf(row.fromAddress);
+  // The color of whose initials it shows: after an answer from here, the
+  // person it went to.
+  const tint = tintOf(
+    (row.direction === "outgoing" ? row.toAddresses[0] : undefined) ??
+      row.fromAddress
+  );
 
   return h.li
     .key(row.conversationId)
@@ -1232,16 +1339,23 @@ function RowView(
           })
         )
         .children(
-          selected
-            ? Icon(h, Check)
+          ...(selected
+            ? [Icon(h, Check)]
             : // The first of several people.
-              initials(row.conversationLabel.split(", ")[0] ?? "")
+              senderFace(
+                h,
+                row.conversationLabel.split(", ")[0] ?? "",
+                row.senderLogoUrl
+              ))
         ),
       // Outside the button, whose contents aren't read out.
       row.isUnread &&
         h.span.class("mx-dot").attrs({
           role: "img",
-          "aria-label": `${Math.max(1, row.unreadCount)} unread messages`,
+          "aria-label":
+            row.unreadCount > 1
+              ? `${row.unreadCount} unread messages`
+              : "1 unread message",
         }),
       h.button
         .ref(RowButton.at(row.conversationId))
@@ -1277,7 +1391,7 @@ function RowView(
               h.b
                 .class("mx-row-who")
                 .children(
-                  row.conversationLabel,
+                  h.span.children(row.conversationLabel),
                   row.messageCount > 1 &&
                     h.span
                       .class("mx-row-count")
@@ -1288,10 +1402,14 @@ function RowView(
                 .attr("datetime", row.timelineAt)
                 .children(listTime(row.timelineAt, now))
             ),
-          h.span.class("mx-row-subject").children(row.subject),
+          h.span
+            .class("mx-row-subject")
+            .attr("dir", "auto")
+            .children(row.subject),
           h.span
             .class("mx-row-preview")
-            .children(row.searchMatch ? row.searchMatch.snippet : row.preview)
+            .attr("dir", "auto")
+            .children(row.searchMatch?.snippet || row.preview)
         )
     );
 }

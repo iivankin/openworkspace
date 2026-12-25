@@ -1,18 +1,20 @@
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Dialog, Form } from "effect/ui/kit";
+import { Button, Form } from "effect/ui/kit";
 import { X } from "lucide";
 
 import { Icon } from "../components/icon.ts";
 import type { HostShared } from "../modules/contract.ts";
 import { ActionFailed } from "./action-failed.ts";
+import { discardQuestion, GuardedDialog } from "./guarded-dialog.ts";
 
 /**
  * A form in a dialog (a bottom sheet on a phone): title, the sentence under
  * it, the fields, and Cancel beside the action that says what happens. The
  * caller owns `open` and the form's state; submitting sends `onSubmit`,
  * closing (Esc, the backdrop, Cancel, ×) sends `onCancel`. A server refusal
- * that belongs to no field goes in `error`.
+ * that belongs to no field goes in `error`. With `unsaved`, for a form people
+ * write a lot in, closing any way but Cancel asks first.
  */
 export const FormDialog = <M>(
   h: Html.H<M>,
@@ -25,6 +27,8 @@ export const FormDialog = <M>(
     readonly busy?: boolean;
     readonly error?: string | null;
     readonly danger?: boolean;
+    /** Something was entered that closing would lose. */
+    readonly unsaved?: boolean;
     /** Leave out Cancel, for a dialog whose only step is done (a link to copy). */
     readonly cancel?: boolean;
     readonly formRef?: Renderer.Ref<HTMLFormElement>;
@@ -33,15 +37,17 @@ export const FormDialog = <M>(
     readonly fields: View.Content<M, HostShared>;
   }
 ) =>
-  Dialog(h, {
+  GuardedDialog(h, {
     key: options.key,
-    props: { open: options.open },
-    onEmit: {
-      RequestedOpen: () => undefined,
-      RequestedClose: () => options.onCancel,
-      Settled: () => undefined,
+    props: {
+      open: options.open,
+      // While it saves, the caller refuses to close it.
+      unsaved: options.unsaved === true && options.busy !== true,
     },
-    view: (dialog) => {
+    onEmit: { RequestedClose: () => options.onCancel },
+    view: (guarded) => {
+      const { dialog } = guarded;
+
       // The title and the sentence sit inside the form, a component of its
       // own, so the popup names them itself.
       const titleId = h.id(`${options.key}-dialog-title`);
@@ -74,19 +80,13 @@ export const FormDialog = <M>(
                       )
                       .attr("novalidate", "")
                       .children(
-                        h.header.class("dlg-head").children(
-                          dialog
-                            .title(h.h3.id(titleId))
-                            .children(options.title),
-                          dialog
-                            .close(
-                              h.button.class("dlg-x").attrs({
-                                type: "button",
-                                "aria-label": "Close",
-                              })
-                            )
-                            .children(Icon(h, X))
-                        ),
+                        h.header
+                          .class("dlg-head")
+                          .children(
+                            dialog
+                              .title(h.h3.id(titleId))
+                              .children(options.title)
+                          ),
                         options.detail !== undefined &&
                           dialog
                             .description(h.p.id(detailId).class("sub2"))
@@ -100,29 +100,41 @@ export const FormDialog = <M>(
                           .children(options.fields),
                         h.footer.children(
                           options.cancel !== false &&
-                            dialog
-                              .close(
-                                h.button
-                                  .class("btn btn-quiet")
-                                  .attr("type", "button")
-                              )
+                            guarded
+                              .discard(h.button.class("btn btn-quiet"))
                               .children("Cancel"),
-                          h.button
+                          // Keeps the focus while it saves: a refusal leaves it there.
+                          Button(h, {
+                            props: {
+                              type: "submit",
+                              disabled: options.busy ?? false,
+                              focusableWhenDisabled: true,
+                            },
+                          })
                             .class(
                               "btn",
                               options.danger === true
                                 ? "btn-danger"
                                 : "btn-primary"
                             )
-                            .attr("type", "submit")
-                            .disabled(options.busy ?? false)
                             .children(options.submit)
-                        )
+                        ),
+                        // Last, though drawn at the top: the dialog opens
+                        // with focus on its first field, not on this.
+                        dialog
+                          .close(
+                            h.button.class("dlg-x").attrs({
+                              type: "button",
+                              "aria-label": "Close",
+                            })
+                          )
+                          .children(Icon(h, X))
                       ),
                 })
               )
           )
-        )
+        ),
+        discardQuestion(h, guarded)
       );
     },
   });

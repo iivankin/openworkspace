@@ -2,7 +2,7 @@ import { Effect, Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormFocusInvalid, RadioGroup } from "effect/ui/kit";
+import { Button, FormFocusInvalid, RadioGroup } from "effect/ui/kit";
 import { Check, ChevronLeft } from "lucide";
 
 import { SamlMetadataDraft } from "../../../shared/api/groups/admin-apps.ts";
@@ -10,7 +10,8 @@ import { Icon } from "../../components/icon.ts";
 import { AppRoute } from "../../routes.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
 import { ActionFailed } from "../../ui/action-failed.ts";
-import { LoadFailed, LoadingRows } from "../../ui/blocks.ts";
+import { LoadingRows } from "../../ui/blocks.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { verbatim } from "../../ui/text-field.ts";
 import { GetAdminState } from "../admin-queries.ts";
@@ -20,9 +21,11 @@ import {
   newOidcValues,
   newSamlValues,
   oidcPayload,
+  oidcAdvancedInvalid,
   OidcForm,
   Protocol,
   refusedField,
+  samlAdvancedInvalid,
   samlLaunchUrl,
   samlPayload,
   SamlForm,
@@ -57,6 +60,8 @@ import {
   SamlText,
 } from "./forms.ts";
 import type { OidcEdits, SamlEdits } from "./forms.ts";
+
+const WizardTeamsFailed = FailedLoad("admin/WizardTeamsFailed", GetAdminState);
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -295,9 +300,10 @@ export const AppWizard = Html.component({
 
         return Option.match(OidcForm.validate(oidc).value, {
           onNone: () =>
-            $.evolve({ oidc, advanced: true }).run(
-              FormFocusInvalid.make({ ref: WizardForm })
-            ),
+            $.evolve({
+              oidc,
+              advanced: (open) => open || oidcAdvancedInvalid(oidc),
+            }).run(FormFocusInvalid.make({ ref: WizardForm })),
           onSome: (values) => {
             const payload = oidcPayload(values);
 
@@ -332,7 +338,10 @@ export const AppWizard = Html.component({
 
       return Option.match(SamlForm.validate(saml).value, {
         onNone: () =>
-          $.evolve({ saml }).run(FormFocusInvalid.make({ ref: WizardForm })),
+          $.evolve({
+            saml,
+            advanced: (open) => open || samlAdvancedInvalid(saml),
+          }).run(FormFocusInvalid.make({ ref: WizardForm })),
         onSome: (values) => {
           const payload = samlPayload(values);
 
@@ -411,7 +420,11 @@ export const AppWizard = Html.component({
   view: (h, model) =>
     AsyncResult.match(keepLoaded(h.queries.state), {
       onInitial: () => LoadingRows(h, 3),
-      onFailure: () => LoadFailed(h, "the workspace's teams"),
+      onFailure: () =>
+        WizardTeamsFailed(h, {
+          key: "failed",
+          props: { what: "the workspace's teams" },
+        }),
       onSuccess: ({ value: state }) => {
         if (model.created !== null) {
           const { created } = model;
@@ -638,7 +651,7 @@ function MetadataImport(h: Html.H<Message>, model: MetadataModel) {
     .class("group card-pad metadata")
     .attr("aria-label", "Import the app's metadata")
     .children(
-      h.b("Filled in from the app's metadata"),
+      h.b("Fill in from the app's metadata"),
       h.small
         .class("help")
         .children(
@@ -676,6 +689,15 @@ function MetadataImport(h: Html.H<Message>, model: MetadataModel) {
             .on("input", ({ value }) =>
               AppWizardMessage.UpdatedMetadataSource({ value })
             )
+            // Enter reads the metadata; it doesn't submit the app's form.
+            .on(
+              "keydown",
+              ({ key }) =>
+                key === "Enter"
+                  ? AppWizardMessage.ClickedImportMetadata()
+                  : undefined,
+              { preventDefault: true }
+            )
         : h.textarea
             .class("input code")
             .attrs({
@@ -689,11 +711,11 @@ function MetadataImport(h: Html.H<Message>, model: MetadataModel) {
               AppWizardMessage.UpdatedMetadataSource({ value })
             ),
       h.div.class("preset-row").children(
-        h.button
+        Button(h, {
+          props: { disabled: importing, focusableWhenDisabled: true },
+          onPress: AppWizardMessage.ClickedImportMetadata(),
+        })
           .class("btn btn-quiet btn-sm")
-          .attr("type", "button")
-          .disabled(importing)
-          .on("click", AppWizardMessage.ClickedImportMetadata())
           .children(importing ? "Reading…" : "Fill in from metadata")
       ),
       model.metadataError !== null &&

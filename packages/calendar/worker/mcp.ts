@@ -151,7 +151,7 @@ const BookingList = Schema.decodeUnknownSync(
 
 const BookingTypeList = Schema.decodeUnknownSync(
   Schema.Struct({
-    handle: Schema.NullOr(Schema.String),
+    handle: Schema.String,
     types: Schema.Array(BookingType),
   })
 );
@@ -227,7 +227,7 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     {
       title: "List calendars",
       description:
-        "List the person's calendars and their preferences (time zone, default calendar).",
+        "List the person's calendars and their preferences (time zone, default calendar). One with a teamId is a team's: everyone on the team sees and changes its events.",
       annotations: readOnly,
     },
     () => runTool(() => api.json("/calendar/calendars"))
@@ -248,7 +248,7 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     {
       title: "List events",
       description:
-        "List the person's events between two times (at most 400 days apart), each repeat of a series on its own. Optionally search titles, places and guests.",
+        "List the events on the person's calendars, their teams' included, between two times (at most 400 days apart), each repeat of a series on its own. Optionally search titles, places and guests.",
       inputSchema: z.object({
         from: time,
         to: time,
@@ -559,7 +559,7 @@ export const registerCalendarTools: McpToolRegistrar = (tool, { api }) => {
     {
       title: "List booking pages",
       description:
-        "List the person's booking pages (the kinds of meeting guests can book): each one's title, length, hours, limits, whether it's on, and its public link. The link is null until the person picks a booking page address.",
+        "List the person's booking pages (the kinds of meeting guests can book): each one's title, length, hours, limits, whether it's on, and its public link.",
       annotations: readOnly,
     },
     () =>

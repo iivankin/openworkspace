@@ -76,13 +76,11 @@ export const MailNotificationsNoDeps = Html.component({
       AsyncResult.match(keepLoaded(h.queries.preferences), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
-          h.div.children(
-            LoadFailed(h, "mailbox preferences"),
-            h.button
-              .class("btn btn-quiet btn-sm")
-              .attr("type", "button")
-              .on("click", MailNotificationsMessage.ClickedRetry())
-              .children("Retry")
+          LoadFailed(
+            h,
+            "mailbox preferences",
+            undefined,
+            MailNotificationsMessage.ClickedRetry()
           ),
         onSuccess: ({ value }) =>
           value.preferences.length === 0

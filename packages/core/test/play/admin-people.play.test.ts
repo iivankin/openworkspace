@@ -230,9 +230,7 @@ test("demoting a person shows the grants left after promotion", () => {
         )
       );
       // Revoked, the account is disabled: a link needs it enabled first.
-      yield* play
-        .expect(role("button", { name: "Enable account for recovery" }))
-        .toExist();
+      yield* play.expect(role("button", { name: "Enable account" })).toExist();
       yield* play.expect(copy).toBeAbsent();
     })
   );

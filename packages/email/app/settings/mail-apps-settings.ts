@@ -6,7 +6,7 @@ import {
   Facts,
   Group,
   Icon,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   PageHeader,
   Row,
@@ -21,6 +21,11 @@ import { mailOauthScopes } from "../../shared/permissions.ts";
 import { kept, ListMailboxes, MailClient, MailVersions } from "../mail/api.ts";
 
 import "../styles/mail-settings.css";
+
+const MailAppsMailboxesFailed = FailedLoad(
+  "mail/MailAppsMailboxesFailed",
+  ListMailboxes
+);
 
 /** What each mail scope is called where a person chooses it. */
 const scopeNames = new Map([
@@ -104,7 +109,11 @@ export const MailAppsSettingsNoDeps = Html.component({
         .children("Every mailbox you can open shows up as its own account."),
       AsyncResult.match(kept(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your mailboxes"),
+        onFailure: () =>
+          MailAppsMailboxesFailed(h, {
+            key: "failed",
+            props: { what: "your mailboxes" },
+          }),
         onSuccess: ({ value: mailboxes }) =>
           Group(h)
             .attrs({ role: "list", "aria-label": "Accounts a mail app sees" })

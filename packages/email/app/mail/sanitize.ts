@@ -73,6 +73,7 @@ const COMPOSER_ATTRIBUTES = [
   "data-forwarded-message",
   "data-mail-quote",
   "data-linked-attachment-card",
+  "dir",
   "href",
   "loading",
   "referrerpolicy",
@@ -273,6 +274,24 @@ function isRichEmailDocument(document: Document) {
   );
 }
 
+/**
+ * Marks what holds a word too long to be one, such as a written-out URL: it
+ * breaks to fit its table cell, where the words of a button stay whole.
+ */
+function markLongWords(document: Document) {
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+  while (texts.nextNode()) {
+    const { parentElement, textContent } = texts.currentNode;
+
+    if (!parentElement || parentElement.localName === "style") continue;
+
+    if (/\S{30}/u.test(textContent ?? "")) {
+      parentElement.dataset.mailLongWord = "";
+    }
+  }
+}
+
 type SafeEmailDocument = {
   composerHtml: string;
   srcDoc: string;
@@ -280,6 +299,27 @@ type SafeEmailDocument = {
   renderAsHtml: boolean;
   hasHtmlQuote: boolean;
 };
+
+/**
+ * Outlook marks only where the quote starts, with its From, Sent and To:
+ * the rest of the mail, and the rule above them, goes in one element.
+ */
+function wrapOutlookQuote(document: Document) {
+  const start = document.querySelector("#divRplyFwdMsg");
+
+  // Inside another app's quote, that one folds.
+  if (!start || start.closest("blockquote, .gmail_quote")) return;
+  const last = start.parentNode?.lastChild;
+
+  if (!last) return;
+  const quote = document.createElement("div");
+  quote.dataset.mailQuote = "";
+  const rule = start.previousElementSibling;
+  const rest = document.createRange();
+  rest.setStartBefore(rule?.localName === "hr" ? rule : start);
+  rest.setEndAfter(last);
+  rest.surroundContents(quote);
+}
 
 /**
  * Message HTML made safe to show: the document for the message's iframe and
@@ -409,12 +449,15 @@ export function sanitizeEmailHtml(input: {
     .map((node) => node.outerHTML)
     .join("\n");
 
+  wrapOutlookQuote(document);
+
   // Keep only the quote marker when stripping sender classes for composer HTML.
   const quotes = document.querySelectorAll<HTMLElement>(
-    '.gmail_quote:has(blockquote), blockquote.gmail_quote, blockquote[type="cite" i]'
+    '.gmail_quote:has(blockquote), blockquote.gmail_quote, blockquote[type="cite" i], [data-mail-quote]'
   );
 
   for (const quote of quotes) quote.dataset.mailQuote = "";
+  markLongWords(document);
   const body = document.body.innerHTML;
 
   // Composer HTML is rendered in the app document, so sender-controlled CSS,
@@ -444,7 +487,7 @@ export function sanitizeEmailHtml(input: {
       color: #111111;
     }
     body {
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
       font: 400 15px/1.55 system-ui, -apple-system, sans-serif;
     }
     img { max-width: 100%; height: auto; }
@@ -453,6 +496,7 @@ export function sanitizeEmailHtml(input: {
   ${headStyles}
   <style>
     html[data-hide-quote] [data-mail-quote] { display: none !important; }
+    [data-mail-long-word] { overflow-wrap: anywhere !important; }
     html, body {
       width: 100% !important;
       max-width: 100% !important;

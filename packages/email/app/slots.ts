@@ -86,10 +86,12 @@ export type MessageAction = {
 export type EveryMessageCardProps = {
   readonly mailboxId: string;
   readonly messageId: string;
+  /** When it arrived, as an ISO 8601 string; null for one sent from here. */
+  readonly receivedAt: string | null;
 };
 
 /** What a card for a kind of part gets: the message and the part it is for. */
-export type MessageCardProps = EveryMessageCardProps & {
+export type MessageCardProps = Omit<EveryMessageCardProps, "receivedAt"> & {
   /** The message's first part of the card's `contentTypes`. */
   readonly part: {
     readonly id: string;

@@ -1,12 +1,15 @@
 import { join, resolve } from "node:path";
 
 import type { WorkspaceModuleInfra } from "@open-workspace/core/alchemy";
+import { Random } from "alchemy/Random";
+import { Effect } from "effect";
 
 import {
   BOOKING_PATH,
   CALDAV_PATH,
   CALENDAR_MODULE,
   FEED_PATH,
+  PROFILE_PATH,
   REMINDER_CRON,
 } from "../shared/module.ts";
 
@@ -60,21 +63,29 @@ export function Calendar(props: CalendarProps = {}) {
     server: { entry: join(packageDir, "index.ts") },
     migrations: join(packageDir, "migrations"),
     client: { entry: join(packageDir, "app", "client.ts") },
-    routes: [BOOKING_PATH, FEED_PATH, CALDAV_PATH],
+    routes: [BOOKING_PATH, FEED_PATH, CALDAV_PATH, PROFILE_PATH],
     // Calendar apps find CalDAV from an address (RFC 6764); booking pages
     // may have a hostname of their own.
     onDomains: () => ({
       paths: ["/.well-known/caldav"],
       hostnames: bookingHostname === null ? [] : [bookingHostname],
     }),
-    // Only on a deploy (https): `alchemy dev` attaches no hostnames, so the
-    // pages stay at /book there.
-    env: ({ origin }) => ({
-      BOOKING_HOSTNAME:
-        bookingHostname !== null && origin.startsWith("https://")
-          ? bookingHostname
-          : "",
-    }),
+    env: ({ origin }) =>
+      Effect.gen(function* () {
+        // Encrypts the app password in a configuration profile's link;
+        // minted once, kept in state.
+        const linkKey = yield* Random("CalendarLinkKey", { bytes: 32 });
+
+        return {
+          CALENDAR_LINK_KEY: linkKey.text,
+          // Only on a deploy (https): `alchemy dev` attaches no hostnames,
+          // so the pages stay at /book there.
+          BOOKING_HOSTNAME:
+            bookingHostname !== null && origin.startsWith("https://")
+              ? bookingHostname
+              : "",
+        };
+      }),
     crons: [REMINDER_CRON],
     secrets: ["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"],
     aiFeatures: {

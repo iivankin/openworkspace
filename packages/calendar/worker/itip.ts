@@ -1,5 +1,7 @@
 import type { InvitationAnswer } from "../shared/module.ts";
+import { describeRule } from "../shared/rule-text.ts";
 import { toDecline } from "./hearing.ts";
+import { escape, linkedHtml } from "./html.ts";
 import { writeCalendar } from "./ics.ts";
 import type { WritableEvent } from "./ics.ts";
 import { noticesOf } from "./notices.ts";
@@ -58,16 +60,27 @@ export const whenOf = (
     timeZone: row.timeZone,
   });
 
-/** "Tue, Dec 8, 14:00 – 15:00 (CET)" or "Thu, Dec 24 (all day)". */
+/** "Tue, Dec 8, 14:00 – 15:00 CET" or "Fri, Dec 24, 2027 (all day)": with the year when it isn't this one. */
 export function when(
-  event: Pick<WritableEvent, "start" | "end" | "allDay" | "timeZone">
+  event: Pick<WritableEvent, "start" | "end" | "allDay" | "timeZone">,
+  now = Date.now()
 ) {
+  // The year goes without saying only when it's this one, start to end.
+  const thisYear = new Date(now).getUTCFullYear();
+
+  const year = [event.start, event.end - 1].every(
+    (at) => new Date(at).getUTCFullYear() === thisYear
+  )
+    ? {}
+    : ({ year: "numeric" } as const);
+
   if (event.allDay) {
     const day = new Intl.DateTimeFormat("en-US", {
       timeZone: "UTC",
       weekday: "short",
       month: "short",
       day: "numeric",
+      ...year,
     });
 
     const lastDay = event.end - 86_400_000;
@@ -82,6 +95,7 @@ export function when(
     weekday: "short",
     month: "short",
     day: "numeric",
+    ...year,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -108,13 +122,6 @@ export function when(
     : `${start.format(event.start)} – ${start.format(event.end)} ${time.format(event.end).split(" ").at(-1) ?? ""}`;
 }
 
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
 export type ItipMail = {
   readonly method: ItipMethod;
   /** Who sends it, from which of their mailboxes. */
@@ -122,6 +129,8 @@ export type ItipMail = {
   readonly mailboxId: string;
   readonly to: readonly string[];
   readonly events: readonly WritableEvent[];
+  /** The zone its words give the times in, when it isn't the event's: a booking's guest's. */
+  readonly timeZone?: string;
   /** The first line of the message: "Sam Brooks invited you to Standup." */
   readonly lead: string;
   readonly subject: string;
@@ -134,7 +143,10 @@ export function messageOf(mail: ItipMail) {
   if (!main) return null;
 
   const facts = [
-    `When: ${when(main)}`,
+    `When: ${when({ ...main, timeZone: mail.timeZone ?? main.timeZone })}`,
+    main.rrule === null
+      ? null
+      : `Repeats: ${describeRule({ ...main, rrule: main.rrule }, "en-US").replace(/^E/u, "e")}`,
     main.location === "" ? null : `Where: ${main.location}`,
     main.organizer
       ? `Organizer: ${main.organizer.name ?? main.organizer.address}`
@@ -151,11 +163,11 @@ export function messageOf(mail: ItipMail) {
   ].join("\n");
 
   const html = [
-    `<p>${escapeHtml(mail.lead)}</p>`,
-    `<p>${facts.map(escapeHtml).join("<br>")}</p>`,
+    `<p>${escape(mail.lead)}</p>`,
+    `<p>${facts.map(linkedHtml).join("<br>")}</p>`,
     description === ""
       ? ""
-      : `<p>${escapeHtml(description).replaceAll("\n", "<br>")}</p>`,
+      : `<p>${linkedHtml(description).replaceAll("\n", "<br>")}</p>`,
   ].join("");
 
   return {

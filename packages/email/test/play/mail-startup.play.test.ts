@@ -6,17 +6,21 @@
  */
 import { expect, test } from "bun:test";
 
-import { follow, playApp } from "@open-workspace/core/testing/play/app";
+import { back, follow, playApp } from "@open-workspace/core/testing/play/app";
 import {
   bootstrapFor,
   demoWorkspace,
   sam,
 } from "@open-workspace/core/testing/play/demo";
-import { Effect } from "effect";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { origin } from "@open-workspace/core/testing/play/environment";
+import { Effect, Layer } from "effect";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { FakeMail, mailApi, personal } from "./mail.fixture.ts";
+import { Shell, shellProps } from "../../../core/app/app.ts";
+import { ShellRoute } from "../../../core/app/shell-routes.ts";
+import { conversation, FakeMail, mailApi, personal } from "./mail.fixture.ts";
 
 const { role } = HtmlLocator;
 const { inside } = Locator;
@@ -52,7 +56,8 @@ const bodyOf = async <A extends { readonly ok: boolean }>(
   return body;
 };
 
-test("the first mail screen starts from the session check, and asks the server after", async () => {
+/** The app whose /api/bootstrap for /mail/<personal> carries mail's part, read once now. */
+async function startedMail() {
   const mail = new FakeMail();
   const fakes = mail.fakes();
   const api = mailApi(sam, fakes);
@@ -90,6 +95,12 @@ test("the first mail screen starts from the session check, and asks the server a
     },
   });
 
+  return { mail, api };
+}
+
+test("the first mail screen starts from the session check, and asks the server after", async () => {
+  const { api } = await startedMail();
+
   await playApp({ url: `/mail/${personal}`, api }, (play) =>
     Effect.gen(function* () {
       yield* play.expect(row(OFFSITE)).toExist();
@@ -114,6 +125,44 @@ test("the first mail screen starts from the session check, and asks the server a
       expect(
         api.requests("GET", "/api/mail/conversations").length
       ).toBeGreaterThan(0);
+    })
+  );
+});
+
+test("a list restored by a reload after Back shows what came since", async () => {
+  const { mail, api } = await startedMail();
+
+  await playApp({ url: `/mail/${personal}`, api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* play.click(row(OFFSITE));
+      yield* back;
+
+      // The browser's reload: a fresh app on the same history, whose entry
+      // keeps the list, so it asks the server before the session check answers.
+      const page = yield* Effect.provideContext(
+        HtmlPlay.make(Shell, shellProps(origin)),
+        yield* Layer.build(
+          Router.memory({ routes: ShellRoute, history: browser.history })
+        )
+      );
+
+      yield* page.expect(row(OFFSITE)).toExist();
+      mail.conversations.push(
+        conversation({
+          id: "conv_new",
+          subject: "Just in",
+          at: "2026-12-10T10:00:00.000Z",
+        })
+      );
+      mail.touch();
+
+      // Archiving asks for the list again: the server's, not the start's.
+      yield* page.click(
+        inside(list, role("button", { name: `Select ${OFFSITE}` }))
+      );
+      yield* page.click(role("button", { name: "Archive selected" }));
+      yield* page.expect(row("Just in")).toExist();
+      yield* page.expect(row(OFFSITE)).toBeAbsent();
     })
   );
 });

@@ -101,12 +101,29 @@ describe("bun create @open-workspace", () => {
         { prompt: "find appointments in incoming mail", answer: true },
         { prompt: "OPENAI_API_KEY", answer: "sk-test" },
         { prompt: "Deploy to Acme Labs now?", answer: true },
-        { prompt: "Bring people", answer: "Skip for now" },
+        {
+          prompt: "Bring people, single sign-on apps, mail, or calendars",
+          answer: "Google Workspace",
+        },
+        { prompt: "service account or Desktop OAuth", answer: "/tmp/key.json" },
+        { prompt: "Is this a service account key?", answer: true },
+        { prompt: "super administrator email", answer: true },
+        { prompt: "Bring everyone's calendars too?", answer: true },
+        { prompt: "group posting rules", answer: false },
+        { prompt: "SAML service provider metadata", answer: false },
       ],
       state
     );
 
     expect(run.exitCode).toBe(0);
+    expect(run.transcript.split("\n")).toEqual(
+      expect.arrayContaining(
+        ["people", "calendar"].map(
+          (what) =>
+            `bunx @open-workspace/create import ${what} --google-credentials /tmp/key.json --admin admin@acme.org --workspace https://app.acme.org --dry-run`
+        )
+      )
+    );
     expect(state.calls).toEqual([
       "bun install",
       "profile edit --profile default --add Cloudflare",

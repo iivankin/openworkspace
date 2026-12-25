@@ -21,6 +21,11 @@ export async function sendingMailboxes(env: Env, userId: string) {
   return (await moduleServices("email")?.sendingMailboxes(env, userId)) ?? [];
 }
 
+/** A team's shared inboxes; none without mail. */
+export async function teamMailboxes(env: Env, teamId: string) {
+  return (await moduleServices("email")?.teamMailboxes(env, teamId)) ?? [];
+}
+
 /** What a person may do with a mailbox; null when they can't see it, or without mail. */
 export async function mailboxAccessOf(
   env: Env,

@@ -17,16 +17,23 @@ import {
   Chip,
   EmptyState,
   Group,
-  LoadFailed,
   LoadingRows,
   PageHeader,
 } from "../../ui/blocks.ts";
 import { StepDialog } from "../../ui/dialog-route.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { failureMessage } from "../context.ts";
-import { teamFields, TeamValidation, toSlug } from "./team-form.ts";
+import {
+  isHandleRefusal,
+  teamFields,
+  TeamValidation,
+  toSlug,
+} from "./team-form.ts";
+
+const TeamsFailed = FailedLoad("admin/TeamsFailed", GetAdminState);
 
 /** POST /api/admin/teams */
 export class CreateTeam extends UiHttpApi.CommandService<CreateTeam>()(
@@ -169,7 +176,12 @@ export const TeamsSectionNoDeps = Html.component({
           ).pipe(Command.asNoop)
         ),
     FailedCreateTeam: ($, { message }) =>
-      $.evolve({ submitting: false, error: message }),
+      isHandleRefusal(message)
+        ? $.evolve({
+            submitting: false,
+            form: (form) => TeamValidation.reject(form, { slug: [message] }),
+          }).run(FormFocusInvalid.make({ ref: TeamForm }))
+        : $.evolve({ submitting: false, error: message }),
   },
   view: (h, model) =>
     h.div.class("section-body").children(
@@ -190,14 +202,16 @@ export const TeamsSectionNoDeps = Html.component({
       AsyncResult.match(h.queries.state, {
         onInitial: () => LoadingRows(h, 3),
         onFailure: (failure) =>
-          LoadFailed(
-            h,
-            "teams",
-            Option.match(AsyncResult.error(failure), {
-              onNone: () => undefined,
-              onSome: failureMessage,
-            })
-          ),
+          TeamsFailed(h, {
+            key: "failed",
+            props: {
+              what: "teams",
+              message: Option.match(AsyncResult.error(failure), {
+                onNone: () => undefined,
+                onSome: failureMessage,
+              }),
+            },
+          }),
         onSuccess: ({ value: state }) =>
           state.teams.length === 0
             ? EmptyState(h, {
@@ -260,6 +274,8 @@ export const TeamsSectionNoDeps = Html.component({
         detail: "Add people from the team's page once it's created.",
         submit: model.submitting ? "Creating…" : "Create team",
         busy: model.submitting,
+        unsaved:
+          model.everyone || Object.values(model.form.values).some(Boolean),
         error: model.error,
         formRef: TeamForm,
         onSubmit: TeamsMessage.SubmittedTeamForm(),

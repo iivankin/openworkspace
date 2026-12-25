@@ -2,10 +2,15 @@
  * How addresses deliver, in words and icons, and the address form's rules:
  * pure helpers for the address panels and their editor.
  */
+import { isValidExternalEmailAddress } from "@open-workspace/core/shared";
 import type { IconNode } from "lucide";
 import { Forward, Inbox, Mail, Send, Shuffle } from "lucide";
 
-import { isMailboxIcon, listPostingCopy } from "../../shared/addresses.ts";
+import {
+  isMailboxIcon,
+  listPostingCopy,
+  MAX_FORWARD_DESTINATIONS,
+} from "../../shared/addresses.ts";
 import type {
   ListPostingPolicy,
   MailboxColor,
@@ -27,12 +32,31 @@ export type AddressLike = {
   readonly color: MailboxColor | null;
 };
 
-/** The typed forward destinations, one per comma, space or line. */
+/** The typed forward destinations, one per comma, space or line, each once. */
 export function forwardDestinations(text: string) {
-  return text
-    .split(/[\s,;]+/u)
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
+  return [
+    ...new Set(
+      text
+        .split(/[\s,;]+/u)
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean)
+    ),
+  ];
+}
+
+/** Why the server would refuse the destinations as typed. */
+function forwardToError(text: string) {
+  const destinations = forwardDestinations(text);
+
+  if (destinations.length === 0) return "Add an address to forward to";
+
+  if (destinations.length > MAX_FORWARD_DESTINATIONS) {
+    return `Use at most ${MAX_FORWARD_DESTINATIONS} addresses`;
+  }
+
+  return destinations.every(isValidExternalEmailAddress)
+    ? null
+    : "Enter full addresses like name@example.com, separated by commas";
 }
 
 /** Short words for an address's delivery, as address lists show it. */
@@ -179,10 +203,7 @@ export function addressFormErrors(form: AddressForm) {
         ? "Choose the address it delivers into"
         : null,
     forwardTo:
-      form.delivery === "forward" &&
-      forwardDestinations(form.forwardTo).length === 0
-        ? "Add an address to forward to"
-        : null,
+      form.delivery === "forward" ? forwardToError(form.forwardTo) : null,
     // Only a team inbox shows its icon: delivering elsewhere, it's hidden and not saved.
     icon:
       form.delivery === "inbox" &&

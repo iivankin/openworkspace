@@ -173,7 +173,7 @@ describe("CalDAV discovery", () => {
     const home = await dav("PROPFIND", `/caldav/calendars/${userId}/`, {
       headers: { depth: "1" },
       body: propfind(
-        "<d:resourcetype/><d:displayname/><cs:getctag/><ic:calendar-color/><c:supported-calendar-component-set/>"
+        "<d:resourcetype/><d:displayname/><cs:getctag/><ic:calendar-color/><c:supported-calendar-component-set/><c:supported-calendar-component-sets/>"
       ),
     });
 
@@ -185,6 +185,10 @@ describe("CalDAV discovery", () => {
     ]);
     expect(home.text).toContain("<c:calendar/>");
     expect(home.text).toContain('<c:comp name="VEVENT"/>');
+    // An iPhone that isn't told this tries to make a to-do list here.
+    expect(home.text).toContain(
+      '<c:supported-calendar-component-sets><c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set></c:supported-calendar-component-sets>'
+    );
     expect(textOf(home.text, "ic:calendar-color")).toMatch(/^#[\dA-F]{6}FF$/u);
     expect(textOf(home.text, "cs:getctag")).toBeTruthy();
   });
@@ -928,10 +932,11 @@ describe("app passwords for CalDAV", () => {
     expect(Date.parse(listed)).not.toBeNaN();
   });
 
-  it("refuses another address, another password, and other places", async () => {
-    expect((await asApp(basic("someone@example.test", password))).status).toBe(
-      401
-    );
+  it("goes on working in an app set up before the person's address changed", async () => {
+    expect((await asApp(basic("old@example.test", password))).status).toBe(207);
+  });
+
+  it("refuses another password, and other places", async () => {
     expect(
       (await asApp(basic("admin@example.test", "abcd-efgh-ijkl-mnop"))).status
     ).toBe(401);
@@ -949,6 +954,80 @@ describe("app passwords for CalDAV", () => {
     });
 
     expect(api.status).toBe(401);
+  });
+
+  it("comes in a profile an iPhone or Mac sets the account up from, by a link that ends once it's used", async () => {
+    const made = () =>
+      call<{ url: string }>(cookie, "/api/calendar/profile", {
+        method: "POST",
+      });
+
+    const open = async (url: string) => {
+      const response = await worker.fetch(`${ORIGIN}${new URL(url).pathname}`);
+
+      return { response, text: await response.text() };
+    };
+
+    const first = await made();
+    expect(first.status).toBe(200);
+    const file = await open(first.body.url);
+
+    expect(file.response.status).toBe(200);
+    expect(file.response.headers.get("content-type")).toContain(
+      "application/x-apple-aspen-config"
+    );
+    expect(file.response.headers.get("cache-control")).toContain("no-store");
+
+    const value = (key: string) =>
+      new RegExp(`<key>${key}</key><(?:string|integer)>([^<]*)<`, "u").exec(
+        file.text
+      )?.[1];
+
+    expect(value("CalDAVHostName")).toBe(new URL(ORIGIN).hostname);
+    expect(value("CalDAVUsername")).toBe("admin@example.test");
+    const inFile = required(value("CalDAVPassword"), "the profile's password");
+    // The address alone gives no password away.
+    expect(first.body.url).not.toContain(inFile);
+
+    // Safari may ask for the file more than once before the account signs in.
+    expect((await open(first.body.url)).response.status).toBe(200);
+    expect((await asApp(basic("admin@example.test", inFile))).status).toBe(207);
+
+    await eventually(
+      async () => (await open(first.body.url)).response.status === 410,
+      "a used link ends"
+    );
+
+    // Revoking the password ends the link too.
+    const second = await made();
+    const listed = await call<Listed>(cookie, "/api/auth/app-passwords");
+
+    const unused = required(
+      listed.body.passwords.find(
+        (item) =>
+          item.name === "iPhone, iPad or Mac" && item.lastUsedAt === null
+      ),
+      "the second profile's password"
+    );
+
+    await call(cookie, `/api/auth/app-passwords/${unused.id}`, {
+      method: "DELETE",
+    });
+    expect((await open(second.body.url)).response.status).toBe(410);
+
+    // Nothing but a link the server made opens anything.
+    expect(
+      (await open(`${ORIGIN}/calendar-profile/${"A".repeat(80)}`)).response
+        .status
+    ).toBe(410);
+
+    // An app signed in with OAuth can't make itself a password this way.
+    const byApp = await worker.fetch(`${ORIGIN}/api/calendar/profile`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect([401, 403]).toContain(byApp.status);
   });
 
   it("ends when the person is disabled, as their subscription links do, and doesn't come back with them", async () => {

@@ -17,17 +17,23 @@
 .finder-backdrop[data-ending-style] {
   opacity: 0;
 }
+/* In the part of the page above the on-screen keyboard (main.ts). */
 .finder {
   position: fixed;
-  inset: 0;
+  inset: var(--viewport-top, 0px) 0 auto;
+  height: var(--viewport-height, 100%);
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   justify-items: center;
   align-items: start;
-  padding: 12vh 16px 16px;
+  padding: calc(var(--viewport-height, 100dvh) * 0.12) 16px 16px;
   overflow: auto;
 }
 .fbox {
+  display: flex;
+  flex-direction: column;
   width: min(620px, 100%);
+  max-height: 100%;
   background: var(--surface);
   border-radius: 22px;
   padding: 10px 10px 12px;
@@ -93,6 +99,7 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .fscope {
+  flex: none;
   display: flex;
   gap: 6px;
   padding: 12px 8px 4px;
@@ -202,8 +209,8 @@
     place-items: center;
     color: var(--ink);
     background: var(--glass);
-    backdrop-filter: blur(18px) saturate(1.6);
     -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
     box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.9),
       0 0 0 1px rgb(22 28 43 / 0.06),
@@ -215,6 +222,10 @@
   .finder-circle .icon {
     width: 22px;
     height: 22px;
+  }
+  /* Not over the page while a field of it is filled (main.ts). */
+  :root[data-typing] :is(.rail, .finder-circle) {
+    visibility: hidden;
   }
   /* With the keyboard up, the field and its circle sit just above it. */
   .finder-cancel,
@@ -239,21 +250,18 @@
     inset: -100vh 0;
     background: var(--surface);
   }
-  /* The finder fills the part of the page on screen, above the keyboard. */
   .finder {
-    inset: var(--viewport-top, 0px) 0 auto;
-    height: var(--viewport-height, 100%);
+    grid-template-rows: none;
     padding: 0;
     align-items: stretch;
   }
   .fbox {
     width: 100%;
     min-height: 100%;
+    max-height: none;
     border-radius: 0;
     box-shadow: none;
     padding: 18px 10px 100px;
-    display: flex;
-    flex-direction: column;
   }
   .fbox[data-starting-style],
   .fbox[data-ending-style] {
@@ -278,8 +286,8 @@
     border: 0;
     border-radius: 33px;
     background: var(--glass);
-    backdrop-filter: blur(18px) saturate(1.6);
     -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
     box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.9),
       0 0 0 1px rgb(22 28 43 / 0.08),

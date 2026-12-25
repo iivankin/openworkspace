@@ -17,17 +17,7 @@ import {
   MarkdownParser,
 } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
-import type { IconNode } from "lucide";
-import {
-  ArrowUpCircle,
-  Bot,
-  DatabaseBackup,
-  KeyRound,
-  Palette,
-  UserRound,
-  UsersRound,
-  Webhook,
-} from "lucide";
+import { ArrowUpCircle } from "lucide";
 
 import type { Updates } from "../../shared/api/groups/admin-workspace.ts";
 import { Icon } from "../components/icon.ts";
@@ -35,6 +25,7 @@ import type { ClientModule, HostShared } from "../modules/contract.ts";
 import { clientModules } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { CoreClient } from "../services/core-client.ts";
+import { dateLocale } from "../ui/date-locale.ts";
 import { dialogOf, StepDialog } from "../ui/dialog-route.ts";
 import { SectionShell } from "../ui/section-shell.ts";
 import type { SectionGroup } from "../ui/section-shell.ts";
@@ -50,49 +41,13 @@ import { ConnectedAppsSection } from "./connected-apps-section.ts";
 import { AdminContext } from "./context.ts";
 import { PeopleSection } from "./people/people-section.ts";
 import { PersonPage } from "./people/person-page.ts";
+import { coreSections, mayOpen } from "./sections.ts";
+import type { CoreSection } from "./sections.ts";
 import { TeamPage } from "./teams/team-page.ts";
 import { TeamsSection } from "./teams/teams-section.ts";
 import { WebhooksSection } from "./webhooks/webhooks-section.ts";
 
 import "../styles/admin.css";
-
-type CoreSection = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: IconNode;
-  /** Who else may open it; without one, administrators only. */
-  readonly permission?: string;
-};
-
-/** Core's sections, under the workspace's name; each module's follow under its app's name. */
-const coreSections: readonly CoreSection[] = [
-  { id: "branding", label: "Branding", icon: Palette },
-  {
-    id: "people",
-    label: "People",
-    icon: UserRound,
-    permission: "manage_people",
-  },
-  { id: "teams", label: "Teams", icon: UsersRound, permission: "manage_teams" },
-  {
-    id: "sso-applications",
-    label: "Single sign-on apps",
-    icon: KeyRound,
-    permission: "manage_apps",
-  },
-  {
-    id: "webhooks",
-    label: "Webhooks",
-    icon: Webhook,
-    permission: "manage_webhooks",
-  },
-  { id: "connected-apps", label: "Connected apps", icon: Bot },
-  { id: "backups", label: "Backups", icon: DatabaseBackup },
-];
-
-const mayOpen = (user: SessionUser, permission: string | undefined) =>
-  user.role === "admin" ||
-  (permission !== undefined && user.permissions.includes(permission));
 
 type ModuleSection = NonNullable<ClientModule["admin"]>[number];
 
@@ -417,7 +372,7 @@ function sectionView(
   }
 }
 
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+const dateFormat = new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium" });
 
 const releaseDate = (value: string) => {
   const date = new Date(value);

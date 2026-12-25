@@ -8,6 +8,15 @@ export class SamlError extends Error {
   }
 }
 
+/** The app a request names isn't known here, or an administrator turned it off. */
+export class SamlAppUnavailable extends SamlError {}
+
+/** The person signing in isn't in a team that may use the app. */
+export class SamlAccessRefused extends SamlError {}
+
+/** The app asks for its answer at an address that isn't the one saved for it here. */
+export class SamlAddressMismatch extends SamlError {}
+
 export class SamlStatusError extends SamlError {
   constructor(
     message: string,

@@ -39,6 +39,7 @@
     "./schema": "./worker/db/module-schema.ts",
     "./shared": "./shared/index.ts",
     "./ui": "./app/ui.ts",
+    "./ui/date-locale": "./app/ui/date-locale.ts",
     "./ui/keep-loaded": "./app/ui/keep-loaded.ts",
     "./ui/module-seeds": "./app/services/module-seeds.ts",
     "./dev": "./dev/stack.ts",

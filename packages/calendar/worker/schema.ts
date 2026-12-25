@@ -1,8 +1,10 @@
-import { users } from "@open-workspace/core/schema";
+import { teams, users } from "@open-workspace/core/schema";
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -21,16 +23,25 @@ const createdAt = () =>
     .notNull()
     .default(sql`(unixepoch() * 1000)`);
 
+/**
+ * A person's calendar (`ownerUserId`), theirs alone, or a team's
+ * (`teamId`), which everyone on the team sees and changes. store.ts says
+ * who may use which.
+ */
 export const calendars = sqliteTable(
   "calendar_calendars",
   {
     id: text("id").primaryKey(),
-    ownerUserId: text("owner_user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
+    ownerUserId: text("owner_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    /** A team has one calendar at most (team-calendars.ts). */
+    teamId: text("team_id")
+      .unique()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    /** Null for a team's: it has the team's name. */
+    name: text("name"),
     color: text("color").notNull(),
-    hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
     position: integer("position").notNull().default(0),
     /** SHA-256 of the subscription link's secret; null while it's off. */
     feedTokenHash: text("feed_token_hash").unique(),
@@ -44,6 +55,28 @@ export const calendars = sqliteTable(
       table.ownerUserId,
       table.davName
     ),
+    check(
+      "calendar_calendars_whose",
+      sql`(${table.ownerUserId} IS NULL) <> (${table.teamId} IS NULL)
+        AND (${table.name} IS NULL) = (${table.ownerUserId} IS NULL)`
+    ),
+  ]
+);
+
+/** The calendars a person hid, their own or a team's: for them alone. */
+export const hiddenCalendars = sqliteTable(
+  "calendar_hidden",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => calendars.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.calendarId] }),
+    index("calendar_hidden_calendar_idx").on(table.calendarId),
   ]
 );
 
@@ -141,11 +174,9 @@ export const preferences = sqliteTable("calendar_preferences", {
     .notNull()
     .default("monday"),
   defaultCalendarId: text("default_calendar_id"),
-  /** Where the person's booking pages live: /book/<handle>. */
-  handle: text("handle").unique(),
   /** Signs the links guests get to cancel or move a booking. */
   bookingSecret: text("booking_secret"),
-  /** Whether booking pages were set up once: an address and two starters, off (booking.ts, startBookingPages). */
+  /** Whether booking pages were set up once: two starters, off (booking-types.ts, startBookingPages). */
   bookingStarted: integer("booking_started", { mode: "boolean" })
     .notNull()
     .default(false),
@@ -191,13 +222,46 @@ export const invitations = sqliteTable(
   ]
 );
 
+/**
+ * Where a person's or a team's booking pages live, /book/<handle>: made
+ * when first needed and theirs for good, since guests keep the links
+ * (booking-types.ts, handleOf).
+ */
+export const bookingHandles = sqliteTable(
+  "calendar_booking_handles",
+  {
+    handle: text("handle").primaryKey(),
+    userId: text("user_id")
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .unique()
+      .references(() => teams.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "calendar_booking_handles_whose",
+      sql`(${table.userId} IS NULL) <> (${table.teamId} IS NULL)`
+    ),
+  ]
+);
+
+/** Who takes a meeting booked on a team's page: whichever host is free, or all of them together. */
+export const hostings = ["any", "all"] as const;
+
+/** A booking page: a person's (`userId`), who hosts it alone, or a team's (`teamId`). */
 export const bookingTypes = sqliteTable(
   "calendar_booking_types",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    teamId: text("team_id").references(() => teams.id, {
+      onDelete: "restrict",
+    }),
+    /** A team's: who takes each meeting. */
+    hosting: text("hosting", { enum: hostings }),
+    /** A team's: its hosts among the team's people; null for everyone on it. */
+    hostIds: text("host_ids", { mode: "json" }).$type<string[]>(),
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
@@ -217,15 +281,27 @@ export const bookingTypes = sqliteTable(
       .notNull()
       .default(sql`'{}'`),
     timeZone: text("time_zone").notNull(),
-    calendarId: text("calendar_id")
-      .notNull()
-      .references(() => calendars.id, { onDelete: "cascade" }),
+    /** Where its meetings go: one of the person's calendars, or the team's when all host; null for the host's own default. */
+    calendarId: text("calendar_id").references(() => calendars.id, {
+      onDelete: "cascade",
+    }),
+    /** What emails the guests: a mailbox's id, or HOST_ADDRESS on a team's page; null for no email. */
     mailboxId: text("mailbox_id"),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex("calendar_booking_types_slug_idx").on(table.userId, table.slug),
+    uniqueIndex("calendar_booking_types_team_slug_idx").on(
+      table.teamId,
+      table.slug
+    ),
+    check(
+      "calendar_booking_types_whose",
+      sql`(${table.userId} IS NULL) <> (${table.teamId} IS NULL)
+        AND (${table.hosting} IS NULL) = (${table.teamId} IS NULL)
+        AND (${table.calendarId} IS NULL) = (${table.hosting} IS 'any')`
+    ),
   ]
 );
 
@@ -236,12 +312,20 @@ export const bookings = sqliteTable(
     typeId: text("type_id")
       .notNull()
       .references(() => bookingTypes.id, { onDelete: "cascade" }),
+    /** Whom it's with. Their secret signs the guest's link. */
     hostUserId: text("host_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    /** Who else hosts it, on a team's page all host together. */
+    coHostIds: text("co_host_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     eventId: text("event_id"),
     guestName: text("guest_name").notNull(),
     guestEmail: text("guest_email").notNull(),
+    /** The zone the guest picked the time in, for the mail they get; null in ones made before it was kept. */
+    guestTimeZone: text("guest_time_zone"),
     notes: text("notes").notNull().default(""),
     startAt: integer("start_at").notNull(),
     endAt: integer("end_at").notNull(),
@@ -254,11 +338,8 @@ export const bookings = sqliteTable(
   },
   (table) => [
     index("calendar_bookings_host_idx").on(table.hostUserId, table.startAt),
-    index("calendar_bookings_guest_idx").on(
-      table.hostUserId,
-      table.guestEmail,
-      table.createdAt
-    ),
+    index("calendar_bookings_type_idx").on(table.typeId, table.startAt),
+    index("calendar_bookings_guest_idx").on(table.guestEmail, table.createdAt),
   ]
 );
 

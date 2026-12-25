@@ -24,10 +24,12 @@ import {
 import type { RunStats } from "./uploader.ts";
 import { Workspace } from "./workspace.ts";
 
-const USAGE = `Bring people, teams, SSO apps and mail into an OpenWorkspace.
+const USAGE = `Bring people, teams, SSO apps, mail and calendars into an OpenWorkspace.
 
   bunx @open-workspace/create import mbox <mbox file, Apple Mail package or export folder>... --into <mailbox>
   bunx @open-workspace/create import imap --host <host> --user <user> --into <mailbox>
+  bunx @open-workspace/create import calendar <.ics file or Takeout folder>... [--into <person>]
+  bunx @open-workspace/create import calendar --help   A whole Google Workspace or Microsoft 365
   bunx @open-workspace/create import people --google-credentials <file.json> [--admin <email>]
   bunx @open-workspace/create import idp <entra|okta|keycloak|csv|saml> --help
   bunx @open-workspace/create import backup [<backups/<id> folder>]
@@ -132,30 +134,31 @@ export async function connect(
 /** One source and the mailbox it goes into (and, for IMAP, the account's password). */
 export type Job = { source: string; target: string; password?: string };
 
+/** A --map file's rows: source, target and, for IMAP, a password. */
+export function mapRows(path: string) {
+  return parseCsv(readFileSync(path, "utf-8")).flatMap((row, index) => {
+    const [source = "", target = "", password] = row;
+
+    // A header row ("source,target") is allowed.
+    if (index === 0 && /^(source|path|user)$/iu.test(source)) return [];
+
+    if (!source || !target) {
+      throw new UsageError(
+        `Row ${index + 1} of ${path} needs a source and a target`
+      );
+    }
+
+    const job: Job = { source, target };
+
+    if (password) job.password = password;
+
+    return [job];
+  });
+}
+
 /** Source → target pairs from --map, or the one source with --into. */
 export function jobs(values: CommonValues, sources: string[]) {
-  if (values.map) {
-    const rows = parseCsv(readFileSync(values.map, "utf-8"));
-
-    return rows.flatMap((row, index) => {
-      const [source = "", target = "", password] = row;
-
-      // A header row ("source,target") is allowed.
-      if (index === 0 && /^(source|path|user)$/iu.test(source)) return [];
-
-      if (!source || !target) {
-        throw new UsageError(
-          `Row ${index + 1} of ${values.map} needs a source and a target`
-        );
-      }
-
-      const job: Job = { source, target };
-
-      if (password) job.password = password;
-
-      return [job];
-    });
-  }
+  if (values.map) return mapRows(values.map);
 
   const into = required(
     values.into,
@@ -429,6 +432,11 @@ const commands = new Map<string, () => Promise<Command>>([
   [
     "imap",
     () => import("./imap-command.ts").then((module) => module.imapCommand),
+  ],
+  [
+    "calendar",
+    () =>
+      import("./calendar/command.ts").then((module) => module.calendarCommand),
   ],
   [
     "backup",

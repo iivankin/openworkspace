@@ -15,6 +15,7 @@ import {
   zonedToUtc,
   zoneOffset,
 } from "../shared/time.ts";
+import { windowsZones } from "./windows-zones.ts";
 
 /**
  * iCalendar (RFC 5545) as the calendar reads and writes it: imported files,
@@ -168,64 +169,6 @@ export function escapeText(value: string) {
 // oxlint-disable-next-line no-control-regex -- the point is to match them
 const CONTROL = /[\u0000-\u0008\u000A-\u001F\u007F]/gu;
 
-/**
- * Windows' zone names, which Outlook writes as TZIDs, for the zones people
- * meet most; anything else is read as UTC and reported.
- */
-const windowsZones = new Map(
-  Object.entries({
-    "Dateline Standard Time": "Etc/GMT+12",
-    "Hawaiian Standard Time": "Pacific/Honolulu",
-    "Alaskan Standard Time": "America/Anchorage",
-    "Pacific Standard Time": "America/Los_Angeles",
-    "Mountain Standard Time": "America/Denver",
-    "US Mountain Standard Time": "America/Phoenix",
-    "Central Standard Time": "America/Chicago",
-    "Central America Standard Time": "America/Guatemala",
-    "Mexico Standard Time": "America/Mexico_City",
-    "Central Standard Time (Mexico)": "America/Mexico_City",
-    "Eastern Standard Time": "America/New_York",
-    "SA Pacific Standard Time": "America/Bogota",
-    "Atlantic Standard Time": "America/Halifax",
-    "Newfoundland Standard Time": "America/St_Johns",
-    "E. South America Standard Time": "America/Sao_Paulo",
-    "Argentina Standard Time": "America/Buenos_Aires",
-    UTC: "UTC",
-    "GMT Standard Time": "Europe/London",
-    "Greenwich Standard Time": "Atlantic/Reykjavik",
-    "W. Europe Standard Time": "Europe/Berlin",
-    "Central Europe Standard Time": "Europe/Budapest",
-    "Central European Standard Time": "Europe/Warsaw",
-    "Romance Standard Time": "Europe/Paris",
-    "E. Europe Standard Time": "Europe/Chisinau",
-    "FLE Standard Time": "Europe/Kiev",
-    "GTB Standard Time": "Europe/Bucharest",
-    "Turkey Standard Time": "Europe/Istanbul",
-    "Israel Standard Time": "Asia/Jerusalem",
-    "South Africa Standard Time": "Africa/Johannesburg",
-    "Egypt Standard Time": "Africa/Cairo",
-    "Russian Standard Time": "Europe/Moscow",
-    "Arab Standard Time": "Asia/Riyadh",
-    "Arabian Standard Time": "Asia/Dubai",
-    "Iran Standard Time": "Asia/Tehran",
-    "Pakistan Standard Time": "Asia/Karachi",
-    "India Standard Time": "Asia/Kolkata",
-    "Nepal Standard Time": "Asia/Kathmandu",
-    "Bangladesh Standard Time": "Asia/Dhaka",
-    "SE Asia Standard Time": "Asia/Bangkok",
-    "China Standard Time": "Asia/Shanghai",
-    "Singapore Standard Time": "Asia/Singapore",
-    "Taipei Standard Time": "Asia/Taipei",
-    "Tokyo Standard Time": "Asia/Tokyo",
-    "Korea Standard Time": "Asia/Seoul",
-    "AUS Eastern Standard Time": "Australia/Sydney",
-    "E. Australia Standard Time": "Australia/Brisbane",
-    "Cen. Australia Standard Time": "Australia/Adelaide",
-    "W. Australia Standard Time": "Australia/Perth",
-    "New Zealand Standard Time": "Pacific/Auckland",
-  })
-);
-
 /** The IANA zone a TZID names, or null for one the calendar doesn't know. */
 export function zoneOf(tzid: string) {
   const name = tzid.replace(/^\/+/u, "").trim();
@@ -233,6 +176,81 @@ export function zoneOf(tzid: string) {
   if (isTimeZone(name)) return name;
 
   return windowsZones.get(name) ?? null;
+}
+
+/** The offset a zone's rules last set ("+0200"), in ms; null without one. */
+function offsetOf(zone: IcsComponent, part: "STANDARD" | "DAYLIGHT") {
+  const rules = zone.components.findLast(({ name }) => name === part);
+
+  const match = /^([+-])(\d{2})(\d{2})/u.exec(
+    (rules && first(rules, "TZOFFSETTO")?.value) ?? ""
+  );
+
+  if (!rules || !match) return null;
+  const ms = (Number(match[2]) * 60 + Number(match[3])) * 60_000;
+
+  return {
+    ms: match[1] === "-" ? -ms : ms,
+    month: Number(first(rules, "DTSTART")?.value.slice(4, 6) ?? 0),
+  };
+}
+
+/**
+ * The zone whose clocks read as a VTIMEZONE's say, for one under a name no
+ * one knows (Outlook's "Customized Time Zone"): the first of the usual ones
+ * with its offsets in winter and in summer.
+ */
+function zoneLike(zone: IcsComponent) {
+  const standard = offsetOf(zone, "STANDARD");
+  const daylight = offsetOf(zone, "DAYLIGHT") ?? standard;
+
+  if (!standard || !daylight) return null;
+  const northern = daylight.month < 7;
+  const year = new Date().getUTCFullYear();
+
+  const [january, july] = northern
+    ? [standard.ms, daylight.ms]
+    : [daylight.ms, standard.ms];
+
+  return (
+    [...windowsZones.values()].find(
+      (name) =>
+        zoneOffset(Date.UTC(year, 0, 15), name) === january &&
+        zoneOffset(Date.UTC(year, 6, 15), name) === july
+    ) ?? null
+  );
+}
+
+/** A calendar whose own zones, where their names aren't known, are named by the ones they read as. */
+function withKnownZones(calendar: IcsComponent) {
+  const named = new Map(
+    calendar.components.flatMap((zone) => {
+      const tzid = zone.name === "VTIMEZONE" ? first(zone, "TZID")?.value : "";
+
+      if (!tzid || zoneOf(tzid) !== null) return [];
+      const like = zoneLike(zone);
+
+      return like === null ? [] : [[tzid, like] as const];
+    })
+  );
+
+  if (named.size === 0) return calendar;
+
+  const rename = (component: IcsComponent) => ({
+    ...component,
+    properties: component.properties.map((property) => {
+      const zone = named.get(property.params.get("TZID") ?? "");
+
+      return zone === undefined
+        ? property
+        : {
+            ...property,
+            params: new Map(property.params).set("TZID", zone),
+          };
+    }),
+  });
+
+  return { ...calendar, components: calendar.components.map(rename) };
 }
 
 export type IcsTime = {
@@ -356,6 +374,8 @@ export type IcsEvent = {
   readonly status: "confirmed" | "tentative" | "cancelled";
   readonly busy: boolean;
   readonly sequence: number;
+  /** When it last changed where it's from (LAST-MODIFIED), or null if the file doesn't say. */
+  readonly changedAt: number | null;
   readonly organizer: IcsPerson | null;
   readonly attendees: readonly IcsAttendee[];
   /**
@@ -388,12 +408,16 @@ export function mailtoAddress(value: string) {
   return /^[^\s@]+@[^\s@]+$/u.test(address) ? address : null;
 }
 
+/** A person's name in a file is kept this long. */
+const MAX_NAME = 200;
+
 function person(property: IcsProperty | undefined) {
   if (!property) return null;
   const address = mailtoAddress(property.value);
 
   if (!address) return null;
-  const name = property.params.get("CN")?.trim();
+  // As long as a backup takes it.
+  const name = property.params.get("CN")?.trim().slice(0, MAX_NAME);
 
   return { address, name: name === undefined || name === "" ? null : name };
 }
@@ -412,6 +436,9 @@ function conferenceUrl(component: IcsComponent) {
 
   return "";
 }
+
+const unkept = (reason: string) =>
+  `It repeats in a way the calendar can't: ${reason}`;
 
 /** A VEVENT as the calendar keeps it, or why it can't; its times in no zone are `floating`'s. */
 export function readEvent(
@@ -471,7 +498,7 @@ export function readEvent(
 
   for (const unsupported of ["RDATE", "EXRULE"]) {
     if (first(component, unsupported)) {
-      return skip(`${unsupported} isn't supported`);
+      return skip(unkept(`${unsupported} isn't supported`));
     }
   }
 
@@ -481,7 +508,7 @@ export function readEvent(
   if (rruleProperty) {
     const parsed = parseRule(rruleProperty.value);
 
-    if ("error" in parsed) return skip(parsed.error);
+    if ("error" in parsed) return skip(unkept(parsed.error));
     rrule = rruleProperty.value.trim().toUpperCase();
   }
 
@@ -511,6 +538,7 @@ export function readEvent(
       )?.ms ?? null)
     : null;
 
+  const changed = parseTime(text(component, "LAST-MODIFIED"), new Map());
   const status = text(component, "STATUS").toUpperCase();
   const sequence = Number(text(component, "SEQUENCE") || "0");
 
@@ -557,6 +585,7 @@ export function readEvent(
             : "confirmed",
       busy: text(component, "TRANSP").toUpperCase() !== "TRANSPARENT",
       sequence: Number.isInteger(sequence) && sequence >= 0 ? sequence : 0,
+      changedAt: changed?.ms ?? null,
       organizer: person(first(component, "ORGANIZER")),
       attendees: component.properties
         .filter((property) => property.name === "ATTENDEE")
@@ -622,6 +651,70 @@ export const clippedText = (
   location: event.location.slice(0, MAX_LOCATION),
 });
 
+const entities = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+const decoded = (html: string) =>
+  html.replaceAll(/&(?:#(\d{1,6})|([a-z]+));/giu, (all, code, name) =>
+    code === undefined
+      ? (entities.get(String(name).toLowerCase()) ?? all)
+      : String.fromCodePoint(Number(code))
+  );
+
+const LINK = /<a\b[^>]*\bhref=(["'])(.*?)\1[^>]*>(.*?)<\/a>/gisu;
+
+/** HTML as Google and Outlook write descriptions, as the plain text the calendar keeps; other text as it is. */
+export function plainDescription(description: string) {
+  if (!/<(?:br|p|div|span|a|b|i|u|ul|ol|li|html)\b[^>]*>/iu.test(description)) {
+    return description;
+  }
+
+  return decoded(
+    description
+      .replaceAll(LINK, (_, _quote, href, inner) => {
+        const label = String(inner).replaceAll(/<[^>]*>/gu, "");
+
+        return label === "" || String(href).includes(label)
+          ? String(href)
+          : `${label} (${String(href)})`;
+      })
+      .replaceAll(/<br\b[^>]*>|<\/(?:p|div|li|ul|ol|tr|h[1-6])>/giu, "\n")
+      .replaceAll(/<(?:ul|ol)\b[^>]*>/giu, "\n")
+      .replaceAll(/<li\b[^>]*>/giu, "- ")
+      .replaceAll(/<[^>]*>/gu, "")
+  )
+    .replaceAll(/[ \t]+\n/gu, "\n")
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .trim();
+}
+
+/**
+ * An event from another calendar, as people read it: its description
+ * without HTML, and its web address, which the calendar has no field for,
+ * at the description's end.
+ */
+export function readable(event: IcsEvent) {
+  const description = plainDescription(event.description);
+
+  const shown =
+    !/^https?:\/\//iu.test(event.url) ||
+    description.includes(event.url) ||
+    event.location.includes(event.url);
+
+  return {
+    ...event,
+    description: shown
+      ? description
+      : [description, event.url].filter((part) => part !== "").join("\n\n"),
+  } satisfies IcsEvent;
+}
+
 /** A file's METHOD (iTIP: REQUEST, REPLY, CANCEL…) and its events. */
 export function readCalendar(source: string, floating = "UTC") {
   const roots = parseIcs(source);
@@ -631,7 +724,9 @@ export function readCalendar(source: string, floating = "UTC") {
   const skipped: IcsSkipped[] = [];
   let method: string | null = null;
 
-  for (const calendar of roots.filter((root) => root.name === "VCALENDAR")) {
+  for (const calendar of roots
+    .filter((root) => root.name === "VCALENDAR")
+    .map(withKnownZones)) {
     method ??= first(calendar, "METHOD")?.value.trim().toUpperCase() ?? null;
 
     for (const component of calendar.components) {

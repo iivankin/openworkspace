@@ -14,6 +14,10 @@ import {
 
 import { BACKUP_SCOPES } from "../../../create/import/backup-source.ts";
 import { main } from "../../../create/import/cli.ts";
+import type {
+  TeamBookingType,
+  TeamBookingTypeInput,
+} from "../../shared/api.ts";
 import {
   call,
   DAY,
@@ -294,6 +298,14 @@ describe("importing a file", () => {
   });
 });
 
+/** The person's calendars, as they have them. */
+const listed = async () =>
+  (
+    await call<{
+      calendars: { id: string; name: string; color: string; hidden: boolean }[];
+    }>(cookie, "/api/calendar/calendars")
+  ).body.calendars;
+
 describe("the daily backup", () => {
   it("puts back a deleted calendar and its events, and only once", async () => {
     const extra = await call<{ calendar: { id: string } }>(
@@ -323,15 +335,95 @@ describe("the daily backup", () => {
       ).status
     ).toBe(201);
 
-    // A booking link, which guests' manage links hang on.
+    // A team's calendar, hidden by the administrator.
+    const team = await call<{ teamId: string }>(cookie, "/api/admin/teams", {
+      method: "POST",
+      body: {
+        name: "Product",
+        slug: "product",
+        description: null,
+        everyone: true,
+        members: [],
+      },
+    });
+
+    const teamPath = `/api/admin/calendars/teams/${team.body.teamId}`;
+    await call(cookie, teamPath, { method: "PUT", body: { color: "c7" } });
+
+    const shared = required(
+      (await listed()).find((item) => item.name === "Product"),
+      "the team's calendar"
+    );
+
     expect(
       (
-        await call(cookie, "/api/calendar/preferences", {
-          method: "PUT",
-          body: { handle: "ada" },
+        await call(cookie, "/api/calendar/events", {
+          method: "POST",
+          body: {
+            calendarId: shared.id,
+            title: "Kickoff",
+            start: START + DAY,
+            end: START + DAY + HOUR,
+            allDay: false,
+            timeZone: "UTC",
+          },
         })
       ).status
-    ).toBe(200);
+    ).toBe(201);
+
+    const show = (hidden: boolean) =>
+      call(cookie, `/api/calendar/calendars/${shared.id}`, {
+        method: "PATCH",
+        body: { hidden },
+      });
+
+    await show(true);
+
+    // A booking link, which guests' manage links hang on.
+    expect(
+      (await call<{ handle: string }>(cookie, "/api/calendar/booking-types"))
+        .body.handle
+    ).toBe("admin");
+
+    // The team's pages: one a picked host takes, one everyone does.
+    const pagesPath = `${teamPath}/booking-types`;
+
+    const teamPages = () =>
+      call<{ types: TeamBookingType[]; people: { id: string }[] }>(
+        cookie,
+        pagesPath
+      );
+
+    const host = required((await teamPages()).body.people[0], "a host").id;
+
+    const page: TeamBookingTypeInput = {
+      slug: "demo",
+      title: "Demo",
+      description: "",
+      location: "",
+      duration: 30,
+      interval: 30,
+      bufferBefore: 0,
+      bufferAfter: 0,
+      notice: 0,
+      horizon: 30,
+      dailyCap: null,
+      weekly: Array.from({ length: 7 }, () => []),
+      overrides: {},
+      timeZone: "UTC",
+      mailboxId: null,
+      hosting: "any",
+      hostIds: [host],
+      enabled: true,
+    };
+
+    await Promise.all(
+      [page, { ...page, slug: "together", hosting: "all", hostIds: null }].map(
+        (body) => call(cookie, pagesPath, { method: "POST", body })
+      )
+    );
+    const pages = (await teamPages()).body.types;
+    expect(pages).toHaveLength(2);
 
     const run = await hooks.fetchAndWait(
       new Request(`${ORIGIN}/api/admin/backups/run`, {
@@ -373,7 +465,17 @@ describe("the daily backup", () => {
       true
     );
 
-    // A bad day: the Team calendar goes, with its event.
+    // A bad day: the team's pages are gone, its calendar off, and on again empty.
+    await Promise.all(
+      pages.map(({ id }) =>
+        call(cookie, `${pagesPath}/${id}`, { method: "DELETE" })
+      )
+    );
+    expect((await teamPages()).body.types).toEqual([]);
+    await call(cookie, teamPath, { method: "DELETE" });
+    await call(cookie, teamPath, { method: "PUT", body: {} });
+
+    // The Team calendar goes too, with its event.
     expect(
       (
         await call(cookie, `/api/calendar/calendars/${teamId}`, {
@@ -389,8 +491,9 @@ describe("the daily backup", () => {
 
     // Preferences as a calendar opened afresh makes them: no link yet.
     await env.DB.prepare(
-      "UPDATE calendar_preferences SET handle = NULL, booking_secret = NULL"
+      "UPDATE calendar_preferences SET booking_secret = NULL"
     ).run();
+    await env.DB.prepare("DELETE FROM calendar_booking_handles").run();
 
     const { accessToken } = await mcpAccessToken(cookie, {
       scope: BACKUP_SCOPES.join(" "),
@@ -433,20 +536,28 @@ describe("the daily backup", () => {
 
     expect(await titles()).toEqual(["Design review", "Offsite"]);
     expect(
-      await env.DB.prepare("SELECT handle FROM calendar_preferences").first()
-    ).toEqual({ handle: "ada" });
-
-    const calendars = await call<{ calendars: { name: string }[] }>(
-      cookie,
-      "/api/calendar/calendars"
-    );
+      (
+        await env.DB.prepare(
+          "SELECT handle FROM calendar_booking_handles ORDER BY handle"
+        ).all()
+      ).results
+    ).toEqual([{ handle: "admin" }, { handle: "product" }]);
+    expect((await teamPages()).body.types).toEqual(pages);
 
     expect(
-      calendars.body.calendars.map((calendar) => calendar.name).sort()
-    ).toEqual(["Calendar", "Team"].sort());
+      (await listed()).map(({ name, color, hidden }) => [name, color, hidden])
+    ).toEqual([
+      ["Calendar", "c1", false],
+      ["Team", "c3", false],
+      ["Product", "c7", true],
+    ]);
+
+    await show(false);
+    expect(await titles()).toEqual(["Design review", "Kickoff", "Offsite"]);
 
     // Again: nothing doubles.
     await restore();
-    expect(await titles()).toEqual(["Design review", "Offsite"]);
+    await show(false);
+    expect(await titles()).toEqual(["Design review", "Kickoff", "Offsite"]);
   });
 });

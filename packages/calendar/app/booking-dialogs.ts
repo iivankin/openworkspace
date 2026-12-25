@@ -9,18 +9,26 @@ import {
 import { Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ToastProvider } from "effect/ui/kit";
+import { RadioGroup, ToastProvider } from "effect/ui/kit";
 
-import { Booking, BookingType, Calendar, Preferences } from "../shared/api";
-import type { BookingTypeInput } from "../shared/api";
+import {
+  Booking,
+  BookingType,
+  Calendar,
+  Hosting,
+  TeamBookingType,
+} from "../shared/api";
+import { HOST_ADDRESS } from "../shared/module";
 import {
   CalendarClient,
   CancelBooking,
   CreateBookingType,
+  CreateTeamBookingType,
   DeleteBookingType,
+  DeleteTeamBookingType,
   failureMessage,
-  SavePreferences,
   UpdateBookingType,
+  UpdateTeamBookingType,
 } from "./api";
 import { durationText, formatTime } from "./dates";
 import { zoneOptions } from "./zones";
@@ -70,6 +78,26 @@ const times = Array.from({ length: 49 }, (_, index) => {
   ] as const;
 });
 
+/** Who takes a meeting on a team's page, as its form and its list say it. */
+export const hostingChoices: readonly {
+  readonly value: Hosting;
+  readonly label: string;
+  readonly detail: string;
+}[] = [
+  {
+    value: "any",
+    label: "Whoever is free",
+    detail:
+      "Guests see every time at least one host is free. The meeting goes on that host's calendar, and hosts get an equal share.",
+  },
+  {
+    value: "all",
+    label: "Everyone together",
+    detail:
+      "Guests see only the times all hosts are free. The meeting goes on the team's calendar.",
+  },
+];
+
 const Draft = Schema.Struct({
   title: Schema.String,
   slug: Schema.String,
@@ -89,8 +117,12 @@ const Draft = Schema.Struct({
   horizon: Schema.Number,
   bufferAfter: Schema.Number,
   dailyCap: Schema.String,
+  /** A person's page: the calendar its meetings go on. */
   calendarId: Schema.String,
   mailboxId: Schema.String,
+  /** A team's page: who takes the meeting, and its hosts (null: everyone). */
+  hosting: Hosting,
+  hostIds: Schema.NullOr(Schema.Array(Schema.String)),
 });
 
 type Draft = typeof Draft.Type;
@@ -99,13 +131,14 @@ const Errors = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   slug: Schema.NullOr(Schema.String),
   hours: Schema.NullOr(Schema.String),
+  hosts: Schema.NullOr(Schema.String),
 });
 
 const Model = Schema.Struct({
   draft: Draft,
+  /** What it opened with. */
+  opened: Draft,
   errors: Errors,
-  handle: Schema.String,
-  handleError: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
@@ -132,11 +165,11 @@ const NumberField = Schema.Literals([
 
 const BookingDialogMessage = UiSchema.TaggedEnum({
   RequestedClose: {},
-  UpdatedHandle: { value: Schema.String },
-  SubmittedHandle: {},
   ChangedDraft: { field: DraftField, value: Schema.String },
   ChangedNumber: { field: NumberField, value: Schema.Number },
   ToggledDay: { index: Schema.Number },
+  PickedHosting: { hosting: Hosting },
+  ToggledHost: { userId: Schema.String, on: Schema.Boolean },
   SubmittedType: {},
   ConfirmedDeleteType: {},
   ConfirmedCancelBooking: {},
@@ -147,20 +180,37 @@ const BookingDialogMessage = UiSchema.TaggedEnum({
 type Msg = typeof BookingDialogMessage.Type;
 
 const Props = Schema.Struct({
-  /** `handle`, `new-type`, `type:<id>`, `delete-type:<id>` or `cancel-booking:<id>`. */
+  /** `new-type`, `type:<id>`, `delete-type:<id>` or `cancel-booking:<id>`. */
   dialog: Schema.String,
-  types: Schema.Array(BookingType),
-  handle: Schema.NullOr(Schema.String),
+  /** Whose pages: the person's own, or a team's. */
+  owner: Schema.Union([
+    Schema.Struct({
+      kind: Schema.tag("person"),
+      types: Schema.Array(BookingType),
+      calendars: Schema.Array(Calendar),
+      defaultCalendarId: Schema.NullOr(Schema.String),
+      bookings: Schema.Array(Booking),
+    }),
+    Schema.Struct({
+      kind: Schema.tag("team"),
+      teamId: Schema.String,
+      types: Schema.Array(TeamBookingType),
+      /** Who can host. */
+      people: Schema.Array(
+        Schema.Struct({ id: Schema.String, name: Schema.String })
+      ),
+    }),
+  ]),
+  handle: Schema.String,
   base: Schema.String,
-  calendars: Schema.Array(Calendar),
-  preferences: Preferences,
-  /** The addresses the person can send from; null when they couldn't be loaded. */
+  /** The zone a new page's hours are in. */
+  timeZone: Schema.String,
+  /** The addresses its emails can go out from; null when they couldn't be loaded, or there's no mail. */
   senders: Schema.NullOr(
     Schema.Array(
       Schema.Struct({ mailboxId: Schema.String, address: Schema.String })
     )
   ),
-  bookings: Schema.Array(Booking),
 });
 
 type Props = typeof Props.Type;
@@ -172,8 +222,9 @@ const slugOf = (title: string) =>
     .replaceAll(/[^\w\s-]/gu, "")
     .replaceAll(/[\s_]+/gu, "-")
     .replaceAll(/-+/gu, "-")
-    .replaceAll(/^-|-$/gu, "")
-    .slice(0, 40);
+    .replace(/^-/u, "")
+    .slice(0, 40)
+    .replace(/-$/u, "");
 
 function emptyDraft(calendarId: string, timeZone: string) {
   return {
@@ -194,10 +245,12 @@ function emptyDraft(calendarId: string, timeZone: string) {
     dailyCap: "none",
     calendarId,
     mailboxId: "",
+    hosting: "any" as const,
+    hostIds: null,
   };
 }
 
-function draftOf(type: BookingType) {
+function draftOf(type: BookingType | TeamBookingType) {
   const first = type.weekly.find((day) => day.length > 0)?.[0];
 
   return {
@@ -216,8 +269,10 @@ function draftOf(type: BookingType) {
     horizon: type.horizon,
     bufferAfter: type.bufferAfter,
     dailyCap: type.dailyCap === null ? "none" : String(type.dailyCap),
-    calendarId: type.calendarId,
+    calendarId: "calendarId" in type ? type.calendarId : "",
     mailboxId: type.mailboxId ?? "",
+    hosting: "hosting" in type ? type.hosting : ("any" as const),
+    hostIds: "hostIds" in type ? type.hostIds : null,
   };
 }
 
@@ -259,38 +314,50 @@ export function hoursText(weekly: BookingType["weekly"]) {
   return `${days}, ${label(start)} – ${label(end)}`;
 }
 
+const breaksLinks = "Changing it breaks links you've already shared.";
+
 function openOf(dialog: string) {
   const [kind, id = ""] = dialog.split(":");
 
   return { kind, id };
 }
 
-/** What the editor starts from: the page it's for, or a new one. */
-function initialDraft({
-  dialog,
-  types,
-  calendars,
-  preferences,
-  senders,
-}: Props) {
+/** The page a dialog is about, if there is one. */
+function typeOf({ dialog, owner }: Props) {
   const { id } = openOf(dialog);
-  const type = types.find((item) => item.id === id);
+
+  return owner.kind === "team"
+    ? owner.types.find((item) => item.id === id)
+    : owner.types.find((item) => item.id === id);
+}
+
+/** What the editor starts from: the page it's for, or a new one. */
+function initialDraft(props: Props) {
+  const { owner, senders, timeZone } = props;
+  const type = typeOf(props);
 
   if (type !== undefined) return draftOf(type);
+  const first = senders?.[0]?.mailboxId;
 
-  return {
-    ...emptyDraft(
-      preferences.defaultCalendarId ?? calendars[0]?.id ?? "",
-      preferences.timeZone
-    ),
-    mailboxId: senders?.[0]?.mailboxId ?? "",
-  };
+  return owner.kind === "team"
+    ? {
+        ...emptyDraft("", timeZone),
+        // A team with no address of its own: from whoever hosts.
+        mailboxId: senders === null ? "" : (first ?? HOST_ADDRESS),
+      }
+    : {
+        ...emptyDraft(
+          owner.defaultCalendarId ?? owner.calendars[0]?.id ?? "",
+          timeZone
+        ),
+        mailboxId: first ?? "",
+      };
 }
 
 /**
- * The dialog of Settings → Booking pages the address names. The page mounts
- * one per `?dialog=` (its key), once what it starts from is loaded: its form
- * begins from the props and goes with it.
+ * The dialog the address names, of Settings → Booking pages or a team's page
+ * in Administration. The page mounts one per `?dialog=` (its key), once what
+ * it starts from is loaded: its form begins from the props and goes with it.
  */
 export const BookingDialogNoDeps = Html.component({
   name: "BookingDialog",
@@ -301,9 +368,8 @@ export const BookingDialogNoDeps = Html.component({
 }).make({
   init: ({ props }) => ({
     draft: initialDraft(props),
-    errors: { title: null, slug: null, hours: null },
-    handle: props.handle ?? "",
-    handleError: null,
+    opened: initialDraft(props),
+    errors: { title: null, slug: null, hours: null, hosts: null },
     busy: false,
     error: null,
   }),
@@ -312,33 +378,6 @@ export const BookingDialogNoDeps = Html.component({
       $.model.busy
         ? $.model
         : $.run(StepDialog.make({ dialog: null }).pipe(Command.asNoop)),
-    UpdatedHandle: ($, { value }) =>
-      $.evolve({ handle: value.toLowerCase(), handleError: null }),
-    SubmittedHandle: ($) => {
-      const handle = $.model.handle.trim();
-
-      if ($.model.busy) return $.model;
-
-      if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/u.test(handle)) {
-        return $.evolve({
-          handleError:
-            "Use 3 to 40 lowercase letters, digits and dashes, not starting or ending with a dash",
-        });
-      }
-
-      return $.evolve({ busy: true, error: null }).run(
-        SavePreferences.make({ payload: { handle } }).pipe(
-          Command.match({
-            onSuccess: () =>
-              BookingDialogMessage.Succeeded({
-                message: "Your booking link is saved",
-              }),
-            onFailure: (error) =>
-              BookingDialogMessage.Failed({ message: failureMessage(error) }),
-          })
-        )
-      );
-    },
     ChangedDraft: ($, { field, value }) => {
       const { draft } = $.model;
 
@@ -359,6 +398,7 @@ export const BookingDialogNoDeps = Html.component({
             field === "slug" || field === "title" ? null : $.model.errors.slug,
           hours:
             field === "from" || field === "to" ? null : $.model.errors.hours,
+          hosts: $.model.errors.hosts,
         },
       });
     },
@@ -375,6 +415,27 @@ export const BookingDialogNoDeps = Html.component({
         },
         errors: { ...$.model.errors, hours: null },
       }),
+    PickedHosting: ($, { hosting }) =>
+      $.evolve({ draft: { ...$.model.draft, hosting } }),
+    ToggledHost: ($, { userId, on }) => {
+      const { owner } = $.props;
+
+      if (owner.kind !== "team") return $.model;
+      const { hostIds } = $.model.draft;
+
+      const picked = owner.people.flatMap(({ id }) =>
+        (id === userId ? on : (hostIds?.includes(id) ?? true)) ? [id] : []
+      );
+
+      return $.evolve({
+        draft: {
+          ...$.model.draft,
+          // All of them is everyone, whoever joins later too.
+          hostIds: picked.length === owner.people.length ? null : picked,
+        },
+        errors: { ...$.model.errors, hosts: null },
+      });
+    },
     SubmittedType: ($) => {
       if ($.model.busy) return $.model;
       const { draft } = $.model;
@@ -389,25 +450,22 @@ export const BookingDialogNoDeps = Html.component({
             ? "The end of the day must be after its start"
             : null
           : "Pick at least one day",
+        hosts: draft.hostIds?.length === 0 ? "Pick at least one person" : null,
       };
 
-      if (
-        errors.title !== null ||
-        errors.slug !== null ||
-        errors.hours !== null
-      ) {
+      if (Object.values(errors).some((error) => error !== null)) {
         return $.evolve({ errors });
       }
 
-      const open = openOf($.props.dialog);
-
-      const existing = $.props.types.find((item) => item.id === open.id);
+      const { owner } = $.props;
+      const existing = typeOf($.props);
 
       // With no address to send from any more (mail was taken out), the form
       // shows no choice of one: the page stops emailing guests.
-      const noSenders = $.props.senders?.length === 0;
+      const noSenders =
+        owner.kind === "person" && $.props.senders?.length === 0;
 
-      const input: BookingTypeInput = {
+      const rules = {
         slug: draft.slug,
         title: draft.title,
         description: draft.description,
@@ -430,7 +488,6 @@ export const BookingDialogNoDeps = Html.component({
               ),
         overrides: existing?.overrides ?? {},
         timeZone: draft.timeZone,
-        calendarId: draft.calendarId,
         mailboxId: noSenders || draft.mailboxId === "" ? null : draft.mailboxId,
         enabled: existing?.enabled ?? true,
       };
@@ -444,12 +501,35 @@ export const BookingDialogNoDeps = Html.component({
 
       const busy = $.evolve({ errors, busy: true, error: null });
 
-      return existing === undefined
-        ? busy.run(
-            CreateBookingType.make({ payload: input }).pipe(
-              done(`${input.title} is ready to book`)
+      const ready = `${rules.title} is ready to book`;
+
+      if (owner.kind === "team") {
+        const { teamId } = owner;
+
+        const payload = {
+          ...rules,
+          hosting: draft.hosting,
+          hostIds: draft.hostIds,
+        };
+
+        return existing === undefined
+          ? busy.run(
+              CreateTeamBookingType.make({ params: { teamId }, payload }).pipe(
+                done(ready)
+              )
             )
-          )
+          : busy.run(
+              UpdateTeamBookingType.make({
+                params: { teamId, id: existing.id },
+                payload,
+              }).pipe(done("Booking page saved"))
+            );
+      }
+
+      const input = { ...rules, calendarId: draft.calendarId };
+
+      return existing === undefined
+        ? busy.run(CreateBookingType.make({ payload: input }).pipe(done(ready)))
         : busy.run(
             UpdateBookingType.make({
               params: { id: existing.id },
@@ -462,18 +542,25 @@ export const BookingDialogNoDeps = Html.component({
 
       if (open.kind !== "delete-type" || $.model.busy) return $.model;
 
-      return $.evolve({ busy: true }).run(
-        DeleteBookingType.make({ params: { id: open.id } }).pipe(
-          Command.match({
-            onSuccess: () =>
-              BookingDialogMessage.Succeeded({
-                message: "Booking page deleted",
-              }),
-            onFailure: (error) =>
-              BookingDialogMessage.Failed({ message: failureMessage(error) }),
-          })
-        )
-      );
+      const { owner } = $.props;
+      const busy = $.evolve({ busy: true });
+
+      const deleted = Command.match({
+        onSuccess: () =>
+          BookingDialogMessage.Succeeded({ message: "Booking page deleted" }),
+        onFailure: (error: Parameters<typeof failureMessage>[0]) =>
+          BookingDialogMessage.Failed({ message: failureMessage(error) }),
+      });
+
+      return owner.kind === "team"
+        ? busy.run(
+            DeleteTeamBookingType.make({
+              params: { teamId: owner.teamId, id: open.id },
+            }).pipe(deleted)
+          )
+        : busy.run(
+            DeleteBookingType.make({ params: { id: open.id } }).pipe(deleted)
+          );
     },
     ConfirmedCancelBooking: ($) => {
       const open = openOf($.props.dialog);
@@ -500,47 +587,39 @@ export const BookingDialogNoDeps = Html.component({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
-    const { dialog, types, calendars, bookings, base } = h.props;
-    const senders = h.props.senders ?? [];
+    const { dialog, owner, base, handle } = h.props;
     const open = openOf(dialog);
-    const type = types.find((item) => item.id === open.id);
-    const booking = bookings.find((item) => item.id === open.id);
+    const type = typeOf(h.props);
+    const team = owner.kind === "team";
+
+    const booking = team
+      ? undefined
+      : owner.bookings.find((item) => item.id === open.id);
+
+    const senders = [
+      ...(h.props.senders ?? []).map(
+        (sender) => [sender.mailboxId, sender.address] as const
+      ),
+      ...(team && h.props.senders !== null
+        ? [[HOST_ADDRESS, "The host's own address"] as const]
+        : []),
+    ];
+
     const close = BookingDialogMessage.RequestedClose();
     const { draft, errors } = model;
     const editing = open.kind === "type" && type !== undefined;
 
     return h.div.class("cal-dialogs").children(
       FormDialog(h, {
-        key: "handle",
-        open: open.kind === "handle",
-        title: "Your booking link",
-        detail: "Changing it breaks links you've already shared.",
-        submit: model.busy ? "Saving…" : "Save link",
-        busy: model.busy,
-        error: model.error,
-        onSubmit: BookingDialogMessage.SubmittedHandle(),
-        onCancel: close,
-        fields: h.div.class("fields").children(
-          TextField(h, {
-            key: "handle",
-            label: "Link",
-            value: model.handle,
-            error: model.handleError,
-            help: `${base}/${model.handle || "your-name"}`,
-            autocomplete: "off",
-            verbatim: true,
-            onUpdate: (value) => BookingDialogMessage.UpdatedHandle({ value }),
-          })
-        ),
-      }),
-      FormDialog(h, {
         key: "type",
         open: open.kind === "new-type" || editing,
         title: editing ? "Edit booking page" : "New booking page",
-        detail:
-          "A page where guests pick a free time with you. Bookings land on your calendar.",
+        detail: team
+          ? "A page where guests pick a free time with the team."
+          : "A page where guests pick a free time with you. Bookings land on your calendar.",
         submit: model.busy ? "Saving…" : editing ? "Save" : "Add",
         busy: model.busy,
+        unsaved: JSON.stringify(draft) !== JSON.stringify(model.opened),
         error: model.error,
         onSubmit: BookingDialogMessage.SubmittedType(),
         onCancel: close,
@@ -605,25 +684,39 @@ export const BookingDialogNoDeps = Html.component({
           ),
           TextField(h, {
             key: "slug",
-            label: "Page address",
+            label: "Page link",
             value: draft.slug,
             error: errors.slug,
-            help: `${base}/${model.handle || "your-name"}/${draft.slug || "intro-call"}`,
+            prefix: `${base.replace(/^https?:\/\//u, "")}/${handle}/`,
+            placeholder: "intro-call",
+            help:
+              type !== undefined && draft.slug !== type.slug
+                ? breaksLinks
+                : undefined,
             autocomplete: "off",
             verbatim: true,
             onUpdate: (value) =>
               BookingDialogMessage.ChangedDraft({ field: "slug", value }),
           }),
+          owner.kind === "team" && hostFields(h, model, owner.people),
           section(
             h,
             "When guests can book",
-            "Your hours. Guests see them in their own time zone, minus what's already on your calendar."
+            team
+              ? "The team's hours. Guests see them in their own time zone, minus what's already on the hosts' calendars."
+              : "Your hours. Guests see them in their own time zone, minus what's already on your calendar."
           ),
           h.div.class("f", errors.hours !== null && "bad").children(
             h.span.class("l").attr("id", h.id("days")).children("Days"),
             h.div
               .class("cal-days-pick")
-              .attrs({ role: "group", "aria-labelledby": h.id("days") })
+              .attrs({
+                role: "group",
+                "aria-labelledby": h.id("days"),
+                // Where Save goes on an error, also the hours' beside it.
+                "aria-invalid": errors.hours === null ? undefined : "true",
+                "aria-describedby": h.id("hours-error"),
+              })
               .children(
                 dayNames.map((name, index) =>
                   h.button
@@ -646,7 +739,10 @@ export const BookingDialogNoDeps = Html.component({
                   "Its hours differ by day. Changing the days or hours here sets the same hours for each."
                 ),
             errors.hours !== null &&
-              h.span.class("err").attr("role", "alert").children(errors.hours)
+              h.span
+                .class("err")
+                .attrs({ id: h.id("hours-error"), role: "alert" })
+                .children(errors.hours)
           ),
           h.div.class("cal-two").children(
             select(h, "from", "From", draft.from, times.slice(0, -1), (value) =>
@@ -723,16 +819,22 @@ export const BookingDialogNoDeps = Html.component({
               "Bookings from this page."
             )
           ),
-          section(h, "After someone books"),
-          select(
-            h,
-            "calendar",
-            "Add to calendar",
-            draft.calendarId,
-            calendars.map((calendar) => [calendar.id, calendar.name] as const),
-            (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "calendarId", value })
-          ),
+          (!team || senders.length > 0) && section(h, "After someone books"),
+          owner.kind === "person" &&
+            select(
+              h,
+              "calendar",
+              "Add to calendar",
+              draft.calendarId,
+              owner.calendars.map(
+                (calendar) => [calendar.id, calendar.name] as const
+              ),
+              (value) =>
+                BookingDialogMessage.ChangedDraft({
+                  field: "calendarId",
+                  value,
+                })
+            ),
           // Without an address to send from (no mail), guests get no email.
           senders.length > 0 &&
             select(
@@ -740,12 +842,7 @@ export const BookingDialogNoDeps = Html.component({
               "sender",
               "Send emails from",
               draft.mailboxId,
-              [
-                ["", "Don't email guests"],
-                ...senders.map(
-                  (sender) => [sender.mailboxId, sender.address] as const
-                ),
-              ],
+              [["", "Don't email guests"], ...senders],
               (value) =>
                 BookingDialogMessage.ChangedDraft({
                   field: "mailboxId",
@@ -759,8 +856,7 @@ export const BookingDialogNoDeps = Html.component({
         key: "delete-type",
         open: open.kind === "delete-type" && type !== undefined,
         title: `Delete “${type?.title ?? "booking page"}”?`,
-        detail:
-          "Its link stops working. Past bookings stay on your calendar; upcoming ones must be cancelled or moved first.",
+        detail: `Its link stops working. Past bookings stay on ${team ? "the calendar they're on" : "your calendar"}; upcoming ones must be cancelled or moved first.`,
         confirm: "Delete page",
         danger: true,
         busy: model.busy,
@@ -775,6 +871,7 @@ export const BookingDialogNoDeps = Html.component({
         detail:
           "It leaves your calendar. A guest who was emailed the invitation is emailed that it's cancelled.",
         confirm: "Cancel booking",
+        cancel: "Keep booking",
         danger: true,
         busy: model.busy,
         error: model.error,
@@ -784,6 +881,93 @@ export const BookingDialogNoDeps = Html.component({
     );
   },
 });
+
+/** A team's page: who takes the meeting, and which of its people. */
+function hostFields(
+  h: Html.H<Msg>,
+  { draft, errors, busy }: typeof Model.Type,
+  people: readonly { readonly id: string; readonly name: string }[]
+) {
+  return [
+    section(h, "Who takes the meeting").id(h.id("hosting")),
+    RadioGroup(h, {
+      key: "hosting",
+      props: {
+        value: draft.hosting,
+        items: hostingChoices.map(({ value }) => ({ value })),
+        disabled: busy,
+      },
+      onEmit: {
+        Picked: ({ value }) =>
+          BookingDialogMessage.PickedHosting({
+            hosting: value === "all" ? "all" : "any",
+          }),
+      },
+      view: (group) =>
+        group
+          .root(
+            h.div.class("radio-cards").attr("aria-labelledby", h.id("hosting"))
+          )
+          .children(
+            hostingChoices.map((item) =>
+              group
+                .radio({
+                  element: h.button.key(item.value).class("radio-card"),
+                  value: item.value,
+                })
+                .children(h.b(item.label), h.small(item.detail))
+            )
+          ),
+    }),
+    h.div.class("f", errors.hosts !== null && "bad").children(
+      h.span.class("l").id(h.id("hosts")).children("Hosts"),
+      people.length > 0 &&
+        h.div
+          .class("group cal-hosts")
+          .attrs({
+            role: "group",
+            "aria-labelledby": h.id("hosts"),
+            // Where Save goes on an error.
+            "aria-invalid": errors.hosts === null ? undefined : "true",
+            "aria-describedby": h.id("hosts-help"),
+          })
+          .children(
+            people.map((person) =>
+              h.label
+                .key(person.id)
+                .class("cal-host")
+                .children(
+                  h.input
+                    .attrs({ type: "checkbox" })
+                    .checked(draft.hostIds?.includes(person.id) ?? true)
+                    .on("change", ({ checked }) =>
+                      BookingDialogMessage.ToggledHost({
+                        userId: person.id,
+                        on: checked,
+                      })
+                    ),
+                  h.span(person.name)
+                )
+            )
+          ),
+      errors.hosts === null
+        ? h.span
+            .class("help")
+            .id(h.id("hosts-help"))
+            .children(
+              people.length === 0
+                ? "No one on the team has an active account yet, so guests see no times."
+                : draft.hostIds === null
+                  ? "Everyone on the team, and whoever joins it."
+                  : "Only the people you picked."
+            )
+        : h.span
+            .class("err")
+            .attrs({ id: h.id("hosts-help"), role: "alert" })
+            .children(errors.hosts)
+    ),
+  ];
+}
 
 function select<T extends string | number>(
   h: Html.H<Msg>,
@@ -841,11 +1025,13 @@ function withValue<T extends string | number>(
 export const BookingDialog = BookingDialogNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
-      SavePreferences.layer,
       CreateBookingType.layer,
       UpdateBookingType.layer,
       DeleteBookingType.layer,
-      CancelBooking.layer
+      CancelBooking.layer,
+      CreateTeamBookingType.layer,
+      UpdateTeamBookingType.layer,
+      DeleteTeamBookingType.layer
     ).pipe(
       Layer.provideMerge(CalendarClient.layer),
       Layer.merge(StepDialog.layer)

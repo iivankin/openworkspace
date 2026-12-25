@@ -1,6 +1,11 @@
 import PostalMime from "postal-mime";
 
-import { mainAndOverrides, MAX_ICS_BYTES, readCalendar } from "./ics.ts";
+import {
+  mainAndOverrides,
+  MAX_ICS_BYTES,
+  readable,
+  readCalendar,
+} from "./ics.ts";
 import { readReceivedMessage } from "./mail.ts";
 
 /**
@@ -17,7 +22,16 @@ export const isCalendarPart = (part: {
   part.contentType.toLowerCase().startsWith("text/calendar") ||
   part.filename.toLowerCase().endsWith(".ics");
 
-/** What a received message's calendar file says, and who sent it; null without a file that can be read. */
+/** When a message came: the date its last server put on it, at the top; NaN without one. */
+const arrivalOf = (headers: readonly { key: string; value: string }[]) =>
+  Date.parse(
+    headers
+      .find(({ key }) => key === "received")
+      ?.value.split(";")
+      .at(-1) ?? ""
+  );
+
+/** What a received message's calendar file says, who sent it and when it came; null without a file that can be read. */
 export async function calendarFile(
   env: Env,
   message: { readonly mailboxId: string; readonly messageId: string }
@@ -50,8 +64,11 @@ export async function calendarFile(
     calendar && {
       text,
       method: calendar.method,
-      ...mainAndOverrides(calendar.events),
+      ...mainAndOverrides(calendar.events.map(readable)),
+      /** It has an event, but one the calendar can't keep. */
+      unreadable: calendar.events.length === 0 && calendar.skipped.length > 0,
       from: parsed.from?.address?.toLowerCase() ?? null,
+      receivedAt: arrivalOf(parsed.headers),
     }
   );
 }

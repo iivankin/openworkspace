@@ -1,8 +1,9 @@
 /** What the organize tabs share: the line under a form that says how it went. */
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 
-export const dateFormat = new Intl.DateTimeFormat("en", {
+export const dateFormat = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "medium",
 });
 

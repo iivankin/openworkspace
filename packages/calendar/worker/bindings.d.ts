@@ -5,4 +5,6 @@ interface Env {
   TURNSTILE_SECRET_KEY?: string;
   /** The booking pages' own hostname (`Calendar({ bookingHostname })`), empty when they're at /book. */
   BOOKING_HOSTNAME?: string;
+  /** Encrypts the app password in a configuration profile's link (profile.ts). */
+  CALENDAR_LINK_KEY: string;
 }

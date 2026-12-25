@@ -104,6 +104,8 @@ export const ActionMenu = <M>(
     readonly icon: IconNode;
     readonly text?: string;
     readonly triggerClass?: string;
+    /** Which edges line up: "start" for a trigger on the left. */
+    readonly align?: "start" | "end";
     readonly heading?: string;
     readonly disabled?: boolean;
     readonly items: readonly MenuEntry[];
@@ -130,7 +132,7 @@ export const ActionMenu = <M>(
           ? options.disabled === true
           : tool.toolbar.isDisabled(tool.value),
       side: "bottom",
-      align: "end",
+      align: options.align ?? "end",
       sideOffset: 6,
     },
     onEmit: {

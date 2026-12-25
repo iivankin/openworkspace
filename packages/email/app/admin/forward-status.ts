@@ -10,7 +10,7 @@ import {
   Chip,
   Group,
   keepLoaded,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   Row,
 } from "@open-workspace/core/ui";
@@ -26,6 +26,11 @@ import {
   failureText,
   GetForwardDestinations,
 } from "../settings/queries.ts";
+
+const DestinationsFailed = FailedLoad(
+  "mail/DestinationsFailed",
+  GetForwardDestinations
+);
 
 export const ForwardStatusMessage = UiSchema.TaggedEnum({
   ClickedAddAgain: {},
@@ -79,14 +84,16 @@ export const ForwardStatusNoDeps = Html.component({
       AsyncResult.match(keepLoaded(h.queries.saved), {
         onInitial: () => LoadingRows(h, 1),
         onFailure: (failure) =>
-          LoadFailed(
-            h,
-            "the destinations' state",
-            `Couldn't check these with Cloudflare: ${Option.match(
-              AsyncResult.error(failure),
-              { onNone: () => "try again later.", onSome: failureText }
-            )}`
-          ),
+          DestinationsFailed(h, {
+            key: "failed",
+            props: {
+              what: "the destinations' state",
+              message: `Couldn't check these with Cloudflare: ${Option.match(
+                AsyncResult.error(failure),
+                { onNone: () => "try again later.", onSome: failureText }
+              )}`,
+            },
+          }),
         onSuccess: ({ value }) => {
           const missing = value.destinations.some(
             (destination) => destination.status === "missing"

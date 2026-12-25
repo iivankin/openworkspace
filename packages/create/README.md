@@ -21,17 +21,19 @@ bunx @open-workspace/create module time-off
 Writes a module skeleton to `modules/time-off/` in a deployment's directory and
 adds it to `alchemy.run.ts`.
 
-## Importing people, teams, SSO apps and mail
+## Importing people, teams, SSO apps, mail and calendars
 
 ```sh
 bunx @open-workspace/create import idp keycloak --file realm.json --workspace https://workspace.acme.com --dry-run
 bunx @open-workspace/create import mbox ~/Takeout/Mail --workspace https://workspace.acme.com --into ada@acme.com
+bunx @open-workspace/create import calendar ~/Takeout/Calendar --workspace https://workspace.acme.com
 ```
 
 Import directories from Microsoft Entra ID, Okta, Keycloak, Google Workspace
 or CSV. Supported OIDC and SAML apps are created disabled for administrator
 review. Google SAML apps can be imported individually with service provider
-metadata. Mail imports support mbox, Google Takeout and IMAP.
+metadata. Mail imports support mbox, Google Takeout and IMAP. Calendars come
+from `.ics` files, or from a whole Google Workspace or Microsoft 365.
 
 ## Restoring a backup
 

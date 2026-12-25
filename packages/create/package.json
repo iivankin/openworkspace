@@ -1,7 +1,7 @@
 {
   "name": "@open-workspace/create",
   "version": "0.10.4",
-  "description": "Create an OpenWorkspace deployment (`bun create @open-workspace`), and import people, teams, SSO apps and mail.",
+  "description": "Create an OpenWorkspace deployment (`bun create @open-workspace`), and import people, teams, SSO apps, mail and calendars.",
   "homepage": "https://openworkspace.dev",
   "license": "Apache-2.0",
   "repository": {

@@ -4,452 +4,116 @@ import {
   createDb,
   createId,
   deferWebhookTask,
+  inJsonList,
   queueWebhookEvent,
   randomToken,
   sendPush,
-  violatesUniqueConstraint,
 } from "@open-workspace/core/module";
 import type { Database } from "@open-workspace/core/module";
-import { users } from "@open-workspace/core/schema";
-import { and, asc, count, eq, gt, gte, isNull, lt, ne, sql } from "drizzle-orm";
+import { teams, users } from "@open-workspace/core/schema";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  isNull,
+  lt,
+  max,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
-import type { BookingTypeInput } from "../shared/api.ts";
 import {
   BOOKING_CANCELLED_EVENT,
   BOOKING_CREATED_EVENT,
-  BOOKING_PATH,
-  MAX_BOOKING_TYPES,
+  HOST_ADDRESS,
+  MAX_TITLE,
 } from "../shared/module.ts";
-import {
-  DAY_MS,
-  isTimeZone,
-  parseIsoDate,
-  wallClock,
-  zonedToUtc,
-} from "../shared/time.ts";
+import { DAY_MS, parseIsoDate, wallClock, zonedToUtc } from "../shared/time.ts";
+import { bookingBase, hostsOf, teamPeople } from "./booking-types.ts";
+import type { Host } from "./booking-types.ts";
 import { newUid } from "./events.ts";
 import { guestMails, whenOf, writable } from "./itip.ts";
 import type { ItipMail } from "./itip.ts";
-import { mailboxAccessOf, sendMails } from "./mail.ts";
+import { mailboxAccessOf, sendingMailboxes, sendMails } from "./mail.ts";
 import { cancelling, revised } from "./scheduling.ts";
 import { bookings, bookingTypes, events, preferences } from "./schema.ts";
 import type { BookingTypeRow, EventRow } from "./schema.ts";
 import { changedWhole, isOver, masterOf } from "./series.ts";
-import type { Rows } from "./series.ts";
-import { availableSlots, hostDay, slotOpen, validHours } from "./slots.ts";
+import type { Change, Rows } from "./series.ts";
+import { availableSlots, hostDay, slotOpen } from "./slots.ts";
 import {
+  busyWith,
   CalendarError,
-  conflicts,
-  ownCalendar,
+  hostedBy,
+  hostIdsOf,
   seriesRows,
   setUp,
 } from "./store.ts";
 import { commit, ensured, fresh } from "./write.ts";
 
 /**
- * Booking pages: the person's kinds of meetings, the free times a guest
- * sees on /book/<handle>/<slug>, and the booking itself, which goes on the
- * host's calendar as an event with the guest invited. The guest manages it
- * through a signed link in the confirmation.
+ * Bookings: the free times a guest sees on /book/<handle>/<slug>, and the
+ * booking itself, which goes on a calendar as an event with the guest
+ * invited. The guest manages it through a signed link in the confirmation.
+ *
+ * A booking has its hosts: the person whose page it is, whoever of a team
+ * takes it, or several of the team together (booking-types.ts). It keeps
+ * them when it's moved. Everything here asks "are these hosts free", so a
+ * person's page and a team's go the same way.
  */
 
-export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/u;
-
-/** Handles the pages' own paths take: /manage/<token>. */
-const TAKEN_HANDLES = new Set(["manage", "assets", "api"]);
-
-/** The booking pages' own hostname, if they have one apart from the workspace's. */
-export function bookingHost(env: Env) {
-  const hostname = env.BOOKING_HOSTNAME?.trim() ?? "";
-  const own = URL.parse(env.IDENTITY_PROVIDER_ORIGIN)?.hostname;
-
-  return hostname !== "" && hostname !== own ? hostname : undefined;
-}
-
-/**
- * Where links to the booking pages start, for mail and the app:
- * `https://<their hostname>`, or the workspace's `/book`.
- */
-export function bookingBase(env: Env) {
-  const host = bookingHost(env);
-
-  return host === undefined
-    ? `${env.IDENTITY_PROVIDER_ORIGIN}${BOOKING_PATH}`
-    : `https://${host}`;
-}
-
-export function publicType(
-  row: BookingTypeRow,
-  base: string,
-  handle: string | null
-) {
-  return {
-    id: row.id,
-    slug: row.slug,
-    title: row.title,
-    description: row.description,
-    location: row.location,
-    duration: row.duration,
-    interval: row.interval,
-    bufferBefore: row.bufferBefore,
-    bufferAfter: row.bufferAfter,
-    notice: row.notice,
-    horizon: row.horizon,
-    dailyCap: row.dailyCap,
-    weekly: row.weekly,
-    overrides: row.overrides,
-    timeZone: row.timeZone,
-    calendarId: row.calendarId,
-    mailboxId: row.mailboxId,
-    enabled: row.enabled,
-    url: handle === null ? null : `${base}/${handle}/${row.slug}`,
-  };
-}
-
-export async function listTypes(db: Database, userId: string) {
-  const prefs = await setUp(db, userId);
-
-  const rows = await db
-    .select()
-    .from(bookingTypes)
-    .where(eq(bookingTypes.userId, userId))
-    .orderBy(asc(bookingTypes.createdAt));
-
-  return { rows, handle: prefs.handle };
-}
-
-/** Saves a kind of meeting, checked: real hours and zone, the person's calendar, a mailbox they send from. */
-export async function saveType(
-  env: Env,
-  userId: string,
-  id: string | null,
-  input: BookingTypeInput
-) {
-  const db = createDb(env.DB);
-  await ownCalendar(db, userId, input.calendarId);
-
-  if (!isTimeZone(input.timeZone)) {
-    throw new CalendarError(
-      "BAD_REQUEST",
-      `“${input.timeZone}” isn't a time zone`
-    );
-  }
-
-  for (const hours of [
-    ...input.weekly.flat(),
-    ...Object.values(input.overrides).flat(),
-  ]) {
-    if (!validHours(hours)) {
-      throw new CalendarError(
-        "BAD_REQUEST",
-        `${hours.start}–${hours.end} isn't a range of hours`
-      );
-    }
-  }
-
-  for (const date of Object.keys(input.overrides)) {
-    if (parseIsoDate(date) === null) {
-      throw new CalendarError("BAD_REQUEST", `${date} isn't a date`);
-    }
-  }
-
-  // A page whose address the person lost can still be turned off.
-  if (input.mailboxId !== null && input.enabled) {
-    const access = await mailboxAccessOf(env, {
-      userId,
-      mailboxId: input.mailboxId,
-    });
-
-    if (!access?.canSend) {
-      throw new CalendarError("FORBIDDEN", "You can't send from this address");
-    }
-  }
-
-  const values = {
-    slug: input.slug,
-    title: input.title,
-    description: input.description,
-    location: input.location,
-    duration: input.duration,
-    interval: input.interval,
-    bufferBefore: input.bufferBefore,
-    bufferAfter: input.bufferAfter,
-    notice: input.notice,
-    horizon: input.horizon,
-    dailyCap: input.dailyCap,
-    weekly: input.weekly.map((day) => [...day]),
-    overrides: Object.fromEntries(
-      Object.entries(input.overrides).map(([day, hours]) => [day, [...hours]])
-    ),
-    timeZone: input.timeZone,
-    calendarId: input.calendarId,
-    mailboxId: input.mailboxId,
-    enabled: input.enabled,
-  };
-
-  try {
-    if (id === null) {
-      const { rows } = await listTypes(db, userId);
-
-      if (rows.length >= MAX_BOOKING_TYPES) {
-        throw new CalendarError(
-          "BAD_REQUEST",
-          `You can have at most ${MAX_BOOKING_TYPES} booking pages`
-        );
-      }
-
-      const [row] = await db
-        .insert(bookingTypes)
-        .values({ ...values, id: createId("btype"), userId })
-        .returning();
-
-      if (!row) throw new Error("The booking type insert returns its row");
-
-      return row;
-    }
-
-    const [row] = await db
-      .update(bookingTypes)
-      .set(values)
-      .where(and(eq(bookingTypes.id, id), eq(bookingTypes.userId, userId)))
-      .returning();
-
-    if (!row) throw new CalendarError("NOT_FOUND", "Booking page not found");
-
-    return row;
-  } catch (error) {
-    if (violatesUniqueConstraint(error)) {
-      throw new CalendarError(
-        "CONFLICT",
-        `You have a booking page at /${input.slug} already`
-      );
-    }
-
-    throw error;
-  }
-}
-
-/** A booking page address made from a name ("Sam Lee" is "sam-lee"), or null when none fits. */
-export function handleFrom(name: string) {
-  const handle = name
-    .normalize("NFKD")
-    .replaceAll(/\p{M}+/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .replaceAll(/^-+|-+$/gu, "")
-    .slice(0, 40)
-    .replace(/-+$/u, "");
-
-  return HANDLE.test(handle) && !TAKEN_HANDLES.has(handle) ? handle : null;
-}
-
-/**
- * The first time someone opens their booking pages: an address from their
- * name (or their email's name), free in the workspace, and two starter
- * pages, 15 and 30 minutes, both off. Never again, also after they delete
- * them. Nothing is public until they turn a page on.
- */
-export async function startBookingPages(
-  db: Database,
-  person: { id: string; name: string; email: string },
-  zone?: string
-) {
-  const prefs = await setUp(db, person.id);
-
-  if (prefs.bookingStarted) return;
-
-  // Claimed first: two tabs opening it at once make one set.
-  const [claimed] = await db
-    .update(preferences)
-    .set({ bookingStarted: true })
-    .where(
-      and(
-        eq(preferences.userId, person.id),
-        eq(preferences.bookingStarted, false)
-      )
-    )
-    .returning({ handle: preferences.handle });
-
-  if (!claimed) return;
-
-  if (claimed.handle === null) {
-    const base =
-      handleFrom(person.name) ?? handleFrom(person.email.split("@")[0] ?? "");
-
-    for (const handle of base === null
-      ? []
-      : [base, ...[2, 3, 4, 5].map((n) => `${base.slice(0, 37)}-${n}`)]) {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the next one only if this one is taken
-        await saveHandle(db, person.id, handle);
-        break;
-      } catch (error) {
-        if (!(error instanceof CalendarError)) throw error;
-      }
-    }
-  }
-
-  if (prefs.defaultCalendarId === null) return;
-
-  const weekdays = [0, 1, 2, 3, 4].map(() => [
-    { start: "09:00", end: "17:00" },
-  ]);
-
-  await db
-    .insert(bookingTypes)
-    .values(
-      [
-        { slug: "15min", title: "15 minute chat", duration: 15 },
-        { slug: "30min", title: "30 minute meeting", duration: 30 },
-      ].map((starter) => ({
-        ...starter,
-        id: createId("btype"),
-        userId: person.id,
-        interval: starter.duration,
-        notice: 240,
-        horizon: 30,
-        weekly: [...weekdays, [], []],
-        // The device's zone until the person picks one: the calendars it
-        // sets the zone with may be asked for at the same moment.
-        timeZone:
-          !prefs.timeZoneSet && zone !== undefined && isTimeZone(zone)
-            ? zone
-            : prefs.timeZone,
-        calendarId: prefs.defaultCalendarId ?? "",
-        enabled: false,
-      }))
-    )
-    .onConflictDoNothing();
-}
-
-/** Sets the person's handle: lowercase letters, digits and dashes, unique in the workspace. */
-export async function saveHandle(
-  db: Database,
-  userId: string,
-  handle: string | null
-) {
-  if (handle !== null && !HANDLE.test(handle)) {
-    throw new CalendarError(
-      "BAD_REQUEST",
-      "A booking link can use lowercase letters, digits and dashes (3 to 40)"
-    );
-  }
-
-  if (handle !== null && TAKEN_HANDLES.has(handle)) {
-    throw new CalendarError(
-      "CONFLICT",
-      "This booking link is taken. Try another"
-    );
-  }
-
-  try {
-    await db
-      .update(preferences)
-      .set({ handle })
-      .where(eq(preferences.userId, userId));
-  } catch (error) {
-    if (violatesUniqueConstraint(error)) {
-      throw new CalendarError(
-        "CONFLICT",
-        "Someone uses this booking link already"
-      );
-    }
-
-    throw error;
-  }
-}
-
-/** The host and kind of meeting a public page names, if it's on. */
-export async function findType(
-  db: Database,
-  handle: string,
-  slug: string | null
-) {
-  const [host] = await db
-    .select({
-      userId: preferences.userId,
-      name: users.name,
-      secret: preferences.bookingSecret,
-    })
-    .from(preferences)
-    .innerJoin(users, eq(users.id, preferences.userId))
-    .where(and(eq(preferences.handle, handle), eq(users.status, "active")));
-
-  if (!host) return null;
-
-  const types = await db
-    .select()
-    .from(bookingTypes)
-    .where(
-      and(eq(bookingTypes.userId, host.userId), eq(bookingTypes.enabled, true))
-    )
-    .orderBy(asc(bookingTypes.createdAt));
-
-  return {
-    host,
-    types,
-    type:
-      slug === null ? null : (types.find((type) => type.slug === slug) ?? null),
-  };
-}
-
-/** What the slots are worked out from, for a type over a range; `except` leaves one booking's event out (moving it). */
-async function slotInput(
+/** What the slots are worked out from, for each of some groups of hosts who'd have the meeting together; `except` leaves one booking's event out (moving it). */
+async function slotInputs(
   db: Database,
   type: BookingTypeRow,
+  groups: readonly (readonly string[])[],
   from: number,
   to: number,
-  now: number,
   except: string | null = null
 ) {
+  const now = Date.now();
   const pad = (type.bufferBefore + type.bufferAfter + type.duration) * 60_000;
-  const taken = await conflicts(db, type.userId, from - pad, to + pad);
+  const everyone = [...new Set(groups.flat())];
 
-  // The booking being moved leaves its own time free; its repeats, if the
-  // host made it repeat, and anything else then don't.
-  const busy = taken.filter(
-    ({ row, occurrence }) =>
-      row.id !== except || (occurrence ?? row.startAt) !== row.startAt
+  const [taken, booked] = await Promise.all([
+    busyWith(db, everyone, from - pad, to + pad),
+    db
+      .select({
+        booking: bookings,
+        bufferBefore: bookingTypes.bufferBefore,
+        bufferAfter: bookingTypes.bufferAfter,
+      })
+      .from(bookings)
+      .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
+      .where(
+        and(
+          or(eq(bookings.typeId, type.id), hostedBy(everyone)),
+          eq(bookings.status, "confirmed"),
+          gte(bookings.startAt, from - DAY_MS),
+          lt(bookings.startAt, to + DAY_MS)
+        )
+      ),
+  ]);
+
+  const others = booked.filter(
+    ({ booking }) => except === null || booking.eventId !== except
   );
 
-  const booked = await db
-    .select({
-      typeId: bookings.typeId,
-      startAt: bookings.startAt,
-      endAt: bookings.endAt,
-      eventId: bookings.eventId,
-      bufferBefore: bookingTypes.bufferBefore,
-      bufferAfter: bookingTypes.bufferAfter,
-    })
-    .from(bookings)
-    .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
-    .where(
-      and(
-        eq(bookings.hostUserId, type.userId),
-        eq(bookings.status, "confirmed"),
-        gte(bookings.startAt, from - 86_400_000),
-        lt(bookings.startAt, to + 86_400_000)
-      )
-    );
-
+  // Whoever hosts them: the cap is the page's.
   const bookedPerDay: Record<string, number> = {};
-  // Bookings keep their own page's breaks too: a slot's break and theirs both fit between (as `stillFree` checks).
-  const breaks: { start: number; end: number }[] = [];
 
-  for (const booking of booked) {
-    if (except !== null && booking.eventId === except) continue;
-    breaks.push({
-      start: booking.startAt - booking.bufferBefore * 60_000,
-      end: booking.endAt + booking.bufferAfter * 60_000,
-    });
-
+  for (const { booking } of others) {
     if (booking.typeId !== type.id) continue;
     const day = hostDay(booking.startAt, type.timeZone);
     bookedPerDay[day] = (bookedPerDay[day] ?? 0) + 1;
   }
 
-  return {
+  return groups.map((hosts) => ({
     availability: {
       timeZone: type.timeZone,
       weekly: type.weekly,
@@ -464,26 +128,69 @@ async function slotInput(
       horizon: type.horizon,
       dailyCap: type.dailyCap,
     },
-    busy: [...busy, ...breaks],
+    busy: [
+      // The booking being moved leaves its own time free; its repeats, if
+      // the host made it repeat, and anything else then don't.
+      ...hosts
+        .flatMap((host) => taken.get(host) ?? [])
+        .filter(
+          ({ row, occurrence }) =>
+            row.id !== except || (occurrence ?? row.startAt) !== row.startAt
+        ),
+      // Bookings keep their own page's breaks too: a slot's break and theirs
+      // both fit between (as `stillFree` checks).
+      ...others.flatMap(({ booking, bufferBefore, bufferAfter }) =>
+        hostIdsOf(booking).some((host) => hosts.includes(host))
+          ? [
+              {
+                start: booking.startAt - bufferBefore * 60_000,
+                end: booking.endAt + bufferAfter * 60_000,
+              },
+            ]
+          : []
+      ),
+    ],
     bookedPerDay,
     now,
-  };
+  }));
 }
 
+/** The hosts who'd have a meeting of this page together: any one of them, or all. */
+const groupsOf = (type: BookingTypeRow, hosts: readonly Host[]) =>
+  type.hosting === "all"
+    ? hosts.length === 0
+      ? []
+      : [hosts]
+    : hosts.map((host) => [host]);
+
+const idsOf = (hosts: readonly Host[]) => hosts.map((host) => host.id);
+
+/** The times a page offers; for a booking being moved, those its own hosts are free. */
 export async function slotsFor(
   db: Database,
   type: BookingTypeRow,
   from: number,
   to: number,
-  except: string | null = null
+  moving: typeof bookings.$inferSelect | null = null
 ) {
-  const now = Date.now();
+  const groups = moving
+    ? [hostIdsOf(moving)]
+    : groupsOf(type, await hostsOf(db, type)).map(idsOf);
 
-  return availableSlots({
-    ...(await slotInput(db, type, from, to, now, except)),
+  const inputs = await slotInputs(
+    db,
+    type,
+    groups,
     from,
     to,
-  });
+    moving?.eventId ?? null
+  );
+
+  return [
+    ...new Set(
+      inputs.flatMap((input) => availableSlots({ ...input, from, to }))
+    ),
+  ].sort((a, b) => a - b);
 }
 
 // Signed links: a guest's way back to their booking.
@@ -542,6 +249,9 @@ export async function manageToken(
   return `${bookingId}.${bytesToBase64Url(new Uint8Array(signature))}`;
 }
 
+/** Whom a booking is with, as its guest is told: its host, or the team when all host it. */
+const hostName = sql<string>`CASE WHEN ${bookingTypes.hosting} = 'all' THEN ${teams.name} ELSE ${users.name} END`;
+
 /** The booking a link names, if its signature holds. */
 export async function bookingOfToken(db: Database, token: string) {
   const [bookingId, signature] = token.split(".");
@@ -553,12 +263,13 @@ export async function bookingOfToken(db: Database, token: string) {
       booking: bookings,
       type: bookingTypes,
       secret: preferences.bookingSecret,
-      hostName: users.name,
+      hostName,
     })
     .from(bookings)
     .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
     .innerJoin(preferences, eq(preferences.userId, bookings.hostUserId))
     .innerJoin(users, eq(users.id, bookings.hostUserId))
+    .leftJoin(teams, eq(teams.id, bookingTypes.teamId))
     .where(eq(bookings.id, bookingId));
 
   if (!row?.secret) return null;
@@ -579,18 +290,46 @@ export async function bookingOfToken(db: Database, token: string) {
   return valid ? row : null;
 }
 
-export type Guest = { name: string; email: string; notes: string };
+/** The names of a booking's hosts. */
+export async function hostNames(
+  db: Database,
+  booking: typeof bookings.$inferSelect
+) {
+  const ids = hostIdsOf(booking);
+
+  const people = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(inJsonList(users.id, ids));
+
+  return ids.flatMap(
+    (id) => people.find((person) => person.id === id)?.name ?? []
+  );
+}
+
+export type Guest = {
+  name: string;
+  email: string;
+  notes: string;
+  /** Where they picked the time: their mail says it there. */
+  timeZone: string;
+};
 
 /** How often a guest may move a booking. */
 const MAX_MOVES = 5;
 
-/** How many bookings one address may make with a host a day: each mails it. */
+/** How many bookings one address may make with a person or a team a day: each mails it. */
 const MAX_BOOKINGS_PER_ADDRESS = 3;
 
-/** The booking's event on the host's calendar, with the guest invited and accepted. */
+/** What a booking's event is called, as long as an event's title may be. */
+const bookingTitle = (type: BookingTypeRow, guestName: string) =>
+  `${type.title} with ${guestName}`.slice(0, MAX_TITLE).trimEnd();
+
+/** The booking's event, with the guest invited and accepted. */
 function bookingEvent(
   env: Env,
   type: BookingTypeRow,
+  calendarId: string,
   organizer: EventRow["organizer"],
   guest: Guest,
   start: number
@@ -600,7 +339,7 @@ function bookingEvent(
 
   return {
     id: createId("evt"),
-    calendarId: type.calendarId,
+    calendarId,
     uid: newUid(env),
     recurrenceId: 0,
     rrule: null,
@@ -613,7 +352,7 @@ function bookingEvent(
     replyAddress: null,
     davName: null,
     createdAt: now,
-    title: `${type.title} with ${guest.name}`,
+    title: bookingTitle(type, guest.name),
     description: guest.notes,
     location: type.location,
     startAt: start,
@@ -628,64 +367,209 @@ function bookingEvent(
   } satisfies EventRow;
 }
 
-/** The organizer a type's confirmations come from. */
-async function organizerOf(env: Env, type: BookingTypeRow, hostName: string) {
-  if (type.mailboxId === null) return null;
+/**
+ * Who sends mail about a booking from a mailbox: its host, or, from a
+ * team's address the host may not send from, someone else on the team who
+ * may. Null when no one may.
+ */
+async function senderOf(
+  env: Env,
+  type: BookingTypeRow,
+  hostIds: readonly string[],
+  mailboxId: string
+) {
+  const team =
+    type.teamId === null ? [] : await teamPeople(createDb(env.DB), type.teamId);
 
-  const access = await mailboxAccessOf(env, {
-    userId: type.userId,
-    mailboxId: type.mailboxId,
-  });
+  for (const userId of new Set([...hostIds, ...idsOf(team)])) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the first who may, nearly always the host
+    const access = await mailboxAccessOf(env, { userId, mailboxId });
 
-  return access?.canSend
-    ? {
-        address: access.address.toLowerCase(),
-        name: access.personal ? hostName : access.name,
-        mailboxId: type.mailboxId,
-      }
-    : null;
+    if (access?.canSend) return { userId, access };
+  }
+
+  return null;
 }
+
+/** What a page's confirmations come from, and who sends them; null when it emails no one, or can't any more. */
+async function organizerOf(
+  env: Env,
+  type: BookingTypeRow,
+  hosts: readonly Host[]
+) {
+  const [lead] = hosts;
+
+  if (type.mailboxId === null || !lead) return null;
+
+  const mailboxId =
+    type.mailboxId === HOST_ADDRESS
+      ? (await sendingMailboxes(env, lead.id)).find(
+          (mailbox) => mailbox.personal
+        )?.mailboxId
+      : type.mailboxId;
+
+  const sender =
+    mailboxId === undefined
+      ? null
+      : await senderOf(env, type, idsOf(hosts), mailboxId);
+
+  return (
+    sender && {
+      userId: sender.userId,
+      organizer: {
+        address: sender.access.address.toLowerCase(),
+        name: sender.access.personal ? lead.name : sender.access.name,
+        mailboxId: sender.access.mailboxId,
+      },
+    }
+  );
+}
+
+/**
+ * A booked event as its guest gets it. Only the host's words: the address
+ * isn't checked, so a visitor's name and notes would go from the host's
+ * mailbox to whomever they typed.
+ */
+function forGuest(row: EventRow, type: BookingTypeRow, host: string) {
+  return writable(row, {
+    title: `${type.title} with ${host}`,
+    description: type.description,
+    attendees: row.attendees.map((attendee) => ({
+      address: attendee.address,
+      name: null,
+      status: attendee.status,
+      role: "REQ-PARTICIPANT",
+    })),
+  });
+}
+
+const NEWS = {
+  booked: ["Booked", "You're booked"],
+  moved: ["Moved", "Your booking moved"],
+  changed: ["Changed", "Your booking changed"],
+} as const;
 
 function confirmation(
   base: string,
+  /** Who sends it. */
+  userId: string,
   row: EventRow,
   type: BookingTypeRow,
-  guest: string,
+  /** Whom it's with. */
+  host: string,
+  guest: Pick<Guest, "email" | "timeZone">,
   token: string,
-  moved: boolean
+  news: keyof typeof NEWS,
+  /** The host's own words for the event, where they changed them. */
+  { title, description }: { title?: string; description?: string } = {}
 ) {
   if (!row.organizer?.mailboxId) return [];
+  const { timeZone } = guest;
+  const on = whenOf({ ...row, timeZone });
   const manage = `${base}/manage/${token}`;
-  const host = row.organizer.name ?? row.organizer.address;
+  const event = forGuest(row, type, host);
+  const named = title ?? event.title;
+  const about = description ?? event.description;
+  const [subject, lead] = NEWS[news];
 
   return [
     {
       method: "REQUEST",
-      userId: type.userId,
+      userId,
       mailboxId: row.organizer.mailboxId,
       // The guest alone: the link lets whoever has it cancel. Others the host asked are told as of any event.
-      to: [guest],
-      // Only the host's words: the address isn't checked, so a visitor's name
-      // and notes would go from the host's mailbox to whomever they typed.
+      to: [guest.email],
+      timeZone,
       events: [
-        writable(row, {
-          title: `${type.title} with ${host}`,
-          description: `${type.description === "" ? "" : `${type.description}\n\n`}Cancel or pick another time: ${manage}`,
-          attendees: row.attendees.map((attendee) => ({
-            address: attendee.address,
-            name: null,
-            status: attendee.status,
-            role: "REQ-PARTICIPANT",
-          })),
+        {
+          ...event,
+          title: named,
+          description: `${about === "" ? "" : `${about}\n\n`}Cancel or pick another time: ${manage}`,
           url: manage,
-        }),
+        },
       ],
-      lead: moved
-        ? `Your booking moved: ${type.title} with ${row.organizer.name ?? row.organizer.address}, ${whenOf(row)}.`
-        : `You're booked: ${type.title} with ${row.organizer.name ?? row.organizer.address}, ${whenOf(row)}.`,
-      subject: `${moved ? "Moved" : "Booked"}: ${type.title}, ${whenOf(row)}`,
+      lead: `${lead}: ${named}, ${on}.`,
+      subject: `${subject}: ${title ?? type.title}, ${on}`,
     } satisfies ItipMail,
   ];
+}
+
+/**
+ * What the guests hear of the host's change to an event (`rows` before it),
+ * as `guestMails`. The guest who booked it gets it as their confirmation
+ * was: the time where they are, and the link to cancel or move it. One the
+ * host made repeat is an event like any other by then.
+ */
+export async function hostChangeMails(
+  env: Env,
+  db: Database,
+  userId: string,
+  rows: Rows
+) {
+  const event = masterOf(rows);
+
+  const [booked] =
+    event && event.attendees.length > 0
+      ? await db
+          .select({ booking: bookings, type: bookingTypes, hostName })
+          .from(bookings)
+          .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
+          .innerJoin(users, eq(users.id, bookings.hostUserId))
+          .leftJoin(teams, eq(teams.id, bookingTypes.teamId))
+          .where(
+            and(
+              eq(bookings.eventId, event.id),
+              eq(bookings.status, "confirmed")
+            )
+          )
+      : [];
+
+  if (!event || !booked) {
+    return (change: Change, quiet?: ReadonlySet<string>) =>
+      guestMails(userId, change, quiet);
+  }
+
+  const { booking, type } = booked;
+  const token = await manageToken(db, booking.hostUserId, booking.id);
+
+  return (change: Change, quiet: ReadonlySet<string> = new Set()) => {
+    const mails = guestMails(userId, change, quiet);
+    const now = masterOf(change.after);
+
+    const heard = mails.some(
+      (mail) =>
+        mail.method === "REQUEST" && mail.to.includes(booking.guestEmail)
+    );
+
+    if (!now || now.rrule !== null || !heard) return mails;
+
+    return [
+      ...confirmation(
+        bookingBase(env),
+        userId,
+        now,
+        type,
+        booked.hostName,
+        {
+          email: booking.guestEmail,
+          timeZone: booking.guestTimeZone ?? type.timeZone,
+        },
+        token,
+        now.startAt === event.startAt && now.endAt === event.endAt
+          ? "changed"
+          : "moved",
+        {
+          ...(now.title !== bookingTitle(type, booking.guestName) && {
+            title: now.title,
+          }),
+          ...(now.description !== booking.notes && {
+            description: now.description,
+          }),
+        }
+      ),
+      ...guestMails(userId, change, new Set([...quiet, booking.guestEmail])),
+    ];
+  };
 }
 
 type WebhookData = Extract<
@@ -736,17 +620,18 @@ function dayAround(ms: number, timeZone: string) {
 
 /**
  * The SQL condition a booking's write needs, checked in the same
- * statement: no other confirmed booking of the host's overlaps it, each
+ * statement: no other confirmed booking of its hosts' overlaps it, each
  * with its own page's breaks, and its day has room under the type's daily cap. `except`
  * is the booking being moved.
  */
 function stillFree(
   type: BookingTypeRow,
-  hostUserId: string,
+  hostIds: readonly string[],
   start: number,
   end: number,
   except: string | null
 ) {
+  const hosts = sql`(SELECT value FROM json_each(${JSON.stringify(hostIds)}))`;
   const before = type.bufferBefore * 60_000;
   const after = type.bufferAfter * 60_000;
   const other = except === null ? sql`` : sql`AND id != ${except}`;
@@ -754,7 +639,10 @@ function stillFree(
   const overlap = sql`NOT EXISTS (
     SELECT 1 FROM calendar_bookings AS other
     INNER JOIN calendar_booking_types AS page ON page.id = other.type_id
-    WHERE other.host_user_id = ${hostUserId} AND other.status = 'confirmed'
+    WHERE other.status = 'confirmed'
+      AND (other.host_user_id IN ${hosts} OR EXISTS (
+        SELECT 1 FROM json_each(other.co_host_ids) AS host WHERE host.value IN ${hosts}
+      ))
       ${except === null ? sql`` : sql`AND other.id != ${except}`}
       AND other.start_at - page.buffer_before * 60000 < ${end + after}
       AND other.end_at + page.buffer_after * 60000 > ${start - before}
@@ -770,36 +658,87 @@ function stillFree(
   ) < ${type.dailyCap}`;
 }
 
+const TAKEN = "This time was just taken. Pick another one.";
+
 /**
- * Books a time: checked again against the host's calendar, then written so
+ * The free hosts of a page any of them takes, in the order they're offered
+ * the meeting: whoever has the fewest from this page (those to come and of
+ * the last weeks, as bookings are kept), and of those, whose last one was
+ * booked longest ago.
+ */
+async function fairest(
+  db: Database,
+  type: BookingTypeRow,
+  free: readonly (readonly Host[])[]
+) {
+  if (free.length < 2) return free;
+
+  const rows = await db
+    .select({
+      hostUserId: bookings.hostUserId,
+      count: count(),
+      last: max(bookings.createdAt),
+    })
+    .from(bookings)
+    .where(and(eq(bookings.typeId, type.id), eq(bookings.status, "confirmed")))
+    .groupBy(bookings.hostUserId);
+
+  const load = (hosts: readonly Host[]) => {
+    const row = rows.find((item) => item.hostUserId === hosts[0]?.id);
+
+    return { count: row?.count ?? 0, last: row?.last ?? 0 };
+  };
+
+  return [...free].sort((a, b) => {
+    const [one, other] = [load(a), load(b)];
+
+    return one.count - other.count || one.last - other.last;
+  });
+}
+
+/**
+ * Books a time: checked again against the hosts' calendars, then written so
  * that two guests racing for one time, or for the last one of a day under
- * the cap, can't both get it (`stillFree`).
+ * the cap, can't both get it (`stillFree`). On a page any host takes, one
+ * who was just booked leaves it to the next who's free.
  */
 export async function book(
   env: Env,
   base: string,
-  found: { host: { userId: string; name: string }; type: BookingTypeRow },
+  found: { type: BookingTypeRow; name: string },
   guest: Guest,
   start: number
 ) {
   const db = createDb(env.DB);
-  const { type, host } = found;
-  const input = await slotInput(db, type, start, start + 1, Date.now());
+  const { type } = found;
+  const groups = groupsOf(type, await hostsOf(db, type));
 
-  if (!slotOpen(input, start)) {
-    throw new CalendarError(
-      "CONFLICT",
-      "This time was just taken. Pick another one."
-    );
-  }
+  const inputs = await slotInputs(
+    db,
+    type,
+    groups.map(idsOf),
+    start,
+    start + 1
+  );
+
+  const free = groups.filter((_, index) => {
+    const input = inputs[index];
+
+    return input !== undefined && slotOpen(input, start);
+  });
+
+  if (free.length === 0) throw new CalendarError("CONFLICT", TAKEN);
 
   // Cancelled ones count: book and cancel would mail the address again and again.
   const [recent] = await db
     .select({ count: count() })
     .from(bookings)
+    .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
     .where(
       and(
-        eq(bookings.hostUserId, host.userId),
+        type.teamId === null
+          ? eq(bookingTypes.userId, type.userId ?? "")
+          : eq(bookingTypes.teamId, type.teamId),
         eq(bookings.guestEmail, guest.email),
         gt(bookings.createdAt, Date.now() - DAY_MS)
       )
@@ -812,10 +751,47 @@ export async function book(
     );
   }
 
-  const organizer = await organizerOf(env, type, host.name);
-  const values = bookingEvent(env, type, organizer, guest, start);
+  for (const hosts of await fairest(db, type, free)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the next host only if this one was just booked
+    const booked = await bookWith(env, base, found, hosts, guest, start);
+
+    if (booked) return booked;
+  }
+
+  throw new CalendarError("CONFLICT", TAKEN);
+}
+
+/** Books a time with these hosts, and tells everyone; null when one of them, or the day, was just taken. */
+async function bookWith(
+  env: Env,
+  base: string,
+  { type, name }: { type: BookingTypeRow; name: string },
+  hosts: readonly Host[],
+  guest: Guest,
+  start: number
+) {
+  const [host, ...coHosts] = hosts;
+
+  if (!host) return null;
+  const db = createDb(env.DB);
+  const { defaultCalendarId } = await setUp(db, host.id);
+  const calendarId = type.calendarId ?? defaultCalendarId;
+
+  if (calendarId === null) throw new Error("setUp gives a default calendar");
+
+  const sender = await organizerOf(env, type, hosts);
+
+  const values = bookingEvent(
+    env,
+    type,
+    calendarId,
+    sender?.organizer ?? null,
+    guest,
+    start
+  );
+
   const bookingId = createId("bkg");
-  const token = await manageToken(db, host.userId, bookingId);
+  const token = await manageToken(db, host.id, bookingId);
 
   const booked = sql`EXISTS (SELECT 1 FROM calendar_bookings WHERE id = ${bookingId})`;
 
@@ -833,10 +809,12 @@ export async function book(
           .select({
             id: sql`${bookingId}`.as("id"),
             typeId: sql`${type.id}`.as("type_id"),
-            hostUserId: sql`${host.userId}`.as("host_user_id"),
+            hostUserId: sql`${host.id}`.as("host_user_id"),
+            coHostIds: sql`${JSON.stringify(idsOf(coHosts))}`.as("co_host_ids"),
             eventId: sql`${values.id}`.as("event_id"),
             guestName: sql`${guest.name}`.as("guest_name"),
             guestEmail: sql`${guest.email}`.as("guest_email"),
+            guestTimeZone: sql`${guest.timeZone}`.as("guest_time_zone"),
             notes: sql`${guest.notes}`.as("notes"),
             startAt: sql`${values.startAt}`.as("start_at"),
             endAt: sql`${values.endAt}`.as("end_at"),
@@ -846,25 +824,32 @@ export async function book(
           })
           .from(sql`(SELECT 1)`)
           .where(
-            stillFree(type, host.userId, values.startAt, values.endAt, null)
+            stillFree(type, idsOf(hosts), values.startAt, values.endAt, null)
           )
       )
       .returning({ id: bookings.id }),
     db.delete(events).where(and(eq(events.id, values.id), sql`NOT ${booked}`)),
   ]);
 
-  if (inserted.length === 0) {
-    throw new CalendarError(
-      "CONFLICT",
-      "This time was just taken. Pick another one."
+  if (inserted.length === 0) return null;
+
+  if (sender) {
+    await sendMails(
+      env,
+      confirmation(
+        base,
+        sender.userId,
+        values,
+        type,
+        type.hosting === "all" ? name : host.name,
+        guest,
+        token,
+        "booked"
+      )
     );
   }
 
-  await sendMails(
-    env,
-    confirmation(base, values, type, guest.email, token, false)
-  );
-  await sendPush(env, host.userId, {
+  await tellHosts(env, idsOf(hosts), {
     title: `${guest.name} booked ${type.title}`,
     body: whenOf(values),
     url: `/calendar?date=${hostDay(start, type.timeZone)}&dialog=event:${values.id}`,
@@ -877,12 +862,22 @@ export async function book(
       end: new Date(values.endAt).toISOString(),
     },
     type: { id: type.id, title: type.title, slug: type.slug },
-    host: { id: host.userId, name: host.name },
+    team: type.teamId === null ? null : { id: type.teamId, name },
+    hosts: hosts.map(({ id, name: called }) => ({ id, name: called })),
     guest: { name: guest.name, email: guest.email },
   });
 
   return { bookingId, token };
 }
+
+const tellHosts = (
+  env: Env,
+  hostIds: readonly string[],
+  notice: Parameters<typeof sendPush>[2]
+) => Promise.all(hostIds.map((userId) => sendPush(env, userId, notice)));
+
+/** Who cancels a booking: its guest, or someone in the workspace, by their id. */
+export type CancelledBy = "guest" | { readonly host: string };
 
 /**
  * Cancels a booking: its event goes, and the other side hears of it.
@@ -892,7 +887,7 @@ export async function book(
 export const cancelBooking = (
   env: Env,
   bookingId: string,
-  by: "guest" | "host",
+  by: CancelledBy,
   options: CancelOptions = {}
 ) => fresh((attempt) => cancelOnce(env, bookingId, by, options, attempt > 0));
 
@@ -905,17 +900,18 @@ type CancelOptions = {
 async function cancelOnce(
   env: Env,
   bookingId: string,
-  by: "guest" | "host",
+  by: CancelledBy,
   { removed = [], also = [] }: CancelOptions,
   again: boolean
 ) {
   const db = createDb(env.DB);
 
   const [row] = await db
-    .select({ booking: bookings, type: bookingTypes, hostName: users.name })
+    .select({ booking: bookings, type: bookingTypes, hostName })
     .from(bookings)
     .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
     .innerJoin(users, eq(users.id, bookings.hostUserId))
+    .leftJoin(teams, eq(teams.id, bookingTypes.teamId))
     .where(and(eq(bookings.id, bookingId), ne(bookings.status, "cancelled")));
 
   // Cancelled from the other side at the same moment: announced there.
@@ -923,6 +919,7 @@ async function cancelOnce(
 
   if (!row) throw new CalendarError("NOT_FOUND", "Booking not found");
   const { booking, type } = row;
+  const guestZone = booking.guestTimeZone ?? type.timeZone;
 
   const [stored] = booking.eventId
     ? await db.select().from(events).where(eq(events.id, booking.eventId))
@@ -934,32 +931,42 @@ async function cancelOnce(
     : removed;
 
   const event = stored ?? masterOf(rows) ?? rows[0];
+  const hosts = hostIdsOf(booking);
+  const mailboxId = event?.organizer?.mailboxId ?? null;
+
+  const sender =
+    mailboxId === null ? null : await senderOf(env, type, hosts, mailboxId);
+
+  const userId = sender?.userId ?? booking.hostUserId;
 
   await commit(env, {
     changes: stored ? [{ before: rows, after: [] }] : [],
     mails: () => [
-      ...(by === "host" && event?.organizer?.mailboxId && !isOver(event)
+      // Whoever cancels: it's on the guest's own calendar too.
+      ...(event && mailboxId !== null && !isOver(event)
         ? [
             {
               method: "CANCEL" as const,
-              userId: type.userId,
-              mailboxId: event.organizer.mailboxId,
+              userId,
+              mailboxId,
               to: [booking.guestEmail],
+              timeZone: guestZone,
               events: [
-                writable(event, {
-                  status: "cancelled",
+                {
+                  ...forGuest(event, type, row.hostName),
+                  status: "cancelled" as const,
                   sequence: cancelling(rows),
                   updatedAt: Date.now(),
-                }),
+                },
               ],
-              lead: `${row.hostName} cancelled ${type.title}, ${whenOf(event)}.`,
-              subject: `Cancelled: ${type.title}, ${whenOf(event)}`,
+              lead: `${by === "guest" ? "You" : row.hostName} cancelled ${type.title}, ${whenOf({ ...event, timeZone: guestZone })}.`,
+              subject: `Cancelled: ${type.title}, ${whenOf({ ...event, timeZone: guestZone })}`,
             },
           ]
         : []),
       // Others the host asked to it hear too, whoever cancels.
       ...guestMails(
-        type.userId,
+        userId,
         { before: rows, after: [] },
         new Set([booking.guestEmail])
       ),
@@ -977,14 +984,20 @@ async function cancelOnce(
     ],
   });
 
-  if (by === "guest") {
-    await sendPush(env, booking.hostUserId, {
-      title: `${booking.guestName} cancelled ${type.title}`,
+  // Whoever cancelled knows; the others who host it don't.
+  await tellHosts(
+    env,
+    hosts.filter((host) => by === "guest" || host !== by.host),
+    {
+      title:
+        by === "guest"
+          ? `${booking.guestName} cancelled ${type.title}`
+          : `${type.title} with ${booking.guestName} is cancelled`,
       body: event ? whenOf(event) : "",
       url: "/calendar",
       tag: `booking-${booking.id}`,
-    });
-  }
+    }
+  );
 
   announce(env, BOOKING_CANCELLED_EVENT, {
     booking: {
@@ -993,7 +1006,7 @@ async function cancelOnce(
       end: new Date(booking.endAt).toISOString(),
     },
     type: { id: type.id, title: type.title, slug: type.slug },
-    cancelledBy: by,
+    cancelledBy: by === "guest" ? "guest" : "host",
     guest: { name: booking.guestName, email: booking.guestEmail },
   });
 }
@@ -1003,10 +1016,18 @@ export const moveBooking = (
   env: Env,
   base: string,
   token: string,
-  start: number
-) => fresh(() => moveOnce(env, base, token, start));
+  start: number,
+  /** Where the guest picked it, if the page knew. */
+  timeZone: string | null
+) => fresh(() => moveOnce(env, base, token, start, timeZone));
 
-async function moveOnce(env: Env, base: string, token: string, start: number) {
+async function moveOnce(
+  env: Env,
+  base: string,
+  token: string,
+  start: number,
+  pickedIn: string | null
+) {
   const db = createDb(env.DB);
   const found = await bookingOfToken(db, token);
 
@@ -1015,6 +1036,12 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
   }
 
   const { booking, type } = found;
+  const guestTimeZone = pickedIn ?? booking.guestTimeZone;
+
+  const guest = {
+    email: booking.guestEmail,
+    timeZone: guestTimeZone ?? type.timeZone,
+  };
 
   // As cancelling: a meeting that began is the host's to change.
   if (booking.startAt <= Date.now()) {
@@ -1029,20 +1056,20 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
     );
   }
 
-  const input = await slotInput(
+  // With whom it is: another host, free then, isn't who they booked.
+  const hosts = hostIdsOf(booking);
+
+  const [input] = await slotInputs(
     db,
     type,
+    [hosts],
     start,
     start + 1,
-    Date.now(),
     booking.eventId
   );
 
-  if (!slotOpen(input, start)) {
-    throw new CalendarError(
-      "CONFLICT",
-      "This time was just taken. Pick another one."
-    );
+  if (!input || !slotOpen(input, start)) {
+    throw new CalendarError("CONFLICT", TAKEN);
   }
 
   // As long as it is: the host may have given it more time than the type.
@@ -1056,24 +1083,21 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
 
   // The slot was checked for the type's length; the time beyond it is checked here.
   if (end > typeEnd) {
-    const beyond = await conflicts(
-      db,
-      type.userId,
-      typeEnd,
-      end + after,
-      own ?? null
-    );
+    const busy = await busyWith(db, hosts, typeEnd, end + after);
 
-    if (beyond.length > 0) {
-      throw new CalendarError(
-        "CONFLICT",
-        "This time was just taken. Pick another one."
-      );
+    if ([...busy.values()].flat().some((item) => item.row.uid !== own?.uid)) {
+      throw new CalendarError("CONFLICT", TAKEN);
     }
   }
 
   // One the host made repeat moves whole, as when the host moves every event.
   const rows = own ? await seriesRows(db, own.calendarId, own.uid) : [];
+
+  const sender = own?.organizer?.mailboxId
+    ? await senderOf(env, type, hosts, own.organizer.mailboxId)
+    : null;
+
+  const userId = sender?.userId ?? booking.hostUserId;
 
   const { saved } = await commit(env, {
     changes: own
@@ -1092,8 +1116,17 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
 
       return change && moved
         ? [
-            ...confirmation(base, moved, type, booking.guestEmail, token, true),
-            ...guestMails(type.userId, change, new Set([booking.guestEmail])),
+            ...confirmation(
+              base,
+              userId,
+              moved,
+              type,
+              found.hostName,
+              guest,
+              token,
+              "moved"
+            ),
+            ...guestMails(userId, change, new Set([booking.guestEmail])),
           ]
         : [];
     },
@@ -1102,18 +1135,23 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
       ensured(
         db,
         sql`EXISTS (SELECT 1 FROM calendar_bookings WHERE id = ${booking.id} AND status = 'confirmed' AND moves = ${booking.moves})
-          AND ${stillFree(type, booking.hostUserId, start, end, booking.id)}`
+          AND ${stillFree(type, hosts, start, end, booking.id)}`
       ),
       db
         .update(bookings)
-        .set({ startAt: start, endAt: end, moves: booking.moves + 1 })
+        .set({
+          startAt: start,
+          endAt: end,
+          guestTimeZone,
+          moves: booking.moves + 1,
+        })
         .where(eq(bookings.id, booking.id)),
     ],
   });
 
   const event = saved[0] && masterOf(saved[0].after);
 
-  await sendPush(env, booking.hostUserId, {
+  await tellHosts(env, hosts, {
     title: `${booking.guestName} moved ${type.title}`,
     body: event ? whenOf(event) : "",
     url: `/calendar?date=${hostDay(start, type.timeZone)}`,
@@ -1121,7 +1159,7 @@ async function moveOnce(env: Env, base: string, token: string, start: number) {
   });
 }
 
-/** The person's upcoming bookings. */
+/** The upcoming bookings with a person, on their pages and their teams'. */
 export async function upcomingBookings(db: Database, userId: string) {
   return await db
     .select({ booking: bookings, typeTitle: bookingTypes.title })
@@ -1129,7 +1167,7 @@ export async function upcomingBookings(db: Database, userId: string) {
     .innerJoin(bookingTypes, eq(bookingTypes.id, bookings.typeId))
     .where(
       and(
-        eq(bookings.hostUserId, userId),
+        hostedBy([userId]),
         eq(bookings.status, "confirmed"),
         gt(bookings.endAt, Date.now())
       )

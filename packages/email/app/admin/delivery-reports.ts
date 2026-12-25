@@ -2,11 +2,12 @@ import {
   Group,
   Icon,
   keepLoaded,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   PageHeader,
   Row,
 } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
@@ -20,11 +21,16 @@ import { GetDeliveryReports } from "../settings/queries.ts";
 
 import "../styles/mail-settings.css";
 
+const DeliveryReportsFailed = FailedLoad(
+  "mail/DeliveryReportsFailed",
+  GetDeliveryReports
+);
+
 const numberFormat = new Intl.NumberFormat("en");
 const n = (value: number) => numberFormat.format(value);
 
 const day = (value: number) =>
-  new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+  new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium" }).format(
     new Date(value)
   );
 
@@ -144,7 +150,11 @@ export const DeliveryReportsNoDeps = Html.component({
     const body = (content: (reports: Reports) => ReturnType<typeof tls>) =>
       AsyncResult.match(result, {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "the delivery reports"),
+        onFailure: () =>
+          DeliveryReportsFailed(h, {
+            key: "failed",
+            props: { what: "the delivery reports" },
+          }),
         onSuccess: ({ value }) => content(value),
       });
 

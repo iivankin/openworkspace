@@ -3,6 +3,8 @@ import { Icon } from "@open-workspace/core/ui";
 import type { Html } from "effect/ui/html";
 import { File as FileIcon, ImagePlus, Paperclip, RotateCcw, X } from "lucide";
 
+import { MAX_COMPOSER_ATTACHMENT_COUNT } from "../../../shared/mail.ts";
+import { isMac } from "../../editor/view/view.ts";
 import { formatBytes } from "../format.ts";
 import { sending } from "./composer-model.ts";
 import type { ComposerModel } from "./composer-model.ts";
@@ -145,10 +147,13 @@ export function statusLine(model: ComposerModel, reply: boolean) {
   const files = [...documentFiles(model.files), ...model.files.forwarded];
 
   const error =
+    model.sendError ??
     model.saveError ??
-    (model.files.planError && files.length
-      ? "Could not check attachment delivery"
-      : null);
+    (files.length > MAX_COMPOSER_ATTACHMENT_COUNT
+      ? `A message takes ${MAX_COMPOSER_ATTACHMENT_COUNT} files at most: remove ${files.length - MAX_COMPOSER_ATTACHMENT_COUNT}`
+      : model.files.planError && files.length
+        ? "Could not check attachment delivery"
+        : null);
 
   if (error) return { text: error, error: true, hint: false };
   const count = files.length;
@@ -165,7 +170,7 @@ export function statusLine(model: ComposerModel, reply: boolean) {
 
   return {
     text: reply
-      ? "Ctrl + Enter to send"
+      ? `${isMac ? "⌘" : "Ctrl"} + Enter to send`
       : "Drop files into message · up to 500 MB",
     error: false,
     hint: true,

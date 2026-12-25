@@ -177,6 +177,7 @@ const textarea = <M, K extends string>(
         .attrs({
           placeholder: options.placeholder,
           rows: "3",
+          "aria-invalid": options.error === undefined ? undefined : "true",
           ...verbatim,
         })
         .disabled(options.disabled)
@@ -342,6 +343,7 @@ export const OidcAdvancedFields = <M>(
       help: "Other addresses the app may return to after sign-in, such as a staging site, or its mobile app's own address (app.immich:///oauth-callback). One per line.",
       placeholder: "https://staging.example.com/callback",
       value: values.extraRedirectUris,
+      error: firstError(validated.fields.extraRedirectUris),
       disabled,
       onUpdate: edits.text,
       onBlur: edits.blur,
@@ -353,6 +355,7 @@ export const OidcAdvancedFields = <M>(
         help: "Where the app may send people after they sign out here. One per line.",
         placeholder: "https://app.example.com/",
         value: values.postLogoutRedirectUris,
+        error: firstError(validated.fields.postLogoutRedirectUris),
         disabled,
         onUpdate: edits.text,
         onBlur: edits.blur,
@@ -363,6 +366,7 @@ export const OidcAdvancedFields = <M>(
         help: "Sites whose JavaScript calls the token URL directly. Only for apps without a server. One per line.",
         placeholder: "https://app.example.com",
         value: values.allowedOrigins,
+        error: firstError(validated.fields.allowedOrigins),
         disabled,
         onUpdate: edits.text,
         onBlur: edits.blur,

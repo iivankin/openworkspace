@@ -187,7 +187,9 @@ export const MailHomePanel = Html.component({
                           )
                           .children(
                             h.b.children(row.conversationLabel),
-                            h.span.children(row.subject || "(no subject)")
+                            h.span
+                              .attr("dir", "auto")
+                              .children(row.subject || "(no subject)")
                           )
                       )
                     )

@@ -1,9 +1,11 @@
 import { ApiFailure } from "@open-workspace/core/shared/api";
 import { Context, Layer, Schema } from "effect";
 import { HttpApiClient } from "effect/http-api";
+import { AsyncResult } from "effect/reactivity";
 import { Query, UiHttpApi } from "effect/ui";
 
 import { CalendarApi } from "../shared/api";
+import type { Calendar } from "../shared/api";
 
 /** The calendar API's typed client. The app's entry provides the `HttpClient`. */
 export class CalendarClient extends Context.Service<
@@ -71,6 +73,8 @@ export class GetEvents extends UiHttpApi.QueryService<GetEvents>()(
     group: "events",
     endpoint: "list",
     staleTime: "30 seconds",
+    // A calendar left open all day shows what guests and phones changed.
+    refetchInterval: "1 minute",
     tags: [CalendarTag],
   }
 ) {}
@@ -144,6 +148,11 @@ export class StartFeed extends UiHttpApi.CommandService<StartFeed>()(
   }
 ) {}
 
+export class StartProfile extends UiHttpApi.CommandService<StartProfile>()(
+  "calendar/StartProfile",
+  { ...service, group: "calendars", endpoint: "startProfile" }
+) {}
+
 export class StopFeed extends UiHttpApi.CommandService<StopFeed>()(
   "calendar/StopFeed",
   {
@@ -215,7 +224,7 @@ export class AnswerEvent extends UiHttpApi.CommandService<AnswerEvent>()(
   }
 ) {}
 
-/** GET: the invitation a message carries, for its card. */
+/** GET: the invitation a message carries, for its card. One that only just came is asked for again until the calendar has taken it in. */
 export class GetInvitation extends UiHttpApi.QueryService<GetInvitation>()(
   "calendar/GetInvitation",
   {
@@ -223,6 +232,11 @@ export class GetInvitation extends UiHttpApi.QueryService<GetInvitation>()(
     group: "invitations",
     endpoint: "get",
     staleTime: "30 seconds",
+    refetchInterval: (result) =>
+      AsyncResult.isSuccess(result) &&
+      result.value.invitation?.state === "arriving"
+        ? "3 seconds"
+        : undefined,
     tags: [InvitationTag, CalendarTag],
   }
 ) {}
@@ -245,6 +259,10 @@ export class GetMailEvent extends UiHttpApi.QueryService<GetMailEvent>()(
     group: "mailEvents",
     endpoint: "get",
     staleTime: "30 seconds",
+    refetchInterval: (result) =>
+      AsyncResult.isSuccess(result) && result.value.arriving
+        ? "3 seconds"
+        : undefined,
     tags: [InvitationTag, CalendarTag],
   }
 ) {}
@@ -325,6 +343,10 @@ export class CancelBooking extends UiHttpApi.CommandService<CancelBooking>()(
 /** The endpoints' refusals (`{ ok: false, error: { code, message } }`), as the API declares them. */
 const isRefusal = Schema.is(Schema.Union(ApiFailure));
 
+/** Whether what a call was for is gone, as an event deleted meanwhile. */
+export const isGone = (error: ApiFailure | { readonly _tag: string }) =>
+  isRefusal(error) && error.error.code === "NOT_FOUND";
+
 /**
  * The API's own sentence for a refused call, or what to do when it couldn't
  * be reached (a transport or decoding error, whose message is for developers).
@@ -335,29 +357,95 @@ export function failureMessage(error: ApiFailure | { readonly _tag: string }) {
     : "Couldn't reach the workspace. Check your connection and try again.";
 }
 
-/** Everyone's calendar data, for Administration → Calendars. */
+/** Teams' calendars and booking pages, and people's calendar data, for Administration. */
 export const CalendarAdminTag = Query.Tag("calendar/admin");
 
-/** GET /api/admin/calendars: who has calendar data, and how much. */
-export class GetCalendarPeople extends UiHttpApi.QueryService<GetCalendarPeople>()(
-  "calendar/GetCalendarPeople",
+/** GET: a team's calendar, null while it's off. */
+export class GetTeamCalendar extends UiHttpApi.QueryService<GetTeamCalendar>()(
+  "calendar/GetTeamCalendar",
   {
     ...service,
     group: "calendarAdmin",
-    endpoint: "people",
+    endpoint: "team",
     staleTime: "30 seconds",
     tags: [CalendarAdminTag],
   }
 ) {}
 
-/** PUT: someone's booking page address, set by an administrator. */
-export class SetHandleOf extends UiHttpApi.CommandService<SetHandleOf>()(
-  "calendar/SetHandleOf",
+/** PUT: turns a team's calendar on, or changes its color. */
+export class SaveTeamCalendar extends UiHttpApi.CommandService<SaveTeamCalendar>()(
+  "calendar/SaveTeamCalendar",
   {
     ...service,
     group: "calendarAdmin",
-    endpoint: "handle",
+    endpoint: "saveTeam",
+    invalidates: () => [CalendarAdminTag, CalendarTag],
+  }
+) {}
+
+/** DELETE: a team's calendar with its events. */
+export class DeleteTeamCalendar extends UiHttpApi.CommandService<DeleteTeamCalendar>()(
+  "calendar/DeleteTeamCalendar",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "deleteTeam",
+    invalidates: () => [CalendarAdminTag, CalendarTag],
+  }
+) {}
+
+/** GET: a team's booking pages, and what one is made from. */
+export class GetTeamBooking extends UiHttpApi.QueryService<GetTeamBooking>()(
+  "calendar/GetTeamBooking",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "teamBooking",
+    staleTime: "30 seconds",
+    tags: [CalendarAdminTag],
+  }
+) {}
+
+/** POST: one that all its hosts take turns the team's calendar on. */
+export class CreateTeamBookingType extends UiHttpApi.CommandService<CreateTeamBookingType>()(
+  "calendar/CreateTeamBookingType",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "createTeamType",
     invalidates: () => [CalendarAdminTag, CalendarTag, BookingTag],
+  }
+) {}
+
+export class UpdateTeamBookingType extends UiHttpApi.CommandService<UpdateTeamBookingType>()(
+  "calendar/UpdateTeamBookingType",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "updateTeamType",
+    invalidates: () => [CalendarAdminTag, CalendarTag, BookingTag],
+  }
+) {}
+
+export class DeleteTeamBookingType extends UiHttpApi.CommandService<DeleteTeamBookingType>()(
+  "calendar/DeleteTeamBookingType",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "deleteTeamType",
+    invalidates: () => [CalendarAdminTag, BookingTag],
+  }
+) {}
+
+/** GET: what a person has in the calendar, null if they never opened it. */
+export class GetCalendarPerson extends UiHttpApi.QueryService<GetCalendarPerson>()(
+  "calendar/GetCalendarPerson",
+  {
+    ...service,
+    group: "calendarAdmin",
+    endpoint: "person",
+    staleTime: "30 seconds",
+    tags: [CalendarAdminTag],
   }
 ) {}
 
@@ -371,3 +459,7 @@ export class EraseCalendarData extends UiHttpApi.CommandService<EraseCalendarDat
     invalidates: () => [CalendarAdminTag, CalendarTag, BookingTag],
   }
 ) {}
+
+/** The person's own calendars: what invitations, bookings, imports and new events go on. */
+export const ownOf = (calendars: readonly Calendar[]) =>
+  calendars.filter((calendar) => calendar.teamId === null);

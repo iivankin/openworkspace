@@ -11,6 +11,7 @@ import { CalendarClient, calendarsArgs, GetCalendars, GetEvents } from "./api";
 import {
   carriedText,
   formatTime,
+  inAllDayRow,
   isoDay,
   onDay,
   todayWall,
@@ -103,33 +104,49 @@ export const TodayPanelNoDeps = Html.component({
                 ({ wall }) => onDay(wall, today) && wall.end > nowWall
               );
 
-              const tomorrow = items.filter(({ wall }) =>
-                onDay(wall, today + DAY_MS)
+              // What goes on through both is under today.
+              const tomorrow = items.filter(
+                (item) =>
+                  onDay(item.wall, today + DAY_MS) && !left.includes(item)
               );
 
-              const shown = left.length > 0 ? left : tomorrow;
-              const day = left.length > 0 ? today : today + DAY_MS;
+              const timed = left.some(
+                ({ occurrence, wall }) => !inAllDayRow(occurrence, wall)
+              );
 
-              const note =
-                shown.length > ROWS
-                  ? `${shown.length - ROWS} more ${left.length > 0 ? "today" : "tomorrow"}`
-                  : left.length > 0
-                    ? "That's all for today"
-                    : tomorrow.length > 0
-                      ? null
-                      : items.some(({ wall }) => onDay(wall, today))
-                        ? "Nothing more today or tomorrow"
-                        : "Nothing planned today or tomorrow";
+              // With nothing at an hour left today, tomorrow's too, in the rows it has.
+              const both = !timed && tomorrow.length > 0;
+              const first = left.slice(0, both ? ROWS - 1 : ROWS);
+              const next = both ? tomorrow.slice(0, ROWS - first.length) : [];
 
-              return [
-                left.length === 0 &&
-                  tomorrow.length > 0 &&
-                  h.p
-                    .class("cal-home-sub")
-                    .children("Nothing more today. Tomorrow:"),
+              const more =
+                left.length > first.length
+                  ? {
+                      day: today,
+                      text: `${left.length - first.length} more today`,
+                    }
+                  : both && tomorrow.length > next.length
+                    ? {
+                        day: today + DAY_MS,
+                        text: `${tomorrow.length - next.length} more tomorrow`,
+                      }
+                    : null;
+
+              const note = both
+                ? null
+                : left.length > 0
+                  ? "That's all for today"
+                  : items.some(({ wall }) => onDay(wall, today))
+                    ? "Nothing more today or tomorrow"
+                    : "Nothing planned today or tomorrow";
+
+              const rows = (shown: typeof items, day: number) =>
                 shown.length > 0 &&
-                  h.ul.class("cal-home-rows").children(
-                    shown.slice(0, ROWS).map(({ occurrence, wall }) =>
+                h.ul
+                  .key(`rows-${day}`)
+                  .class("cal-home-rows")
+                  .children(
+                    shown.map(({ occurrence, wall }) =>
                       h.li.key(occurrence.key).children(
                         h.a
                           .class(
@@ -163,8 +180,32 @@ export const TodayPanelNoDeps = Html.component({
                           )
                       )
                     )
+                  );
+
+              return [
+                h.div
+                  .class("cal-home-days")
+                  .children(
+                    rows(first, today),
+                    both &&
+                      h.p
+                        .class("cal-home-sub")
+                        .children(
+                          left.length > 0
+                            ? "Tomorrow:"
+                            : "Nothing more today. Tomorrow:"
+                        ),
+                    rows(next, today + DAY_MS)
                   ),
-                note !== null && h.p.class("cal-home-note").children(note),
+                more === null
+                  ? note !== null && h.p.class("cal-home-note").children(note)
+                  : h.a
+                      .class("cal-home-note")
+                      .attr(
+                        "href",
+                        `${CALENDAR_PATH}?view=day&date=${isoDay(more.day)}`
+                      )
+                      .children(more.text),
               ];
             },
           })

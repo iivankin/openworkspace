@@ -35,6 +35,18 @@ const hasMessage = Schema.is(Schema.Struct({ message: Schema.String }));
 export function failureMessage(error: { readonly _tag?: string } | ApiFailure) {
   if ("ok" in error && error.ok === false) return error.error.message;
 
+  // Refused before it was sent: the rule's sentence, without its field's path.
+  if (Schema.isSchemaError(error)) {
+    return error.message.replace(/\s+at \[[^\n]*$/u, "");
+  }
+
+  if (
+    error instanceof HttpApiClientError.HttpApiClientError &&
+    error.kind === "SchemaError"
+  ) {
+    return "The workspace doesn't take one of these values. Check them and try again.";
+  }
+
   // A transport or status error's message is for developers ("StatusCodeError (503)");
   // queries and Commands of the API give their own class of it.
   if (

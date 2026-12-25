@@ -21,6 +21,7 @@ import {
   CalendarClient,
   failureMessage,
   GetCalendars,
+  ownOf,
   calendarsArgs,
   SavePreferences,
 } from "./api";
@@ -49,7 +50,8 @@ type Msg = typeof CalendarSettingsMessage.Type;
 /**
  * Settings → Calendar: the time zone and week the calendar shows, where new
  * events go, the calendars themselves, links other calendar apps
- * subscribe to, and importing and exporting .ics files.
+ * subscribe to, importing and exporting .ics files, and how to add the
+ * calendars to a phone.
  */
 export const CalendarSettingsNoDeps = Html.component({
   name: "CalendarSettings",
@@ -64,10 +66,18 @@ export const CalendarSettingsNoDeps = Html.component({
     ClickedRetry: ($) => $.run(RetryCalendarSettings.make({})),
     PickedZone: ($, { value }) =>
       $.run(
-        savePreferences({ timeZone: value }, `Times are shown in ${value}`)
+        savePreferences(
+          { timeZone: value },
+          `Times are shown in ${zoneText(value)}`
+        )
       ),
     ClickedUseDeviceZone: ($, { zone }) =>
-      $.run(savePreferences({ timeZone: zone }, `Times are shown in ${zone}`)),
+      $.run(
+        savePreferences(
+          { timeZone: zone },
+          `Times are shown in ${zoneText(zone)}`
+        )
+      ),
     PickedWeekStart: ($, { value }) =>
       $.run(
         savePreferences(
@@ -115,12 +125,16 @@ export const CalendarSettingsNoDeps = Html.component({
             CalendarSettingsMessage.ClickedRetry()
           ),
         onSuccess: ({ value }) => [
-          preferencesCard(h, value.preferences, value.calendars),
-          calendarsList(h, value.calendars),
+          preferencesCard(h, value.preferences, ownOf(value.calendars)),
+          calendarsList(h, ownOf(value.calendars)),
+          otherApps(h),
           h.props.dialog !== null &&
             CalendarDialog(h, {
               key: h.props.dialog,
-              props: { dialog: h.props.dialog, calendars: value.calendars },
+              props: {
+                dialog: h.props.dialog,
+                calendars: ownOf(value.calendars),
+              },
             }),
         ],
       })
@@ -341,6 +355,68 @@ function calendarsList(h: Html.H<Msg>, calendars: readonly Calendar[]) {
               )
             );
         })
+      )
+  );
+}
+
+/** How the calendars get to a device's own calendar app, over CalDAV. */
+function otherApps(h: Html.H<Msg>) {
+  return h.section.attr("aria-labelledby", h.id("apps")).children(
+    h.div
+      .class("cal-settings-head")
+      .children(
+        h.h2
+          .class("subhead")
+          .id(h.id("apps"))
+          .children("On your phone and computer")
+      ),
+    h.p
+      .class("cal-apps-lede")
+      .children(
+        "See your calendars and your teams' in the device's own calendar app. Changes sync both ways."
+      ),
+    h.ul
+      .class("group cal-rows")
+      .attr("aria-labelledby", h.id("apps"))
+      .children(
+        h.li.class("row").children(
+          h.div
+            .class("grow")
+            .children(
+              h.b("iPhone, iPad or Mac"),
+              h.small("Scan a code or download a profile, then install it.")
+            ),
+          h.div.class("row-trail").children(
+            h.button
+              .class("btn btn-quiet btn-sm")
+              .attr("type", "button")
+              .on(
+                "click",
+                CalendarSettingsMessage.ClickedOpen({ dialog: "profile" })
+              )
+              .children("Add calendars")
+          )
+        ),
+        h.li
+          .class("row")
+          .children(
+            h.div
+              .class("grow")
+              .children(
+                h.b("Android and other apps"),
+                h.small(
+                  "In DAVx⁵ or another CalDAV app, add an account with the server, user name and password of a new app password."
+                )
+              ),
+            h.div
+              .class("row-trail")
+              .children(
+                h.a
+                  .class("btn btn-quiet btn-sm")
+                  .attr("href", "/settings/app-passwords?dialog=new")
+                  .children("New app password")
+              )
+          )
       )
   );
 }

@@ -14,15 +14,17 @@ import {
   Chip,
   EmptyState,
   Group,
-  LoadFailed,
   LoadingRows,
   PageHeader,
   Row,
 } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
+import { FailedLoad } from "../ui/failed-load.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetMcpClients, McpClientsTag } from "./admin-queries.ts";
 import { failureMessage, formatDate, formatDateTime } from "./context.ts";
+
+const McpClientsFailed = FailedLoad("admin/McpClientsFailed", GetMcpClients);
 
 /** PUT /api/admin/mcp-clients/registration */
 export class SetSelfRegistration extends UiHttpApi.CommandService<SetSelfRegistration>()(
@@ -180,14 +182,16 @@ export const ConnectedAppsSectionNoDeps = Html.component({
       AsyncResult.match(h.queries.apps, {
         onInitial: () => LoadingRows(h, 3),
         onFailure: (failure) =>
-          LoadFailed(
-            h,
-            "connected apps",
-            Option.match(AsyncResult.error(failure), {
-              onNone: () => undefined,
-              onSome: failureMessage,
-            })
-          ),
+          McpClientsFailed(h, {
+            key: "failed",
+            props: {
+              what: "connected apps",
+              message: Option.match(AsyncResult.error(failure), {
+                onNone: () => undefined,
+                onSome: failureMessage,
+              }),
+            },
+          }),
         onSuccess: ({ value }) =>
           h.div.class("connected").children(
             Group(h).children(
@@ -330,8 +334,8 @@ function appCard(h: Html.H<Msg>, app: McpClient, busy: boolean) {
                               "chip",
                               scope.dangerous ? "chip-warn" : "chip-quiet"
                             )
-                            .attr("title", scope.label)
-                            .children(scope.id)
+                            .attr("title", scope.id)
+                            .children(scope.label)
                         )
                       )
                     ),

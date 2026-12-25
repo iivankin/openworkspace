@@ -30,6 +30,8 @@ export const TextField = <M>(
     readonly help?: string | undefined;
     readonly type?: "text" | "email" | "url" | "password" | "search" | "number";
     readonly placeholder?: string | undefined;
+    /** What the value follows and no one types here, such as the start of a link. */
+    readonly prefix?: string | undefined;
     readonly suffix?: string | undefined;
     readonly disabled?: boolean | undefined;
     readonly autocomplete?: string | undefined;
@@ -78,9 +80,13 @@ export const TextField = <M>(
         .root(h.div.class("f", error !== undefined && "bad"))
         .children(
           field.label(h.label.class("l")).children(options.label),
-          options.suffix === undefined
-            ? input
-            : h.span.class("suffix").children(input, h.em(options.suffix)),
+          options.prefix === undefined
+            ? options.suffix === undefined
+              ? input
+              : h.span.class("suffix").children(input, h.em(options.suffix))
+            : h.span
+                .class("prefix")
+                .children(h.em.children(h.bdi(options.prefix)), input),
           error === undefined
             ? options.help !== undefined &&
                 field.description(h.span.class("help"))?.children(options.help)

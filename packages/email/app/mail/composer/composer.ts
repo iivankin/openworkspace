@@ -19,16 +19,19 @@
  * composer-protocol.ts (saves, sends, discards), composer-view.ts and
  * composer-files-view.ts (what it looks like).
  */
-import { Effect, Queue, Stream } from "effect";
+import { Effect, Option, Queue, Schema, Stream } from "effect";
 import { Command, Component, Router, Subscription } from "effect/ui";
 import { HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
+
+import { SavedDraft } from "../../../shared/api/groups/compose.ts";
 
 import "./composer.css";
 import { EditorSession } from "../../editor/editor-session.ts";
 import { composerLayer } from "./composer-layer.ts";
 import {
   AfterSave,
+  askingDiscard,
   ccValue,
   ChipTitle,
   ComposerDef,
@@ -50,6 +53,8 @@ import {
   recipientsOf,
   replyAction,
   replyOpening,
+  ReplySection,
+  ReplyToInput,
   saving,
   sending,
   sendTarget,
@@ -60,6 +65,7 @@ import {
 import type { $, ComposerModel, ComposerProps } from "./composer-model.ts";
 import {
   afterSaved,
+  cancelDiscard,
   changedFiles,
   clickedClose,
   closeNow,
@@ -88,11 +94,14 @@ import {
   retried,
   took,
 } from "./files.ts";
-import type { FileIntent } from "./files.ts";
+import type { ComposerFiles, FileIntent } from "./files.ts";
 import { RetryNavigation } from "./leave.ts";
 import {
   holdsOnlyOpening,
   loadsSaved,
+  Opening,
+  openingSignatureHtml,
+  openingTextOf,
   PrepareComposer,
   signatureBlockHtml,
 } from "./opening.ts";
@@ -114,6 +123,7 @@ import {
   PlanComposerDelivery,
   ReadComposerText,
   RemoveComposerAsset,
+  SwapComposerSignature,
 } from "./session.ts";
 import {
   ComposerUploads,
@@ -187,6 +197,13 @@ const addDropped = ($: $, files: readonly File[], position: number | null) =>
         position
       );
 
+/** A reply is written below the whole conversation: it comes into sight, with Send if it fits. */
+const showReply = HtmlCommand.scrollIntoView(
+  ReplySection,
+  () => Component.noop,
+  { block: "nearest" }
+);
+
 /** The files the text holds, now and as they change. */
 const shownFiles = Stream.unwrap(
   Effect.gen(function* () {
@@ -222,13 +239,30 @@ const prepareComposer = (props: ComposerProps) =>
     )
   );
 
+/**
+ * The props with the draft the conversation's page holds left out once it was
+ * saved here since: what was typed last is only in the saved one, which loads.
+ */
+function latestOpening({ props, reads }: $) {
+  const { opening } = props;
+
+  if (opening._tag !== "Reply" || opening.draft === undefined) return props;
+  const saved = reads.outbox.versions[props.id] ?? 0;
+  const { draft, ...rest } = opening;
+  const held = Schema.decodeUnknownOption(SavedDraft)(draft);
+
+  return Option.isSome(held) && held.value.version < saved
+    ? { ...props, opening: Opening.Reply(rest) }
+    : props;
+}
+
 /** Done waiting for the outbox: the draft loads, and answers from before were for a composer that went. */
 const prepare = ($: $, model: ComposerModel) =>
   $.set({
     ...model,
     status: ComposerStatus.Opening(),
     answered: $.reads.outbox.answers[$.props.id]?.seq ?? 0,
-  }).run(prepareComposer($.props));
+  }).run(prepareComposer(latestOpening($)));
 
 /**
  * What the outbox says now: waiting to load, the draft loads once no write
@@ -248,6 +282,32 @@ function readOutbox($: $) {
 
   return answered($, { ...model, answered: latest.seq }, latest.answer);
 }
+
+/**
+ * A send failed or was refused: the footer says why (a toast, for a window
+ * minimized to its chip), and the text takes back the focus.
+ */
+const failedSend = (
+  $: $,
+  model: ComposerModel,
+  files: ComposerFiles,
+  text: string
+) => {
+  const step = changedFiles(
+    $,
+    { ...model, phase: ComposerPhase.Editing() },
+    files
+  ).evolve({ sendError: text });
+
+  return $.props.minimized
+    ? step.send(ToastProvider, toast("send", text))
+    : step.run(
+        // Once the text takes edits again.
+        FocusComposerText.make({ afterMillis: 60, regain: true }).pipe(
+          Command.asNoop
+        )
+      );
+};
 
 /** The outbox's answer to the composer's last write. */
 const answered = ($: $, model: ComposerModel, answer: OutboxAnswer) =>
@@ -294,19 +354,23 @@ const answered = ($: $, model: ComposerModel, answer: OutboxAnswer) =>
 
     // A send that may have gone keeps its request id for the next try.
     FailedSendMessage: (failure) =>
-      changedFiles(
+      failedSend(
         $,
         {
           ...model,
-          phase: ComposerPhase.Editing(),
           sendAttempt: failure.retryable ? model.sendAttempt : null,
           version: failure.version,
+          // The send saved the message, never saved before, as it is.
+          savedEdits:
+            failure.version && !model.version && !model.unconfirmed
+              ? model.edits
+              : model.savedEdits,
           unconfirmed: failure.unconfirmed,
         },
-        { ...model.files, claimed: [] }
-      ).send(
-        ToastProvider,
-        toast("send", failure.message, "error", failure.detail)
+        { ...model.files, claimed: [] },
+        failure.detail
+          ? `${failure.message.replace(/\.$/u, "")}. ${failure.detail}`
+          : failure.message
       ),
 
     // Its uploads go with it.
@@ -376,6 +440,7 @@ export const ComposerNoDeps = ComposerDef.make({
       showCc: false,
       showBcc: false,
       showReplyTo: false,
+      openedField: null,
       subject: "",
       replyMode: $.props.opening._tag === "Reply" ? $.props.opening.mode : null,
       bodyText: "",
@@ -388,6 +453,7 @@ export const ComposerNoDeps = ComposerDef.make({
       edits: 0,
       savedEdits: 0,
       saveError: null,
+      sendError: null,
       stopped: false,
       version: 0,
       unconfirmed: null,
@@ -452,10 +518,13 @@ export const ComposerNoDeps = ComposerDef.make({
           ...p.files.held.flatMap((file) =>
             file.status === "uploading" ? [upload(model, file.id, null)] : []
           ),
-          // A new message starts in To (its autofocus), the rest in the text.
+          // Asked for now; one saved with the conversation leaves it at its top.
+          ...(props.presentation === "reply" && !loadsSaved(props.opening)
+            ? [showReply]
+            : []),
+          // A new message or forward starts in To (its autofocus), the rest in the text.
           ...(props.presentation === "window" &&
           !p.reopened &&
-          !p.forward &&
           p.to.length === 0
             ? []
             : [FocusComposerText.make({}).pipe(Command.asNoop)])
@@ -526,13 +595,20 @@ export const ComposerNoDeps = ComposerDef.make({
         ComposerEvents.ChangedSubject({ subject: message.value })
       ),
 
+    // On to the text, as mail apps do.
+    FinishedSubject: ($) =>
+      $.run(FocusComposerText.make({}).pipe(Command.asNoop)),
+
     UpdatedReplyTo: ($, message) => edited($, { replyTo: message.value }),
 
-    ClickedShowCc: ($) => $.evolve({ showCc: true }),
+    ClickedShowCc: ($) => $.evolve({ showCc: true, openedField: "cc" }),
 
-    ClickedShowBcc: ($) => $.evolve({ showBcc: true }),
+    ClickedShowBcc: ($) => $.evolve({ showBcc: true, openedField: "bcc" }),
 
-    ClickedShowReplyTo: ($) => $.evolve({ showReplyTo: true }),
+    ClickedShowReplyTo: ($) =>
+      $.evolve({ showReplyTo: true }).run(
+        HtmlCommand.focus(ReplyToInput, () => Component.noop)
+      ),
 
     PickedFrom: ($, message) => {
       const { model } = $;
@@ -550,20 +626,42 @@ export const ComposerNoDeps = ComposerDef.make({
         : startMailboxChange($, next, message.mailboxId);
     },
 
-    ChangedMailbox: ($, message) =>
+    ChangedMailbox: ($, message) => {
+      const { model, props } = $;
+      const kind = kindOf(props, model) === "compose" ? "new" : "reply";
+
+      const signature = (mailboxId: string) => {
+        const mailbox = props.mailboxes.find(({ id }) => id === mailboxId);
+
+        return mailbox
+          ? openingSignatureHtml(mailbox, kind, props.userName)
+          : "";
+      };
+
+      const was = signature(model.mailboxId);
+      const now = signature(message.mailboxId);
+
       // The next save writes a new draft in the new mailbox.
-      edited($, {
+      return edited($, {
         mailboxId: message.mailboxId,
         fromAddress: null,
         version: 0,
         unconfirmed: null,
         lastSavedKey: "",
-      }),
+        // Holding only a signature it's still blank.
+        openingText:
+          model.openingText === openingTextOf(was)
+            ? openingTextOf(now)
+            : model.openingText,
+        // Files taken out, kept for undo, are the last mailbox's.
+        files: { ...model.files, held: documentFiles(model.files) },
+      }).run(SwapComposerSignature.make({ was, now }).pipe(Command.asNoop));
+    },
 
     // The menu's items are the plan's modes.
     PickedReplyMode: ($, message) =>
       isReplyMode(message.mode)
-        ? edited($, { replyMode: message.mode, overlay: null })
+        ? edited($, { replyMode: message.mode, overlay: null }).run(showReply)
         : $.model,
 
     ElapsedAutosaveDelay: ($) => {
@@ -675,8 +773,7 @@ export const ComposerNoDeps = ComposerDef.make({
 
       const recipients = recipientsOf(props, model);
 
-      const reject = (text: string) =>
-        $.send(ToastProvider, toast("send", text));
+      const reject = (text: string) => $.evolve({ sendError: text });
 
       if (
         props.presentation === "reply" &&
@@ -706,12 +803,7 @@ export const ComposerNoDeps = ComposerDef.make({
 
     ReadSendDraft: ($, message) => {
       const { model, props } = $;
-
-      const refuse = (text: string) =>
-        $.evolve({ phase: ComposerPhase.Editing() }).send(
-          ToastProvider,
-          toast("send", text)
-        );
+      const refuse = (text: string) => failedSend($, model, model.files, text);
 
       if (uploading(model)) {
         return refuse("Wait for attachments to finish uploading");
@@ -754,16 +846,15 @@ export const ComposerNoDeps = ComposerDef.make({
     RefusedSend: ($, message) => {
       const { model, props } = $;
 
-      return changedFiles(
+      return failedSend(
         $,
-        { ...model, phase: ComposerPhase.Editing() },
-        withPlan(model.files, message.plan)
-      )
-        .send(
-          MailOutbox,
-          OutboxRequest.ReleasedSendDraft({ draftId: props.id })
-        )
-        .send(ToastProvider, toast("send", message.message));
+        model,
+        withPlan(model.files, message.plan),
+        message.message
+      ).send(
+        MailOutbox,
+        OutboxRequest.ReleasedSendDraft({ draftId: props.id })
+      );
     },
 
     SettledSend: ($, message) => {
@@ -791,7 +882,8 @@ export const ComposerNoDeps = ComposerDef.make({
 
     ClickedMinimize: ($) => {
       const { model } = $;
-      const next = { ...model, overlay: null };
+      // Restored, focus is the window's, not the field's.
+      const next = { ...model, overlay: null, openedField: null };
 
       return (
         unsaved(model) && model.phase._tag === "Editing"
@@ -875,14 +967,7 @@ export const ComposerNoDeps = ComposerDef.make({
         : startDiscard($, model);
     },
 
-    RequestedCancelDiscard: ($) => {
-      const asked =
-        $.model.overlay?._tag === "ConfirmDiscard" && $.model.overlay.replacing;
-
-      const closed = $.evolve({ overlay: null });
-
-      return asked ? closed.emit(ComposerEvents.KeptDraft()) : closed;
-    },
+    RequestedCancelDiscard: ($) => cancelDiscard($),
 
     ConfirmedDiscard: ($) => {
       const { model } = $;
@@ -952,11 +1037,13 @@ export const ComposerNoDeps = ComposerDef.make({
           ),
 
     RemovedFromText: ($, { id, removed: inText }) =>
-      inText
-        ? $.model
+      // The cross that had focus goes with its file: the text takes it.
+      (inText
+        ? $.evolve({})
         : changedFiles($, $.model, removed($.model.files, id)).run(
             Command.interrupt(UploadComposerFile, { id })
-          ),
+          )
+      ).run(FocusComposerText.make({}).pipe(Command.asNoop)),
 
     // The failed upload is discarded first.
     ClickedRetryFile: ($, { id }) => {
@@ -975,7 +1062,9 @@ export const ComposerNoDeps = ComposerDef.make({
     ClickedRemoveForwarded: ($, { id }) =>
       sending($.model)
         ? $.model
-        : changedFiles($, $.model, removedForwarded($.model.files, id)),
+        : changedFiles($, $.model, removedForwarded($.model.files, id)).run(
+            FocusComposerText.make({}).pipe(Command.asNoop)
+          ),
 
     RequestedToolbarInsert: ($, message) =>
       $.evolve({
@@ -1027,6 +1116,15 @@ export const ComposerNoDeps = ComposerDef.make({
       const { model, props } = $;
       const { attempt } = message;
 
+      // Back over a reply's discard question closes only the question.
+      if (
+        askingDiscard(model) &&
+        props.presentation === "reply" &&
+        attempt._tag === "Go"
+      ) {
+        return cancelDiscard($);
+      }
+
       // The window lives in the mail screen: moving around mail keeps it.
       // Back and Forward don't say where they go: within mail the window
       // stays, and one that loses its URL asks for it back (`LostComposeUrl`).
@@ -1071,6 +1169,11 @@ export const ComposerNoDeps = ComposerDef.make({
 
       // A send in flight goes on without the composer (session.ts).
       if (sending(model)) return closeNow($, model, false);
+
+      // Back over the discard question closes only the question.
+      if (askingDiscard(model)) {
+        return $.evolve({ overlay: null }).emit(ComposerEvents.HeldOpen());
+      }
 
       const waits = uploading(model) || uploadFailed(model);
       const held = isReady(model) && (waits || unsaved(model));
@@ -1236,7 +1339,10 @@ export const ComposerNoDeps = ComposerDef.make({
       isReady(model) &&
       !model.stopped &&
       !sending(model) &&
-      (unsaved(model) || uploading(model) || uploadFailed(model)) &&
+      (unsaved(model) ||
+        uploading(model) ||
+        uploadFailed(model) ||
+        (askingDiscard(model) && props.presentation === "reply")) &&
       Router.blocked(`composer-${props.id}`, (attempt) =>
         ComposerMessage.TriedLeaving({ attempt })
       ),

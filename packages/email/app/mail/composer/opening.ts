@@ -196,6 +196,11 @@ export function messageSignatureHtml(
   return `<p></p>${signatureBlockHtml(mailbox, senderName)}`;
 }
 
+/** The signature a message opens with from `mailbox`, without the line above it. */
+export const openingSignatureHtml = (
+  ...message: Parameters<typeof messageSignatureHtml>
+) => messageSignatureHtml(...message).replace("<p></p>", "");
+
 /** The mailbox's signature as editor content, its images shown from where they are stored. */
 export function signatureBlockHtml(
   mailbox: Pick<Mailbox, "signature">,
@@ -322,7 +327,7 @@ function untouchedDraftBody(draft: SavedDraft, files: readonly ComposerFile[]) {
 }
 
 /** The text HTML opens with, images as their alt text. */
-function openingTextOf(html: string) {
+export function openingTextOf(html: string) {
   const doc = new DOMParser().parseFromString(html, "text/html");
 
   for (const image of doc.querySelectorAll("img")) image.replaceWith(image.alt);

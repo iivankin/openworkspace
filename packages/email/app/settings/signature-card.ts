@@ -10,7 +10,7 @@ import {
   EmptyState,
   FormDialog,
   Icon,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   StepDialog,
 } from "@open-workspace/core/ui";
@@ -37,6 +37,13 @@ import {
 } from "./rich-content.ts";
 
 import "../styles/mail-settings.css";
+
+const SignatureFailed = FailedLoad("mail/SignatureFailed", GetSignature);
+
+const TeamSignatureFailed = FailedLoad(
+  "mail/TeamSignatureFailed",
+  GetTeamSignature
+);
 
 export const SignatureCardMessage = UiSchema.TaggedEnum({
   ClickedEdit: {},
@@ -289,7 +296,13 @@ export const SignatureCardNoDeps = Html.component({
         // A refresh that failed keeps what it showed, and an open editor.
         onFailure: () =>
           Option.match(last, {
-            onNone: () => LoadFailed(h, "the signature"),
+            onNone: () =>
+              (h.props.mailboxId === null
+                ? SignatureFailed
+                : TeamSignatureFailed)(h, {
+                key: "failed",
+                props: { what: "the signature" },
+              }),
             onSome: ({ signature }) => shown(signature),
           }),
         onSuccess: ({ value }) => shown(value.signature),
@@ -369,7 +382,10 @@ function savedOf(queries: {
 }
 
 /** The open dialog's draft: what was changed, else the signature as saved. */
-function draftOf(model: typeof SignatureCardModel.Type, saved: Saved) {
+function draftOf(
+  model: Pick<typeof SignatureCardModel.Type, "editing">,
+  saved: Saved
+) {
   return (
     model.editing ?? {
       html: null,
@@ -405,6 +421,7 @@ function editDialog(
     ...(props.detail !== "" && { detail: props.detail }),
     submit: isSaving(model) ? "Saving…" : "Save signature",
     busy: isSaving(model),
+    unsaved: !sameDraft(editing, draftOf({ editing: null }, saved)),
     error: model.error,
     onSubmit: SignatureCardMessage.SubmittedSignature(),
     onCancel: SignatureCardMessage.RequestedCloseEditDialog(),

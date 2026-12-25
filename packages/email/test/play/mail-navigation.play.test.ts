@@ -14,11 +14,13 @@ import {
 import type { AppPlay } from "@open-workspace/core/testing/play/app";
 import { sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 
 import {
   conversation as fakeConversation,
+  demoMailboxes,
   FakeMail,
   hold,
   mailApi,
@@ -74,11 +76,12 @@ test("opens mailboxes, folders and conversations from their paths", () => {
           `/mail/${personal}/Pitch%20Decks/conv_demo_vertex`
         );
 
-        // The Inbox has no folder segment; an unknown folder falls back to it.
+        // The Inbox has no folder segment; an unknown folder falls back to it,
+        // with the conversation open: its folder may just have been deleted.
         yield* goto(`/mail/${personal}/inbox`);
         expect(browser.path()).toBe(`/mail/${personal}`);
         yield* goto(`/mail/${personal}/no-such-folder/conv_demo_vertex`);
-        expect(browser.path()).toBe(`/mail/${personal}`);
+        expect(browser.path()).toBe(`/mail/${personal}/inbox/conv_demo_vertex`);
         yield* play
           .expect(nth(role("heading", { name: "Inbox" }), 0))
           .toExist();
@@ -317,5 +320,79 @@ test("a conversation being read stays when the mail behind it can't be refreshed
           .expect(text("Pick a conversation to read it here."))
           .toBeAbsent();
       })
+  );
+});
+
+test("Escape in a folder's new name gives up the name, not the dialog", () => {
+  const { api } = setup();
+  const dialog = role("dialog", { name: "Folders" });
+  const rename = { name: "Rename Product" };
+
+  return playApp({ url: `/mail/${personal}?organize=folders`, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(inside(dialog, role("button", rename)));
+      yield* play.keydown(inside(dialog, role("textbox", rename)), "Escape");
+      yield* play.expect(role("textbox", rename)).toBeAbsent();
+      yield* play.expect(inside(dialog, role("button", rename))).toBeFocused();
+    })
+  );
+});
+
+test("two mailboxes of one person go by their addresses, and a large count is cut short", () => {
+  const mail = new FakeMail(
+    Array.from({ length: 120 }, (_, index) =>
+      fakeConversation({
+        id: `conv_unread_${index}`,
+        subject: `Unread ${index}`,
+        unread: true,
+      })
+    ),
+    demoMailboxes().flatMap((mailbox) =>
+      mailbox.id === personal
+        ? [
+            mailbox,
+            { ...mailbox, id: "mbx_second", address: "sales@demo.example" },
+          ]
+        : [mailbox]
+    )
+  );
+
+  const api = mailApi(sam, mail.fakes());
+
+  return playApp({ url: `/mail/${personal}`, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play
+        .expect(
+          inside(mailboxLink("sam@demo.example, 120 unread"), text("99+"))
+        )
+        .toExist();
+      yield* play.expect(mailboxLink("sales@demo.example")).toExist();
+      yield* play.expect(mailboxLink("Customer care")).toExist();
+    })
+  );
+});
+
+test("a mailbox the person loses while reading it says why another one shows", () => {
+  const { mail, api } = setup();
+
+  const why = text("You no longer have access to that mailbox.");
+
+  return playApp({ url: `/mail/${support}`, api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* play.expect(mailboxLink("Customer care")).toExist();
+
+      mail.mailboxes.splice(
+        mail.mailboxes.findIndex((mailbox) => mailbox.id === support),
+        1
+      );
+
+      // Until the mailboxes are asked for again.
+      while (browser.path() !== `/mail/${personal}`) {
+        yield* TestClock.adjust("5 seconds");
+        yield* TestHost.settle;
+      }
+
+      yield* play.expect(why).toExist();
+    })
   );
 });

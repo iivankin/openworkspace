@@ -1,4 +1,5 @@
 /** Folders & AI sorting → AI sorting. */
+import { LoadFailed, RefetchQuery } from "@open-workspace/core/ui";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
@@ -18,7 +19,10 @@ export const AiTabMessage = UiSchema.TaggedEnum({
     threshold: Schema.String,
   },
   FailedSaveAiSettings: { message: Schema.String },
+  ClickedRetry: {},
 });
+
+const RetryAiSettings = RefetchQuery("mail/RetryAiSettings", GetAiSettings);
 
 /** AI tab: whether the workspace runs AI sorting, the minimum confidence, the mailbox's own rules. */
 export const AiTabNoDeps = Html.component({
@@ -56,6 +60,7 @@ export const AiTabNoDeps = Html.component({
     thresholdError: null,
   }),
   update: {
+    ClickedRetry: ($) => $.run(RetryAiSettings.make()),
     UpdatedInstructions: ($, { value }) =>
       $.evolve({
         draft: (draft) => ({ ...draft, instructions: value }),
@@ -224,10 +229,7 @@ export const AiTabNoDeps = Html.component({
       onFailure: (failure) =>
         Option.match(AsyncResult.value(failure), {
           onNone: () =>
-            h.p
-              .class("mx-tab-error")
-              .attr("role", "alert")
-              .children("Mailbox AI settings are unavailable."),
+            LoadFailed(h, "AI sorting", undefined, AiTabMessage.ClickedRetry()),
           onSome: ({ settings }) => loaded(settings),
         }),
       onSuccess: ({ value }) => loaded(value.settings),

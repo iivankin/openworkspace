@@ -14,16 +14,17 @@ import { AppRoute } from "../routes.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { failureMessage } from "../session/sign-in-page.ts";
 import { ActionFailed } from "../ui/action-failed.ts";
-import {
-  EmptyState,
-  LoadFailed,
-  LoadingRows,
-  PageHeader,
-} from "../ui/blocks.ts";
+import { EmptyState, LoadingRows, PageHeader } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
+import { FailedLoad } from "../ui/failed-load.ts";
 import { addToast } from "../ui/toast.ts";
 import { ConnectedAppsTag, GetConnectedApps } from "./account-queries.ts";
 import { fullDate, shortDate } from "./format.ts";
+
+const ConnectedAppsFailed = FailedLoad(
+  "settings/ConnectedAppsFailed",
+  GetConnectedApps
+);
 
 /** DELETE /api/auth/connected-apps/:clientId: tokens, consent and sign-ins in progress end at once. */
 export class DisconnectApp extends UiHttpApi.CommandService<DisconnectApp>()(
@@ -68,7 +69,8 @@ function appIcon(app: ConnectedApp) {
 /**
  * Settings → Connected apps: every app the person approved to use their
  * account (AI agents, editors, mail apps), what each may do, and a way to
- * disconnect it. Administrators see everyone's under Administration.
+ * disconnect it. One an administrator added has no Disconnect: administrators
+ * manage it under Single sign-on apps.
  */
 export const ConnectedAppsSectionNoDeps = Html.component({
   name: "ConnectedAppsSection",
@@ -132,7 +134,11 @@ export const ConnectedAppsSectionNoDeps = Html.component({
         }),
       AsyncResult.match(h.queries.apps, {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your connected apps"),
+        onFailure: () =>
+          ConnectedAppsFailed(h, {
+            key: "failed",
+            props: { what: "your connected apps" },
+          }),
         onSuccess: ({ value }) =>
           value.apps.length === 0
             ? h.div.class("group").children(
@@ -232,17 +238,20 @@ function appRow(
                 )
           )
         ),
-        h.button
-          .class("link link-danger")
-          .attrs({ type: "button", "aria-label": `Disconnect ${app.name}` })
-          .disabled(busy)
-          .on(
-            "click",
-            ConnectedAppsMessage.ClickedDisconnect({
-              app: { clientId: app.clientId, name: app.name },
-            })
-          )
-          .children("Disconnect")
+        // The workspace's own app, added by an administrator, stays connected.
+        app.registration === "admin"
+          ? h.small("Managed by an administrator")
+          : h.button
+              .class("link link-danger")
+              .attrs({ type: "button", "aria-label": `Disconnect ${app.name}` })
+              .disabled(busy)
+              .on(
+                "click",
+                ConnectedAppsMessage.ClickedDisconnect({
+                  app: { clientId: app.clientId, name: app.name },
+                })
+              )
+              .children("Disconnect")
       ),
       groups.length > 0 &&
         h.dl

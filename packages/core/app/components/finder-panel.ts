@@ -65,6 +65,9 @@ const scopeLabels: Record<Scope, string> = {
   files: "Files",
 };
 
+/** "mail and people", in the style the app writes lists. */
+const listFormat = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
 /** The modules' sources (`ClientModule.finderSources`). */
 const sources: readonly FinderSource[] = clientModules.flatMap(
   (module) => module.finderSources ?? []
@@ -361,14 +364,15 @@ export const FinderPanelNoDeps = Html.component({
       h.queries
     );
 
-    const scopes: readonly Scope[] = [
-      "all",
-      ...(["mail", "people", "files"] as const).filter((scope: FinderScope) =>
+    // What this person can search: people, and what the modules bring.
+    const searched = (["mail", "people", "files"] as const).filter(
+      (scope: FinderScope) =>
         scope === "people"
           ? canReadPeople(user)
           : sources.some((source) => source.scope === scope)
-      ),
-    ];
+    );
+
+    const scopes: readonly Scope[] = ["all", ...searched];
 
     // Each row is an item: its value is its place on screen. Its label is
     // the value too: the finder's text never takes a row's label (mode
@@ -455,7 +459,8 @@ export const FinderPanelNoDeps = Html.component({
                 .ref(SearchInput)
                 .attrs({
                   type: "search",
-                  placeholder: "Search mail, people and files",
+                  placeholder:
+                    `Search ${listFormat.format(searched.map((scope) => scopeLabels[scope].toLowerCase()))}`.trim(),
                   "aria-label": "Search",
                   autocomplete: "off",
                   spellcheck: "false",

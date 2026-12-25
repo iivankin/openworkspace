@@ -1105,7 +1105,7 @@ test("keeps what was typed when the page is left at once", async ({
   ).toBeVisible();
 });
 
-test("sending before autosave reuses the request after a lost response", async ({
+test("sending before autosave saves the draft once and reuses the request after a lost response", async ({
   page,
 }) => {
   await openDemoMail(page);
@@ -1126,10 +1126,11 @@ test("sending before autosave reuses the request after a lost response", async (
   });
   await page.route("**/api/mail/messages", async (route) => {
     const payload = z
-      .object({ requestId: z.string(), draftId: z.string().optional() })
+      .object({ requestId: z.string(), draftVersion: z.number() })
       .parse(route.request().postDataJSON());
 
-    expect(payload.draftId).toBeUndefined();
+    // The send names the draft it goes from, so the server deletes it.
+    expect(payload.draftVersion).toBe(1);
     sends.push(payload.requestId);
     const response = await route.fetch();
     statuses.push(response.status());
@@ -1155,7 +1156,11 @@ test("sending before autosave reuses the request after a lost response", async (
     .fill("Sent before saving.");
   const send = composer.getByRole("button", { name: "Send", exact: true });
   await send.click();
-  await expect(page.getByText("Response lost")).toBeVisible();
+  // Said in the composer, where typing goes on at once.
+  await expect(composer.getByRole("alert")).toHaveText("Response lost");
+  await expect(
+    composer.getByRole("textbox", { name: "Message body" })
+  ).toBeFocused();
   // Hiding the page also flushes the autosave, without waiting for its timer.
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await send.click();
@@ -1163,7 +1168,47 @@ test("sending before autosave reuses the request after a lost response", async (
   expect(sends).toHaveLength(3);
   expect(statuses).toEqual([201, 200, 200]);
   expect(new Set(sends).size).toBe(1);
-  expect(saves).toBe(0);
+  expect(saves).toBe(1);
+});
+
+test("files dropped on the text are added once", async ({ page }) => {
+  await openDemoMail(page);
+  await page.getByRole("button", { name: "New message" }).click();
+  const composer = page.getByRole("dialog", { name: "New message" });
+  const body = composer.getByRole("textbox", { name: "Message body" });
+  await body.fill("Two files");
+
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+
+    const png = atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    );
+
+    transfer.items.add(
+      new File(
+        [Uint8Array.from(png, (character) => character.charCodeAt(0))],
+        "dropped.png",
+        { type: "image/png" }
+      )
+    );
+    transfer.items.add(
+      new File(["Notes"], "notes.txt", { type: "text/plain" })
+    );
+
+    return transfer;
+  });
+
+  await body.dispatchEvent("dragenter", { dataTransfer });
+  await body.dispatchEvent("drop", { dataTransfer });
+  await expect(
+    composer.getByRole("button", { name: "Remove notes.txt" })
+  ).toBeVisible();
+  await expect(composer.locator('img[alt="dropped.png"]')).toBeVisible();
+  await expect(composer.getByRole("button", { name: /^Remove /u })).toHaveCount(
+    2
+  );
+  await expect(composer.locator('img[alt="dropped.png"]')).toHaveCount(1);
 });
 
 test("autosave keeps later edits after losing a committed save response", async ({
@@ -1183,12 +1228,9 @@ test("autosave keeps later edits after losing a committed save response", async 
     { times: 1 }
   );
   await body.fill("Early draft");
-  // A toast says so (the composer's status line too).
-  await expect(
-    page
-      .getByRole("region", { name: "Notifications" })
-      .getByText("Could not save the draft", { exact: true })
-  ).toBeVisible();
+  await expect(composer.getByRole("alert")).toHaveText(
+    "Could not save the draft"
+  );
 
   const saved = page.waitForResponse(
     (response) =>
@@ -1254,8 +1296,7 @@ test("a rejected send after switching mailboxes saves the original draft", async
 
   await composer.getByRole("button", { name: "Send", exact: true }).click();
   const sent = (await pending).postDataJSON();
-  expect(sent).not.toHaveProperty("draftId");
-  expect(sent).toMatchObject({ to: ["grace@example.net"] });
+  expect(sent).toMatchObject({ to: ["grace@example.net"], draftVersion: 1 });
   await folderButton(page, "Customer care").click();
   await expect(composer).toHaveCount(0);
   release();
@@ -1937,7 +1978,7 @@ test("shared mailbox reads only visible messages and shows every viewer", async 
 
   await expect(unreadConversation).toBeVisible();
   await expect(
-    unreadConversation.locator("..").getByLabel("1 unread messages")
+    unreadConversation.locator("..").getByLabel("1 unread message")
   ).toBeVisible();
 });
 

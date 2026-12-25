@@ -3,7 +3,13 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormFocusInvalid, Switch, Tabs, ToastProvider } from "effect/ui/kit";
+import {
+  Button,
+  FormFocusInvalid,
+  Switch,
+  Tabs,
+  ToastProvider,
+} from "effect/ui/kit";
 import { ChevronLeft, FileKey2, RotateCw, Shield, Trash2 } from "lucide";
 
 import type {
@@ -21,22 +27,24 @@ import {
   Chip,
   EmptyState,
   Facts,
-  LoadFailed,
   LoadingRows,
 } from "../../ui/blocks.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { StepDialog } from "../../ui/dialog-route.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { addToast } from "../../ui/toast.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import {
   AccessTeamDraft,
+  oidcAdvancedInvalid,
   oidcChange,
   OidcForm,
   OidcValuesSchema,
   oidcValuesFromClient,
   refusedField,
+  samlAdvancedInvalid,
   samlChange,
   SamlForm,
   SamlValuesSchema,
@@ -77,6 +85,8 @@ import {
 } from "./forms.ts";
 import type { OidcEdits, SamlEdits } from "./forms.ts";
 
+const AppFailed = FailedLoad("admin/AppFailed", GetAdminState);
+
 const AppNavigation = Router.navigable(AppRoute);
 const EditForm = Html.ref("AppEditForm", "form");
 const SettingsForm = Html.ref("AppSettingsForm", "form");
@@ -92,11 +102,28 @@ const tabs: readonly { readonly value: Tab; readonly label: string }[] = [
   { value: "advanced", label: "Advanced" },
 ];
 
+/**
+ * The tab to open for what a refused save asks to fix: the open one when
+ * the field is there, else the one that has it.
+ */
+function tabToFix(
+  open: Tab,
+  invalid: { readonly access: boolean; readonly advanced: boolean }
+) {
+  if (invalid.access && (open === "access" || !invalid.advanced)) {
+    return "access" as const;
+  }
+
+  return invalid.advanced ? ("advanced" as const) : open;
+}
+
 const Confirming = Schema.Literals(["none", "rotate", "delete"]);
 
 export const AppDetailMessage = UiSchema.TaggedEnum({
   RefreshedApp: {},
   SelectedTab: { value: Schema.String },
+  /** The open tab changed: a refused save opened the one with the field to fix. */
+  ChangedTab: {},
   UpdatedOidcText: { name: OidcText, value: Schema.String },
   LeftOidcField: { name: OidcText },
   ToggledOidcFlag: { name: OidcFlag, checked: Schema.Boolean },
@@ -178,14 +205,24 @@ function findApp(state: AdminState, id: string) {
 
 /**
  * The app's settings form, by protocol: each holds the settings as last
- * loaded or saved (`saved`, what edits are compared with) beside the form.
- * A SAML app waits for its signing certificate (`SamlLoading`).
+ * loaded or saved (`saved`, what edits are compared with) beside the tabs'
+ * form (`state`) and the Edit dialog's (`edit`, null until something in it
+ * changes or is submitted). A SAML app waits for its signing certificate
+ * (`SamlLoading`).
  */
 const AppForm = UiSchema.TaggedEnum({
   Unknown: {},
   SamlLoading: {},
-  Oidc: { saved: OidcValuesSchema, state: OidcForm.State },
-  Saml: { saved: SamlValuesSchema, state: SamlForm.State },
+  Oidc: {
+    saved: OidcValuesSchema,
+    state: OidcForm.State,
+    edit: Schema.NullOr(OidcForm.State),
+  },
+  Saml: {
+    saved: SamlValuesSchema,
+    state: SamlForm.State,
+    edit: Schema.NullOr(SamlForm.State),
+  },
 });
 
 type AppForm = typeof AppForm.Type;
@@ -197,36 +234,116 @@ type SamlState = typeof SamlForm.State.Type;
 const isSaml = (form: AppForm) =>
   form._tag === "Saml" || form._tag === "SamlLoading";
 
-/** Changes an OIDC app's form; any other form stays. */
-const editOidc = (change: (state: OidcState) => OidcState) => (form: AppForm) =>
-  form._tag === "Oidc"
-    ? AppForm.Oidc({ ...form, state: change(form.state) })
-    : form;
+type OidcApp = Extract<AppForm, { readonly _tag: "Oidc" }>;
 
-/** Changes a SAML app's form; any other form stays. */
-const editSaml = (change: (state: SamlState) => SamlState) => (form: AppForm) =>
-  form._tag === "Saml"
-    ? AppForm.Saml({ ...form, state: change(form.state) })
-    : form;
+type SamlApp = Extract<AppForm, { readonly _tag: "Saml" }>;
+
+/** What the Edit dialog shows: what was typed in it, over what is saved. */
+const oidcDialog = ({ edit, saved }: OidcApp) => edit ?? OidcForm.init(saved);
+
+const samlDialog = ({ edit, saved }: SamlApp) => edit ?? SamlForm.init(saved);
+
+/** Changes an OIDC app's form, the dialog's while it is open; any other form stays. */
+const editOidc =
+  (inDialog: boolean, change: (state: OidcState) => OidcState) =>
+  (form: AppForm) =>
+    form._tag === "Oidc"
+      ? AppForm.Oidc(
+          inDialog
+            ? { ...form, edit: change(oidcDialog(form)) }
+            : { ...form, state: change(form.state) }
+        )
+      : form;
+
+/** Changes a SAML app's form, the dialog's while it is open; any other form stays. */
+const editSaml =
+  (inDialog: boolean, change: (state: SamlState) => SamlState) =>
+  (form: AppForm) =>
+    form._tag === "Saml"
+      ? AppForm.Saml(
+          inDialog
+            ? { ...form, edit: change(samlDialog(form)) }
+            : { ...form, state: change(form.state) }
+        )
+      : form;
+
+/** What was typed in the Edit dialog, dropped. */
+const withoutEdit = (form: AppForm) =>
+  AppForm.match(form, {
+    Unknown: () => form,
+    SamlLoading: () => form,
+    Oidc: (app) => AppForm.Oidc({ ...app, edit: null }),
+    Saml: (app) => AppForm.Saml({ ...app, edit: null }),
+  });
 
 /** The form back as saved: edits dropped. */
 const asSaved = (form: AppForm) =>
   AppForm.match(form, {
     Unknown: () => form,
     SamlLoading: () => form,
-    Oidc: ({ saved }) => AppForm.Oidc({ saved, state: OidcForm.init(saved) }),
-    Saml: ({ saved }) => AppForm.Saml({ saved, state: SamlForm.init(saved) }),
+    Oidc: ({ saved }) =>
+      AppForm.Oidc({ saved, state: OidcForm.init(saved), edit: null }),
+    Saml: ({ saved }) =>
+      AppForm.Saml({ saved, state: SamlForm.init(saved), edit: null }),
   });
 
-const oidcDirty = (form: {
-  readonly saved: OidcValues;
-  readonly state: OidcState;
-}) => Object.keys(oidcChange(form.saved, form.state.values)).length > 0;
+/**
+ * The form once its save went through. The dialog's fields join the tabs'
+ * form, whose own edits stay to be saved; a tab's save leaves nothing.
+ */
+const afterSave = (form: AppForm) =>
+  AppForm.match(form, {
+    Unknown: () => form,
+    SamlLoading: () => form,
+    Oidc: ({ state, edit }) => {
+      const saved = (edit ?? state).values;
+      const { name, redirectUri } = saved;
 
-const samlDirty = (form: {
-  readonly saved: SamlValues;
-  readonly state: SamlState;
-}) => Object.keys(samlChange(form.saved, form.state.values)).length > 0;
+      return AppForm.Oidc({
+        saved,
+        state:
+          edit === null
+            ? OidcForm.init(saved)
+            : { ...state, values: { ...state.values, name, redirectUri } },
+        edit: null,
+      });
+    },
+    Saml: ({ state, edit }) => {
+      const saved = (edit ?? state).values;
+      const { name, entityId, acsUrl } = saved;
+
+      return AppForm.Saml({
+        saved,
+        state:
+          edit === null
+            ? SamlForm.init(saved)
+            : { ...state, values: { ...state.values, name, entityId, acsUrl } },
+        edit: null,
+      });
+    },
+  });
+
+const oidcDirty = (saved: OidcValues, state: OidcState | null) =>
+  state !== null && Object.keys(oidcChange(saved, state.values)).length > 0;
+
+const samlDirty = (saved: SamlValues, state: SamlState | null) =>
+  state !== null && Object.keys(samlChange(saved, state.values)).length > 0;
+
+const tabOf = (tab: string | null) =>
+  Schema.is(Tab)(tab) ? tab : ("overview" as const);
+
+const openTab = (id: string, tab: string) =>
+  Router.replace(
+    AppRoute,
+    AppRoute.AdminItem({
+      params: { section: "sso-applications", id },
+      search: tab === "overview" ? {} : { tab },
+    })
+  ).pipe(Command.asNoop);
+
+/** Whether the app's Edit dialog is open: the URL's `?dialog=edit`. */
+const editing = (props: { readonly dialog: string | null }) =>
+  props.dialog === "edit";
 
 /**
  * One single sign-on app: what to give it, who may sign in, provisioning and
@@ -246,6 +363,8 @@ export const AppDetail = Html.component({
     form: AppForm,
     confirming: Confirming,
     submitting: Schema.Boolean,
+    /** A refused save is opening the tab with the field to fix, to focus it there. */
+    fixing: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   }),
   message: AppDetailMessage,
@@ -268,17 +387,21 @@ export const AppDetail = Html.component({
   restore: (model) => ({
     ...model,
     submitting: false,
+    fixing: false,
     confirming: "none" as const,
   }),
 }).make({
   onPropsChange: (props, previous) =>
-    previous.dialog === "edit" && props.dialog !== "edit"
+    editing(previous) && !editing(props)
       ? AppDetailMessage.ClosedEditDialog()
-      : undefined,
+      : props.tab === previous.tab
+        ? undefined
+        : AppDetailMessage.ChangedTab(),
   init: () => ({
     form: AppForm.Unknown(),
     confirming: "none" as const,
     submitting: false,
+    fixing: false,
     error: null,
   }),
   update: {
@@ -294,15 +417,32 @@ export const AppDetail = Html.component({
       const { form } = $.model;
 
       if (found.protocol === "oidc") {
-        if (form._tag === "Oidc" && oidcDirty(form)) return $.model;
+        if (
+          form._tag === "Oidc" &&
+          (oidcDirty(form.saved, form.state) ||
+            oidcDirty(form.saved, form.edit))
+        ) {
+          return $.model;
+        }
+
         const values = oidcValuesFromClient(found.app);
 
         return $.evolve({
-          form: AppForm.Oidc({ saved: values, state: OidcForm.init(values) }),
+          form: AppForm.Oidc({
+            saved: values,
+            state: OidcForm.init(values),
+            edit: null,
+          }),
         });
       }
 
-      if (form._tag === "Saml" && samlDirty(form)) return $.model;
+      if (
+        form._tag === "Saml" &&
+        (samlDirty(form.saved, form.state) || samlDirty(form.saved, form.edit))
+      ) {
+        return $.model;
+      }
+
       const cert = $.queries.saml;
 
       // Its signing certificate comes with the app's own query.
@@ -318,45 +458,74 @@ export const AppDetail = Html.component({
       );
 
       return $.evolve({
-        form: AppForm.Saml({ saved: values, state: SamlForm.init(values) }),
+        form: AppForm.Saml({
+          saved: values,
+          state: SamlForm.init(values),
+          edit: null,
+        }),
       });
     },
     // A look at another tab replaces the entry: Back leaves the app.
-    SelectedTab: ($, { value }) =>
-      $.run(
-        Router.replace(
-          AppRoute,
-          AppRoute.AdminItem({
-            params: { section: "sso-applications", id: $.props.id },
-            search: value === "overview" ? {} : { tab: value },
-          })
-        ).pipe(Command.asNoop)
-      ),
+    SelectedTab: ($, { value }) => $.run(openTab($.props.id, value)),
+    ChangedTab: ($) =>
+      $.model.fixing
+        ? $.evolve({ fixing: false }).run(
+            FormFocusInvalid.make({ ref: SettingsForm })
+          )
+        : $.model,
     UpdatedOidcText: ($, { name, value }) =>
-      $.evolve({ form: editOidc((s) => changeOidc(s, name, value)) }),
+      $.evolve({
+        form: editOidc(editing($.props), (s) => changeOidc(s, name, value)),
+      }),
     LeftOidcField: ($, { name }) =>
-      $.evolve({ form: editOidc((s) => OidcForm.blur(s, name)) }),
+      $.evolve({
+        form: editOidc(editing($.props), (s) => OidcForm.blur(s, name)),
+      }),
     ToggledOidcFlag: ($, { name, checked }) =>
-      $.evolve({ form: editOidc((s) => changeOidc(s, name, checked)) }),
+      $.evolve({
+        form: editOidc(editing($.props), (s) => changeOidc(s, name, checked)),
+      }),
     PickedClientType: ($) => $.model,
     ChangedOidcScopes: ($, { value }) =>
       $.evolve({
-        form: editOidc((s) => changeOidc(s, "allowedScopes", value)),
+        form: editOidc(editing($.props), (s) =>
+          changeOidc(s, "allowedScopes", value)
+        ),
       }),
     ChangedOidcAccessTeams: ($, { value }) =>
-      $.evolve({ form: editOidc((s) => changeOidc(s, "accessTeams", value)) }),
+      $.evolve({
+        form: editOidc(editing($.props), (s) =>
+          changeOidc(s, "accessTeams", value)
+        ),
+      }),
     UpdatedSamlText: ($, { name, value }) =>
-      $.evolve({ form: editSaml((s) => changeSaml(s, name, value)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) => changeSaml(s, name, value)),
+      }),
     LeftSamlField: ($, { name }) =>
-      $.evolve({ form: editSaml((s) => SamlForm.blur(s, name)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) => SamlForm.blur(s, name)),
+      }),
     ToggledSamlFlag: ($, { name, checked }) =>
-      $.evolve({ form: editSaml((s) => changeSaml(s, name, checked)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) => changeSaml(s, name, checked)),
+      }),
     PickedNameIdFormat: ($, { value }) =>
-      $.evolve({ form: editSaml((s) => changeSaml(s, "nameIdFormat", value)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) =>
+          changeSaml(s, "nameIdFormat", value)
+        ),
+      }),
     ChangedSamlAccessTeams: ($, { value }) =>
-      $.evolve({ form: editSaml((s) => changeSaml(s, "accessTeams", value)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) =>
+          changeSaml(s, "accessTeams", value)
+        ),
+      }),
     PickedAttributePreset: ($, { value }) =>
-      $.evolve({ form: editSaml((s) => applyAttributePreset(s, value)) }),
+      $.evolve({
+        form: editSaml(editing($.props), (s) => applyAttributePreset(s, value)),
+      }),
     // Edit is `?dialog=edit`: Back closes it.
     ClickedEdit: ($) =>
       $.evolve({ error: null }).run(StepDialog.make({ dialog: "edit" })),
@@ -364,21 +533,44 @@ export const AppDetail = Html.component({
       $.model.submitting ? $.model : $.run(StepDialog.make({ dialog: null })),
     // A save on its way brings what it saved.
     ClosedEditDialog: ($) =>
-      $.model.submitting ? $.model : $.evolve({ error: null, form: asSaved }),
+      $.model.submitting
+        ? $.model
+        : $.evolve({ error: null, form: withoutEdit }),
     ClickedDiscard: ($) => $.evolve({ error: null, form: asSaved }),
     SubmittedSettings: ($) => {
       if ($.model.submitting) return $.model;
-      const ref = $.props.dialog === "edit" ? EditForm : SettingsForm;
-
       const { form } = $.model;
+      const inDialog = editing($.props);
+      const open = tabOf($.props.tab);
+
+      // To what is to be fixed: in the dialog, or in the tab that has it.
+      const refuse = (next: AppForm, tab: Tab) =>
+        inDialog || tab === open
+          ? $.evolve({ form: next }).run(
+              FormFocusInvalid.make({ ref: inDialog ? EditForm : SettingsForm })
+            )
+          : $.evolve({ form: next, fixing: true }).run(
+              openTab($.props.id, tab)
+            );
 
       if (form._tag === "Oidc") {
-        const state = OidcForm.submit(form.state);
-        const next = AppForm.Oidc({ ...form, state });
+        const state = OidcForm.submit(inDialog ? oidcDialog(form) : form.state);
 
-        return Option.match(OidcForm.validate(state).value, {
+        const next = AppForm.Oidc(
+          inDialog ? { ...form, edit: state } : { ...form, state }
+        );
+
+        const validated = OidcForm.validate(state);
+
+        return Option.match(validated.value, {
           onNone: () =>
-            $.evolve({ form: next }).run(FormFocusInvalid.make({ ref })),
+            refuse(
+              next,
+              tabToFix(open, {
+                access: validated.fields.accessTeams._tag === "Invalid",
+                advanced: oidcAdvancedInvalid(state),
+              })
+            ),
           onSome: (values) => {
             const payload = oidcChange(form.saved, values);
 
@@ -407,12 +599,23 @@ export const AppDetail = Html.component({
       }
 
       if (form._tag === "Saml") {
-        const state = SamlForm.submit(form.state);
-        const next = AppForm.Saml({ ...form, state });
+        const state = SamlForm.submit(inDialog ? samlDialog(form) : form.state);
 
-        return Option.match(SamlForm.validate(state).value, {
+        const next = AppForm.Saml(
+          inDialog ? { ...form, edit: state } : { ...form, state }
+        );
+
+        const validated = SamlForm.validate(state);
+
+        return Option.match(validated.value, {
           onNone: () =>
-            $.evolve({ form: next }).run(FormFocusInvalid.make({ ref })),
+            refuse(
+              next,
+              tabToFix(open, {
+                access: validated.fields.accessTeams._tag === "Invalid",
+                advanced: samlAdvancedInvalid(state),
+              })
+            ),
           onSome: (values) => {
             const payload = samlChange(form.saved, values);
 
@@ -443,33 +646,26 @@ export const AppDetail = Html.component({
       return $.model;
     },
     SucceededSaveApp: ($) => {
-      // What was saved is what the form holds now.
-      const saved = $.evolve({
-        submitting: false,
-        form: (form) =>
-          AppForm.match(form, {
-            Unknown: () => form,
-            SamlLoading: () => form,
-            Oidc: ({ state }) =>
-              AppForm.Oidc({
-                saved: state.values,
-                state: OidcForm.init(state.values),
-              }),
-            Saml: ({ state }) =>
-              AppForm.Saml({
-                saved: state.values,
-                state: SamlForm.init(state.values),
-              }),
-          }),
-      }).send(ToastProvider, addToast("app-saved", "Changes saved"));
+      const saved = $.evolve({ submitting: false, form: afterSave }).send(
+        ToastProvider,
+        addToast("app-saved", "Changes saved")
+      );
 
-      return $.props.dialog === "edit"
+      return editing($.props)
         ? saved.run(StepDialog.make({ dialog: null }))
         : saved;
     },
     FailedSaveApp: ($, { message }) => {
+      // The fields a refusal names are the dialog's: elsewhere, said above the tabs.
+      if (!editing($.props)) {
+        return $.evolve({
+          submitting: false,
+          error: message,
+          form: withoutEdit,
+        });
+      }
+
       const field = refusedField(message);
-      const ref = $.props.dialog === "edit" ? EditForm : SettingsForm;
 
       if (
         field !== null &&
@@ -478,8 +674,10 @@ export const AppDetail = Html.component({
       ) {
         return $.evolve({
           submitting: false,
-          form: editOidc((s) => OidcForm.reject(s, { [field]: [message] })),
-        }).run(FormFocusInvalid.make({ ref }));
+          form: editOidc(true, (s) =>
+            OidcForm.reject(s, { [field]: [message] })
+          ),
+        }).run(FormFocusInvalid.make({ ref: EditForm }));
       }
 
       if (
@@ -489,8 +687,10 @@ export const AppDetail = Html.component({
       ) {
         return $.evolve({
           submitting: false,
-          form: editSaml((s) => SamlForm.reject(s, { [field]: [message] })),
-        }).run(FormFocusInvalid.make({ ref }));
+          form: editSaml(true, (s) =>
+            SamlForm.reject(s, { [field]: [message] })
+          ),
+        }).run(FormFocusInvalid.make({ ref: EditForm }));
       }
 
       return $.evolve({ submitting: false, error: message });
@@ -530,13 +730,15 @@ export const AppDetail = Html.component({
           AppForm.match(form, {
             Unknown: () => form,
             SamlLoading: () => form,
-            Oidc: ({ saved, state }) =>
+            Oidc: ({ saved, state, edit }) =>
               AppForm.Oidc({
+                edit,
                 saved: { ...saved, enabled },
                 state: changeOidc(state, "enabled", enabled),
               }),
-            Saml: ({ saved, state }) =>
+            Saml: ({ saved, state, edit }) =>
               AppForm.Saml({
+                edit,
                 saved: { ...saved, enabled },
                 state: changeSaml(state, "enabled", enabled),
               }),
@@ -588,9 +790,10 @@ export const AppDetail = Html.component({
             )
       );
     },
+    // In the removed app's place, so Back doesn't look for it.
     SucceededDeleteApp: ($) =>
       $.send(ToastProvider, addToast("app-deleted", "App removed")).run(
-        AppNavigation.AdminSection.push({
+        AppNavigation.AdminSection.replace({
           params: { section: "sso-applications" },
         }).pipe(Command.asNoop)
       ),
@@ -599,7 +802,8 @@ export const AppDetail = Html.component({
   view: (h, model) =>
     AsyncResult.match(keepLoaded(h.queries.state), {
       onInitial: () => LoadingRows(h, 4),
-      onFailure: () => LoadFailed(h, "this app"),
+      onFailure: () =>
+        AppFailed(h, { key: "failed", props: { what: "this app" } }),
       onSuccess: ({ value: state }) => {
         const found = findApp(state, h.props.id);
 
@@ -632,12 +836,10 @@ export const AppDetail = Html.component({
           h,
           {
             ...model,
-            oidc: form._tag === "Oidc" ? form.state : null,
-            oidcSaved: form._tag === "Oidc" ? form.saved : null,
-            saml: form._tag === "Saml" ? form.state : null,
-            samlSaved: form._tag === "Saml" ? form.saved : null,
+            oidc: form._tag === "Oidc" ? form : null,
+            saml: form._tag === "Saml" ? form : null,
             tab: tabOf(h.props.tab),
-            editing: h.props.dialog === "edit",
+            editing: editing(h.props),
           },
           state,
           found,
@@ -647,15 +849,10 @@ export const AppDetail = Html.component({
     }),
 });
 
-const tabOf = (tab: string | null) =>
-  Schema.is(Tab)(tab) ? tab : ("overview" as const);
-
 type DetailModel = {
   readonly tab: Tab;
-  readonly oidc: typeof OidcForm.State.Type | null;
-  readonly oidcSaved: (typeof OidcForm.State.Type)["values"] | null;
-  readonly saml: typeof SamlForm.State.Type | null;
-  readonly samlSaved: (typeof SamlForm.State.Type)["values"] | null;
+  readonly oidc: OidcApp | null;
+  readonly saml: SamlApp | null;
   readonly editing: boolean;
   readonly confirming: "none" | "rotate" | "delete";
   readonly submitting: boolean;
@@ -678,12 +875,8 @@ function DetailView(
     h.isRunning(UpdateOidcClient) || h.isRunning(UpdateSamlApplication);
 
   const dirty =
-    (model.oidc !== null &&
-      model.oidcSaved !== null &&
-      Object.keys(oidcChange(model.oidcSaved, model.oidc.values)).length > 0) ||
-    (model.saml !== null &&
-      model.samlSaved !== null &&
-      Object.keys(samlChange(model.samlSaved, model.saml.values)).length > 0);
+    (model.oidc !== null && oidcDirty(model.oidc.saved, model.oidc.state)) ||
+    (model.saml !== null && samlDirty(model.saml.saved, model.saml.state));
 
   const saveBar = () =>
     !managed &&
@@ -697,10 +890,14 @@ function DetailView(
           .attr("type", "button")
           .on("click", AppDetailMessage.ClickedDiscard())
           .children("Discard"),
-      h.button
+      Button(h, {
+        props: {
+          type: "submit",
+          disabled: !dirty || busy,
+          focusableWhenDisabled: true,
+        },
+      })
         .class("btn btn-primary")
-        .attr("type", "submit")
-        .disabled(!dirty || busy)
         .children(busy ? "Saving…" : "Save changes")
     );
 
@@ -819,7 +1016,7 @@ function DetailView(
   const access =
     found.protocol === "oidc" && model.oidc !== null
       ? OidcAccessFields(h, {
-          state: model.oidc,
+          state: model.oidc.state,
           edits: oidcEdits,
           teams: state.teams,
           scopes: state.availableScopes,
@@ -829,7 +1026,7 @@ function DetailView(
       : model.saml === null
         ? null
         : SamlAccessFields(h, {
-            state: model.saml,
+            state: model.saml.state,
             edits: samlEdits,
             teams: state.teams,
             readOnly: managed,
@@ -838,7 +1035,7 @@ function DetailView(
   const advanced =
     found.protocol === "oidc" && model.oidc !== null
       ? OidcAdvancedFields(h, {
-          state: model.oidc,
+          state: model.oidc.state,
           edits: oidcEdits,
           creating: false,
           admin,
@@ -846,7 +1043,7 @@ function DetailView(
         })
       : model.saml === null
         ? null
-        : SamlAdvancedFields(h, model.saml, samlEdits, managed || busy);
+        : SamlAdvancedFields(h, model.saml.state, samlEdits, managed || busy);
 
   return h.div.class("apps-page detail").children(
     h.a
@@ -1000,12 +1197,12 @@ function DetailView(
         model.oidc === null
           ? model.saml === null
             ? h.div()
-            : SamlConnectionFields(h, model.saml, samlEdits, busy)
+            : SamlConnectionFields(h, samlDialog(model.saml), samlEdits, busy)
           : h.div
               .class("form-stack")
               .children(
-                OidcNameField(h, model.oidc, oidcEdits, busy),
-                OidcRedirectField(h, model.oidc, oidcEdits, busy)
+                OidcNameField(h, oidcDialog(model.oidc), oidcEdits, busy),
+                OidcRedirectField(h, oidcDialog(model.oidc), oidcEdits, busy)
               ),
     }),
     ConfirmDialog(h, {

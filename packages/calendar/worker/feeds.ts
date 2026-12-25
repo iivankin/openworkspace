@@ -13,17 +13,25 @@ import { users } from "@open-workspace/core/schema";
 import { and, eq, gte, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 
-import { FEED_PATH } from "../shared/module.ts";
-import { readCalendar, writeCalendar } from "./ics.ts";
+import { calendarColors, FEED_PATH } from "../shared/module.ts";
+import { readable, readCalendar, writeCalendar } from "./ics.ts";
 import type { IcsSkipped } from "./ics.ts";
 import { writable } from "./itip.ts";
 import { calendars, events } from "./schema.ts";
-import { CalendarError, icsRowValues, ownCalendar, setUp } from "./store.ts";
+import {
+  CalendarError,
+  calendarsOf,
+  createCalendar,
+  icsRowValues,
+  ownCalendar,
+  setUp,
+} from "./store.ts";
 
 /**
  * A calendar's subscription link, which phones and other calendars poll,
  * and `.ics` files people bring from elsewhere. The link's secret is shown
- * once; only its hash is kept, and making a new one ends the old.
+ * once; only its hash is kept, and making a new one ends the old. For a
+ * person's own calendars: apps get a team's over CalDAV, as the person.
  */
 
 export function feedUrl(env: Env, token: string) {
@@ -135,7 +143,7 @@ export const feedRoutes = new Hono<AppEnv>().get(
     // Guests' addresses stay in the workspace: a feed is read by apps the link was given to.
     const body = writeCalendar(
       rows.map((row) => writable(row, { attendees: [], organizer: null })),
-      { name: calendar.name }
+      { name: calendar.name ?? "" }
     );
 
     return c.body(body, 200, {
@@ -150,13 +158,15 @@ export const feedRoutes = new Hono<AppEnv>().get(
  * Adds a file's events to a calendar, or updates the ones it added before
  * (the same UID). Guests and organizers are left out: an imported event is
  * the person's own, and changing it emails no one. Times in no zone are
- * read in theirs.
+ * read in theirs. With `newerOnly`, an event that's there changes only if it
+ * changed in the file after it did here.
  */
 export async function importIcs(
   db: Database,
   userId: string,
   calendarId: string,
-  text: string
+  text: string,
+  newerOnly = false
 ) {
   await ownCalendar(db, userId, calendarId);
   const { timeZone } = await setUp(db, userId);
@@ -166,6 +176,7 @@ export async function importIcs(
     return {
       added: 0,
       updated: 0,
+      unchanged: 0,
       skipped: [{ title: "The file", reason: "It isn't an iCalendar file" }],
     };
   }
@@ -173,6 +184,7 @@ export async function importIcs(
   const skipped: IcsSkipped[] = [...calendar.skipped];
   let added = 0;
   let updated = 0;
+  let unchanged = 0;
   const now = Date.now();
 
   const keyOf = (uid: string, recurrenceId: number) =>
@@ -188,6 +200,7 @@ export async function importIcs(
           recurrenceId: events.recurrenceId,
           replyAddress: events.replyAddress,
           attendees: events.attendees,
+          updatedAt: events.updatedAt,
         })
         .from(events)
         .where(eq(events.calendarId, calendarId))
@@ -204,7 +217,7 @@ export async function importIcs(
 
     try {
       // As the app checks an event: a bad zone, a rule it can't repeat, a year-long event.
-      values = icsRowValues(event);
+      values = icsRowValues(readable(event));
     } catch (error) {
       if (!(error instanceof CalendarError)) throw error;
       skipped.push({ title: event.title || "An event", reason: error.message });
@@ -224,6 +237,13 @@ export async function importIcs(
         title: event.title,
         reason: "It has guests: change it on your calendar, so they're told",
       });
+    } else if (
+      existing &&
+      newerOnly &&
+      event.changedAt !== null &&
+      event.changedAt <= existing.updatedAt
+    ) {
+      unchanged += 1;
     } else if (existing) {
       writes.push(
         db
@@ -252,6 +272,7 @@ export async function importIcs(
         recurrenceId,
         replyAddress: null,
         attendees: [],
+        updatedAt: now,
       });
       added += 1;
     }
@@ -265,5 +286,30 @@ export async function importIcs(
     if (first) await db.batch([first, ...rest]);
   }
 
-  return { added, updated, skipped };
+  return { added, updated, unchanged, skipped };
+}
+
+/** Imports a file into the person's calendar of this name, made if they have none, or their default one (`importIcs`). */
+export async function bringIcs(
+  db: Database,
+  userId: string,
+  name: string | undefined,
+  text: string
+) {
+  const { defaultCalendarId } = await setUp(db, userId);
+
+  if (name === undefined && defaultCalendarId !== null) {
+    return importIcs(db, userId, defaultCalendarId, text, true);
+  }
+
+  const own = await calendarsOf(db, userId, isNull(calendars.teamId));
+
+  const calendar =
+    own.find((row) => row.name === name) ??
+    (await createCalendar(db, userId, {
+      name: name ?? "Calendar",
+      color: calendarColors[own.length % calendarColors.length] ?? "c1",
+    }));
+
+  return importIcs(db, userId, calendar.id, text, true);
 }

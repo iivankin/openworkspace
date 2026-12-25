@@ -1,17 +1,15 @@
 import type { Html } from "effect/ui/html";
 
 export function initials(name: string) {
-  const words = name.trim().split(/\s+/u).filter(Boolean);
+  // Words that begin with a letter or a digit: not an emoji, half of which is no character.
+  const letters = name
+    .split(/\s+/u)
+    .flatMap((word) => /^[\p{L}\p{N}]/u.exec(word) ?? []);
 
-  const first = words[0];
-  const last = words.at(-1);
+  const first = letters[0] ?? /[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?";
+  const last = letters.length > 1 ? letters.at(-1) : "";
 
-  const letters =
-    words.length > 1 && first !== undefined && last !== undefined
-      ? [first[0], last[0]]
-      : [name.trim()[0] ?? "?"];
-
-  return letters.join("").toUpperCase();
+  return `${first}${last}`.toUpperCase();
 }
 
 /** A person's photo, or their initials on the warm "me" gradient. */

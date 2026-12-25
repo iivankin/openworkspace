@@ -18,7 +18,7 @@ import {
   selectedForwardFiles,
   textWithQuotedContext,
 } from "./outbound-content";
-import { plainBody } from "./plain-body";
+import { plainBody, previewLine } from "./plain-body";
 import { address, replyThreadHeaders } from "./rfc";
 import type { InlineImage } from "./rich-content";
 import type { composeSchema } from "./schemas";
@@ -511,7 +511,7 @@ export async function prepareOutgoingEmail(input: {
     ccJson: cc,
     bccJson: bcc,
     subject: compose.subject || "(no subject)",
-    preview: content.bodyText.replaceAll(/\s+/gu, " ").trim().slice(0, 220),
+    preview: previewLine(content.bodyText, 220),
     bodyText: content.bodyText,
     quotedText,
     bodyHtmlR2Key,

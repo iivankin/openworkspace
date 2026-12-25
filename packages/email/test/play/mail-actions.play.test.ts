@@ -232,7 +232,7 @@ test("opening an unread conversation reads it before the server answers", () => 
               role("listitem"),
               role("button", { name: new RegExp(`^Open ${subject}`, "u") })
             ),
-            role("img", { name: /unread messages$/u })
+            role("img", { name: /unread messages?$/u })
           )
         )
         .toExist();
@@ -300,22 +300,107 @@ test("selecting loaded search results acts only on the matching conversations", 
         );
       });
 
-      const select = role("checkbox", { name: "Select loaded conversations" });
       yield* searchMail(play, "three decisions");
 
-      // While the search loads, the rows on screen are the Inbox's: one
-      // picked shows the bar, but its Select all waits for the results.
-      yield* play.click(button(`Select ${OFFSITE}`));
-      yield* play.expect(select).toBeDisabled();
+      // While the search loads, the rows on screen are the Inbox's: none can
+      // be picked.
+      yield* play.expect(button(`Select ${OFFSITE}`)).toBeAbsent();
       yield* search.release;
 
-      yield* play.expect(row(OFFSITE)).toBeAbsent();
-      yield* play.expect(select).toBeDisabled(false);
-      yield* play.click(select);
+      yield* play.click(button(`Select ${LAUNCH}`));
       yield* play.click(button("Mark selected as read"));
       expect(bulkActions(api)).toEqual([
         { type: "read", isRead: true, conversationIds: ["conv_demo_launch"] },
       ]);
+    })
+  );
+});
+
+test("a selected conversation that left the list is neither counted nor acted on", () => {
+  const { api } = setup();
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(row(OFFSITE));
+      yield* play.click(button(`Select ${OFFSITE}`));
+      yield* play.click(button(`Select ${LAUNCH}`));
+      yield* play.expect(text("2 selected")).toExist();
+
+      yield* play.click(button("Archive conversation"));
+      yield* play.expect(text("1 selected")).toExist();
+      yield* play.click(button("Mark selected as read"));
+      expect(bulkActions(api).at(-1)).toEqual({
+        type: "read",
+        isRead: true,
+        conversationIds: ["conv_demo_launch"],
+      });
+    })
+  );
+});
+
+test("a bulk action that fails brings its rows and their selection back", () => {
+  const { api } = setup();
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(`Select ${OFFSITE}`));
+      yield* play.click(button(`Select ${LAUNCH}`));
+
+      const archive = hold(
+        api,
+        (sent) => movesTo(sent, "archive"),
+        () => failure(500, "INTERNAL_ERROR", "Something went wrong")
+      );
+
+      yield* play.click(button("Archive selected"));
+      yield* play.expect(row(OFFSITE)).toBeAbsent();
+      yield* play.expect(button("Archive selected")).toBeAbsent();
+
+      yield* archive.release;
+      yield* play.expect(text("Something went wrong")).toExist();
+
+      for (const subject of [OFFSITE, LAUNCH]) {
+        yield* play
+          .expect(button(`Select ${subject}`))
+          .toHaveAttribute("aria-pressed", "true");
+      }
+
+      // Again fails the same way: the selection isn't lost the second time.
+      yield* play.click(button("Archive selected"));
+      yield* play.expect(button("Archive selected")).toExist();
+    })
+  );
+});
+
+test("an archived conversation stays away when the list can't refresh, and Undo brings it back", () => {
+  const { api } = setup();
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(row(OFFSITE)).toExist();
+
+      const refused = api.intercept((sent) =>
+        inboxRead(sent)
+          ? failure(503, "UNAVAILABLE", "Mail is unavailable")
+          : undefined
+      );
+
+      yield* play.click(button(`Select ${OFFSITE}`));
+      yield* play.click(button("Archive selected"));
+
+      // The refresh after it failed: the list offers another try.
+      yield* play.expect(button("Retry refresh")).toExist();
+      yield* play.expect(row(OFFSITE)).toBeAbsent();
+      yield* play.expect(row(LAUNCH)).toExist();
+
+      yield* play.click(button("Undo"));
+      yield* play.expect(button("Retry refresh")).toExist();
+      yield* play.expect(row(OFFSITE)).toExist();
+
+      refused();
+      yield* play.click(button("Retry refresh"));
+      yield* play.expect(row(OFFSITE)).toExist();
+      yield* play.expect(button("Retry refresh")).toBeAbsent();
     })
   );
 });
@@ -362,6 +447,7 @@ test("Undo from Inbox and Archive restores the original custom folder", () => {
       expect(browser.path()).toBe(`${inboxUrl}/archive/conv_demo_offsite`);
       yield* play.click(button("Move to folder"));
       yield* play.click(role("menuitem", { name: "New orders" }));
+      yield* play.expect(text("Filed in New orders")).toExist();
       yield* play.click(button("Undo"));
       expect(undone()).toHaveLength(2);
       expect(mail.get("conv_demo_offsite")).toMatchObject({
@@ -767,6 +853,120 @@ test("the header says who sent it, and its details show every address", () => {
         .toExist();
       yield* play.click(button("Hide message details"));
       yield* play.expect(list).toBeAbsent();
+    })
+  );
+});
+
+test("only files the app can show offer a preview", () => {
+  const file = (filename: string, contentType: string) => ({
+    id: `att_${filename}`,
+    filename,
+    contentType,
+    size: 2048,
+    contentId: null,
+    disposition: "attachment" as const,
+    pdfPreviewStatus: null,
+  });
+
+  const { api } = setup(
+    new FakeMail([
+      conversation({
+        id: "conv_files",
+        subject: "Files",
+        detail: {
+          attachments: [
+            file("photo.png", "image/png"),
+            file("backup.zip", "application/zip"),
+            file("invite.ics", "text/calendar"),
+          ],
+        },
+      }),
+    ])
+  );
+
+  return playApp({ url: `${inboxUrl}/inbox/conv_files`, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(button("Preview photo.png")).toExist();
+      yield* play.expect(text("backup.zip")).toExist();
+      yield* play.expect(button("Preview backup.zip")).toBeAbsent();
+      yield* play.expect(button("Preview invite.ics")).toBeAbsent();
+    })
+  );
+});
+
+test("a new forward starts in To, and Cc takes focus when its button opens it", () => {
+  const { api } = setup();
+
+  api.answer({
+    compose: {
+      forwardSource: ({ params }) => ({
+        ok: true,
+        message: {
+          id: params.id,
+          conversationId: "conv_demo_offsite",
+          fromAddress: "kate@demo.example",
+          fromName: "Kate Morgan",
+          subject: OFFSITE,
+          preview: "Here are the three venues we liked.",
+          attachments: [],
+          security: null,
+        },
+      }),
+    },
+  });
+
+  const field = (name: string) =>
+    role("combobox", { name: `${name} recipients` });
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(row(OFFSITE));
+      yield* play.click(button("More actions"));
+      yield* play.click(role("menuitem", { name: "Forward" }));
+      yield* play.expect(field("To")).toBeFocused();
+      yield* play.click(button("Cc"));
+      yield* play.expect(field("Cc")).toBeFocused();
+    })
+  );
+});
+
+test("a forward of more files than a message takes says how many to remove", () => {
+  const { api } = setup();
+
+  api.answer({
+    compose: {
+      forwardSource: ({ params }) => ({
+        ok: true,
+        message: {
+          id: params.id,
+          conversationId: "conv_demo_offsite",
+          fromAddress: "kate@demo.example",
+          fromName: "Kate Morgan",
+          subject: OFFSITE,
+          preview: "Here are the three venues we liked.",
+          attachments: Array.from({ length: 11 }, (_, index) => ({
+            id: `att_${index}`,
+            filename: `venue-${index}.pdf`,
+            contentType: "application/pdf",
+            size: 1000,
+            disposition: "attachment",
+          })),
+          security: null,
+        },
+      }),
+    },
+  });
+
+  const tooMany = text("A message takes 10 files at most: remove 1");
+
+  return playApp({ url: inboxUrl, api }, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(row(OFFSITE));
+      yield* play.click(button("More actions"));
+      yield* play.click(role("menuitem", { name: "Forward" }));
+      yield* play.expect(tooMany).toExist();
+      yield* play.click(button("Remove venue-3.pdf"));
+      yield* play.expect(tooMany).toBeAbsent();
     })
   );
 });

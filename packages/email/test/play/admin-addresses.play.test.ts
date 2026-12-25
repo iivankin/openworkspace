@@ -8,8 +8,8 @@ import {
   team,
   upToDate,
 } from "@open-workspace/core/testing/play/admin";
-import { back, playApp } from "@open-workspace/core/testing/play/app";
-import { domain, sam } from "@open-workspace/core/testing/play/demo";
+import { back, goto, playApp } from "@open-workspace/core/testing/play/app";
+import { domain, kate, sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -19,6 +19,38 @@ import { FakeMail, mailApi } from "./mail.fixture.ts";
 
 const { role, label } = HtmlLocator;
 const { inside, text } = Locator;
+
+/** What a person's page asks for beside their addresses. */
+const noSessions = {
+  userSessions: () => ({ ok: true as const, sessions: [] }),
+  userAppPasswords: () => ({ ok: true as const, passwords: [] }),
+};
+
+/** A person's inbox as the server lists it. */
+function personal(id: string, handle: string, ownerUserId: string) {
+  const address: AdminAddress = {
+    id,
+    address: `${handle}@${domain}`,
+    displayName: handle,
+    ownerUserId,
+    teamId: null,
+    delivery: "inbox",
+    listPosting: "workspace",
+    isPrimary: false,
+    aliasOf: null,
+    forwardTo: null,
+    catchAll: false,
+    icon: null,
+    color: null,
+    domain,
+    createdByUserId: sam.id,
+    createdAt: "2026-12-10T09:00:00.000Z",
+    updatedAt: "2026-12-10T09:00:00.000Z",
+    kind: "personal",
+  };
+
+  return address;
+}
 
 test("saving an address sends only the display name, so another admin's list posting change is kept", () => {
   const directory = demoDirectory();
@@ -226,6 +258,156 @@ test("a team inbox takes an emoji and a colour, and saves only those", () => {
 
       expect(sent).toMatchObject({ delivery: "forward" });
       expect(sent).not.toHaveProperty("icon");
+    })
+  );
+});
+
+test("a new address and its forward destinations are checked in the form", () => {
+  const directory = demoDirectory();
+  directory.teams.push(team("team_front", "Front desk", [sam.id]));
+  const api = mailApi(sam, new FakeMail().fakes());
+
+  api.answer({
+    adminPeople: { state: () => stateOf(directory, sam) },
+    adminWorkspace: { updates: () => upToDate },
+    adminWebhooks: { list: () => noWebhooks },
+    mailAdmin: {
+      addresses: () => ({
+        ok: true,
+        mailboxes: [],
+        domains: [domain],
+        unlistedDomains: [],
+      }),
+      forwardDestinations: () => ({
+        ok: true,
+        connected: false,
+        destinations: [],
+      }),
+    },
+  });
+
+  const form = role("dialog", { name: "New address" });
+  const badName = text("Use letters, numbers", { exact: false });
+  const badForward = text("Enter full addresses", { exact: false });
+
+  return playApp(
+    { url: "/admin/teams/team_front?dialog=address%3Anew", api },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.type(inside(form, label("Address")), "bad name!!");
+        yield* play.click(inside(form, role("radio", { name: /^Forward/u })));
+        yield* play.type(
+          inside(form, label("Forward to")),
+          "not an address, desk@partner.example"
+        );
+        yield* play.click(
+          inside(form, role("button", { name: "Add address" }))
+        );
+        yield* play.expect(inside(form, badName)).toExist();
+        yield* play.expect(inside(form, badForward)).toExist();
+
+        yield* play.type(inside(form, label("Address")), "front.desk");
+        yield* play.type(
+          inside(form, label("Forward to")),
+          "desk@partner.example"
+        );
+        yield* play.expect(inside(form, badName)).toBeAbsent();
+        yield* play.expect(inside(form, badForward)).toBeAbsent();
+      })
+  );
+});
+
+test("a people manager reads an administrator's addresses without changing them", () => {
+  const directory = demoDirectory();
+  const manager = { ...kate, permissions: ["manage_people"] };
+  const api = mailApi(manager, new FakeMail().fakes());
+
+  api.answer({
+    adminPeople: {
+      state: () => stateOf(directory, manager),
+      ...noSessions,
+    },
+    adminWorkspace: { updates: () => upToDate },
+    mailAdmin: {
+      addresses: () => ({
+        ok: true,
+        mailboxes: [
+          personal("mbx_sam", "sam", sam.id),
+          personal("mbx_alex", "alex", "usr_demo_invited"),
+        ],
+        domains: [domain],
+        unlistedDomains: [],
+      }),
+    },
+  });
+
+  const panel = role("region", { name: "Mailboxes" });
+  const inPanel = (name: string) => inside(panel, role("button", { name }));
+
+  return playApp(
+    { url: `/admin/people/${sam.id}?dialog=address%3Ambx_sam`, api },
+    (play) =>
+      Effect.gen(function* () {
+        // A link to the address's dialog opens nothing here.
+        yield* play.click(inside(panel, role("button", { name: /^sam@/u })));
+        yield* play.expect(inside(panel, text("Display name"))).toExist();
+        yield* play.expect(role("dialog")).toBeAbsent();
+        yield* play.expect(inPanel("Add")).toBeAbsent();
+        yield* play.expect(inPanel("Edit address")).toBeAbsent();
+        yield* play.expect(inPanel("Delete")).toBeAbsent();
+        yield* play.expect(text("auto-reply", { exact: false })).toBeAbsent();
+
+        // Someone they may manage keeps the actions.
+        yield* goto("/admin/people/usr_demo_invited");
+        yield* play.click(inside(panel, role("button", { name: /^alex@/u })));
+        yield* play.expect(inPanel("Add")).toExist();
+        yield* play.expect(inPanel("Edit address")).toExist();
+      })
+  );
+});
+
+test("deleting an address moves focus to the one beside it, then to Add", () => {
+  let mailboxes = ["one", "two"].map((handle) =>
+    personal(`mbx_${handle}`, handle, kate.id)
+  );
+
+  const api = mailApi(sam, new FakeMail().fakes());
+
+  api.answer({
+    adminPeople: {
+      state: () => stateOf(demoDirectory(), sam),
+      ...noSessions,
+    },
+    adminWorkspace: { updates: () => upToDate },
+    adminWebhooks: { list: () => noWebhooks },
+    mailAdmin: {
+      addresses: () => ({
+        ok: true,
+        mailboxes,
+        domains: [domain],
+        unlistedDomains: [],
+      }),
+      deleteAddress: ({ params }) => {
+        mailboxes = mailboxes.filter((mailbox) => mailbox.id !== params.id);
+
+        return { ok: true, mailboxId: params.id };
+      },
+    },
+  });
+
+  const remove = (handle: string) => [
+    role("button", { name: new RegExp(`^${handle}@`, "u") }),
+    role("button", { name: "Delete" }),
+    inside(role("alertdialog"), role("button", { name: "Delete address" })),
+  ];
+
+  return playApp({ url: `/admin/people/${kate.id}`, api }, (play) =>
+    Effect.gen(function* () {
+      for (const step of remove("two")) yield* play.click(step);
+      yield* play.expect(role("button", { name: /^one@/u })).toBeFocused();
+
+      for (const step of remove("one")) yield* play.click(step);
+      yield* play.expect(role("button", { name: "Add" })).toBeFocused();
     })
   );
 });

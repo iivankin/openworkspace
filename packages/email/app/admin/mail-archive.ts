@@ -10,6 +10,7 @@ import {
   RefetchQuery,
   Row,
 } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -22,7 +23,7 @@ import { failureText, GetArchive, RunArchive } from "../settings/queries.ts";
 
 import "../styles/mail-settings.css";
 
-const timeFormat = new Intl.DateTimeFormat("en", {
+const timeFormat = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "medium",
   timeStyle: "short",
 });

@@ -185,7 +185,9 @@ export class SettleComposerSend extends Command.Service<SettleComposerSend>()(
             forwardedAttachmentIds: next.forwarded.map((file) => file.id),
           };
 
-          const key = JSON.stringify([target, body, version]);
+          // Sending saves a message never saved first, as version 1
+          // (outbox.ts): its retry is the same message.
+          const key = JSON.stringify([target, body, Math.max(version, 1)]);
 
           return SettleOutcome.SettledSend({
             body,
@@ -222,7 +224,10 @@ export function sentToast(result: SentResult, kind: "message" | "reply") {
 
   if (result.externalizedAttachments) {
     return {
-      title: `${result.externalizedAttachments} large attachment${result.externalizedAttachments === 1 ? "" : "s"} sent as 30-day download links`,
+      title:
+        result.externalizedAttachments === 1
+          ? "1 large attachment sent as a 30-day download link"
+          : `${result.externalizedAttachments} large attachments sent as 30-day download links`,
       type: "success",
     } as const;
   }

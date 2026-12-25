@@ -307,4 +307,35 @@ describe("forwarding received mail", () => {
     const { bodyText: text } = await forward(forwarded.id);
     expect(text).toContain("The signed contract is ready.");
   });
+
+  it("names a bounce's files, which come without names", async () => {
+    const bounce = await deliver(
+      "Undelivered Mail Returned to Sender",
+      [
+        "--b",
+        "Content-Type: text/plain",
+        "",
+        "Your message could not be delivered.",
+        "--b",
+        "Content-Type: message/delivery-status",
+        "",
+        "Reporting-MTA: dns; mx.sender.example",
+        "",
+        "--b",
+        "Content-Type: message/rfc822",
+        "Content-Disposition: attachment",
+        "",
+        "Subject: Contract",
+        "",
+        "Here it is.",
+        "--b--",
+      ],
+      'multipart/report; report-type=delivery-status; boundary="b"'
+    );
+
+    expect(bounce.attachmentsJson.map(({ filename }) => filename)).toEqual([
+      "delivery-status.txt",
+      "message.eml",
+    ]);
+  });
 });

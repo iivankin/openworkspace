@@ -6,6 +6,10 @@
  * destinations. The address itself is edited in a dialog.
  */
 import {
+  isValidExternalEmailAddress,
+  userTargetRefusalReason,
+} from "@open-workspace/core/shared";
+import {
   addToast,
   Banner,
   changeAddress,
@@ -30,7 +34,7 @@ import {
 import { Layer, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { RadioGroup, ToastProvider } from "effect/ui/kit";
 import { ChevronDown, Mail, Plus, Star, Trash2 } from "lucide";
 
@@ -140,6 +144,11 @@ const AddressPanelProps = Schema.Struct({
    * `address:new` adds one; an address's signature and auto-reply have theirs.
    */
   dialog: Schema.NullOr(Schema.String),
+  /** Who is looking. */
+  viewer: Schema.Struct({
+    role: Schema.String,
+    permissions: Schema.Array(Schema.String),
+  }),
 });
 
 type Props = typeof AddressPanelProps.Type;
@@ -186,11 +195,14 @@ export const AddressPanelMessage = UiSchema.TaggedEnum({
   ClickedMakePrimary: { id: Schema.String },
   SucceededMakePrimary: {},
   ClickedDelete: { id: Schema.String },
-  SucceededDeleteAddress: {},
+  SucceededDeleteAddress: { focus: Schema.NullOr(Schema.String) },
   FailedAddressAction: { message: Schema.String },
 });
 
 type Msg = typeof AddressPanelMessage.Type;
+
+const AddButton = Html.ref("AddAddressButton", "button");
+const AddressButton = Html.ref("AddressButton", "button");
 
 type Loaded = {
   readonly mailboxes: readonly AdminAddress[];
@@ -198,7 +210,7 @@ type Loaded = {
   readonly unlistedDomains: readonly string[];
 };
 
-type Owner = { readonly name: string; readonly slug: string | null };
+type Owner = ReturnType<typeof ownerOf>;
 
 /** The owner's addresses, primary first. */
 function ownAddresses(props: Props, all: readonly AdminAddress[]) {
@@ -219,6 +231,7 @@ function loaded(queries: {
   return AsyncResult.isSuccess(addresses) ? addresses.value : null;
 }
 
+/** The owner's name, a team's handle, and whether the viewer may change the addresses. */
 function ownerOf(
   props: Props,
   directory: AsyncResult.AsyncResult<
@@ -226,6 +239,8 @@ function ownerOf(
       readonly users: readonly {
         readonly id: string;
         readonly name: string;
+        readonly role: string;
+        readonly permissions: readonly string[];
       }[];
       readonly teams: readonly {
         readonly id: string;
@@ -236,17 +251,31 @@ function ownerOf(
     unknown
   >
 ) {
-  if (!AsyncResult.isSuccess(directory)) return { name: "", slug: null };
+  const team = props.owner === "team";
 
-  if (props.owner === "person") {
-    const user = directory.value.users.find((u) => u.id === props.ownerId);
-
-    return { name: user?.name ?? "", slug: null };
+  if (!AsyncResult.isSuccess(directory)) {
+    return { name: "", slug: null, manageable: team };
   }
 
-  const team = directory.value.teams.find((t) => t.id === props.ownerId);
+  if (team) {
+    const found = directory.value.teams.find((t) => t.id === props.ownerId);
 
-  return { name: team?.name ?? "", slug: team?.slug ?? null };
+    return {
+      name: found?.name ?? "",
+      slug: found?.slug ?? null,
+      manageable: true,
+    };
+  }
+
+  const user = directory.value.users.find((u) => u.id === props.ownerId);
+
+  return {
+    name: user?.name ?? "",
+    slug: null,
+    manageable:
+      user !== undefined &&
+      userTargetRefusalReason(props.viewer, user) === null,
+  };
 }
 
 const editForm = (model: Model, change: (form: AddressForm) => AddressForm) =>
@@ -331,6 +360,18 @@ function saveCommand(
         AddressPanelMessage.SucceededSaveAddress({ created: false, id }),
       onFailure,
     })
+  );
+}
+
+/** Why a new address can't be created as typed. */
+function newAddressError(state: DomainAddress, domains: readonly string[]) {
+  const { address, refusal } = resolveAddress(state, domains);
+
+  return (
+    refusal ??
+    (address !== null && !isValidExternalEmailAddress(address)
+      ? "Use letters, numbers, hyphens and underscores, with single dots between them"
+      : null)
   );
 }
 
@@ -474,9 +515,7 @@ export const AddressPanelNoDeps = Html.component({
       const errors = addressFormErrors(editing.form);
 
       const refusal =
-        editing.id === null
-          ? resolveAddress(editing.address, domains).refusal
-          : null;
+        editing.id === null ? newAddressError(editing.address, domains) : null;
 
       if (
         refusal !== null ||
@@ -520,10 +559,18 @@ export const AddressPanelNoDeps = Html.component({
         );
       }
 
+      const ids = ownAddresses($.props, loaded($.queries)?.mailboxes ?? []).map(
+        (mailbox) => mailbox.id
+      );
+
+      const index = ids.indexOf(confirming.id);
+      const focus = ids[index + 1] ?? ids[index - 1] ?? null;
+
       return $.evolve({ saving: true }).run(
         DeleteAddress.make({ params: { id: confirming.id } }).pipe(
           Command.match({
-            onSuccess: () => AddressPanelMessage.SucceededDeleteAddress(),
+            onSuccess: () =>
+              AddressPanelMessage.SucceededDeleteAddress({ focus }),
             onFailure: (error) =>
               AddressPanelMessage.FailedAddressAction({
                 message: failureText(error),
@@ -569,11 +616,16 @@ export const AddressPanelNoDeps = Html.component({
       ),
     ClickedDelete: ($, { id }) =>
       $.evolve({ confirming: { _tag: "Delete", id } }),
-    SucceededDeleteAddress: ($) =>
-      $.evolve({ saving: false, confirming: null, open: null }).send(
-        ToastProvider,
-        addToast("address", "Address deleted", "success")
-      ),
+    // Focus was on the deleted address: it goes to the one beside it, or Add.
+    SucceededDeleteAddress: ($, { focus }) =>
+      $.evolve({ saving: false, confirming: null, open: null })
+        .send(ToastProvider, addToast("address", "Address deleted", "success"))
+        .run(
+          HtmlCommand.focus(
+            focus === null ? AddButton : AddressButton.at(focus),
+            () => Component.noop
+          )
+        ),
     FailedAddressAction: ($, { message }) =>
       $.evolve({ saving: false, confirming: null }).send(
         ToastProvider,
@@ -601,12 +653,15 @@ export const AddressPanelNoDeps = Html.component({
           detail: person
             ? "Mailboxes, aliases and forwards they own. The primary one is their sign-in."
             : "The team's shared inboxes, mailing lists, aliases and forwards.",
-          action: h.button
-            .class("btn btn-quiet btn-sm")
-            .attr("type", "button")
-            .disabled(data === null)
-            .on("click", AddressPanelMessage.ClickedAdd())
-            .children(Icon(h, Plus), "Add"),
+          action:
+            owner.manageable &&
+            h.button
+              .ref(AddButton)
+              .class("btn btn-quiet btn-sm")
+              .attr("type", "button")
+              .disabled(data === null)
+              .on("click", AddressPanelMessage.ClickedAdd())
+              .children(Icon(h, Plus), "Add"),
         }),
         data === null
           ? LoadingRows(h, 2)
@@ -617,9 +672,11 @@ export const AddressPanelNoDeps = Html.component({
                 ? h.p
                     .class("card-empty")
                     .children(
-                      person
-                        ? "No addresses yet. Add a mailbox, an alias or a forward."
-                        : "No addresses yet. Add a shared inbox, a mailing list, an alias or a forward."
+                      "No addresses yet.",
+                      owner.manageable &&
+                        (person
+                          ? " Add a mailbox, an alias or a forward."
+                          : " Add a shared inbox, a mailing list, an alias or a forward.")
                     )
                 : h.ul.class("address-list").children(
                     mailboxes.map((mailbox) =>
@@ -627,6 +684,7 @@ export const AddressPanelNoDeps = Html.component({
                         mailbox,
                         mailboxes,
                         props,
+                        manageable: owner.manageable,
                         open:
                           model.open === mailbox.id ||
                           cardDialogOf(props) === mailbox.id,
@@ -634,7 +692,9 @@ export const AddressPanelNoDeps = Html.component({
                     )
                   )
             ),
-        data !== null && addressDialog(h, model, props, data, mailboxes, owner),
+        data !== null &&
+          owner.manageable &&
+          addressDialog(h, model, props, data, mailboxes, owner),
         confirmDialog(h, model, mailboxes, person ? owner.name : null)
       );
   },
@@ -658,10 +718,11 @@ function addressItem(
     readonly mailbox: AdminAddress;
     readonly mailboxes: readonly AdminAddress[];
     readonly props: Props;
+    readonly manageable: boolean;
     readonly open: boolean;
   }
 ) {
-  const { mailbox, mailboxes, props, open } = options;
+  const { mailbox, mailboxes, props, manageable, open } = options;
   const id = `address-${mailbox.id}`;
 
   return h.li
@@ -669,6 +730,7 @@ function addressItem(
     .class("address-item", open && "open")
     .children(
       h.button
+        .ref(AddressButton.at(mailbox.id))
         .class("row address-row")
         .attrs({
           type: "button",
@@ -702,7 +764,7 @@ function addressItem(
         h.div
           .id(id)
           .class("address-detail")
-          .children(addressDetail(h, mailbox, mailboxes, props))
+          .children(addressDetail(h, mailbox, mailboxes, props, manageable))
     );
 }
 
@@ -834,47 +896,57 @@ function addressDetail(
   h: Html.H<Msg>,
   mailbox: AdminAddress,
   mailboxes: readonly AdminAddress[],
-  props: Props
+  props: Props,
+  manageable: boolean
 ) {
   const person = props.owner === "person";
+  const forwardTo = mailbox.forwardTo ?? [];
+
+  const facts = Facts(h, [
+    { label: "Display name", value: mailbox.displayName, half: true },
+    {
+      label: "Delivery",
+      value:
+        deliveryChoices[props.owner].find((c) => c.value === mailbox.delivery)
+          ?.label ?? deliveryBadge[mailbox.delivery],
+      half: true,
+    },
+    ...(mailbox.delivery === "list"
+      ? [
+          {
+            label: "Who can write to it",
+            value: `${listPostingCopy[mailbox.listPosting].label}. ${listPostingCopy[mailbox.listPosting].description}`,
+          },
+        ]
+      : []),
+    ...(mailbox.delivery === "alias"
+      ? [
+          {
+            label: "Delivers into",
+            value:
+              mailboxes.find((other) => other.id === mailbox.aliasOf)
+                ?.address ?? "Another address",
+          },
+        ]
+      : []),
+    ...(mailbox.delivery === "inbox" && mailbox.catchAll
+      ? [
+          {
+            label: "Catch-all",
+            value: `Also gets mail sent to addresses on ${mailbox.domain} that don't exist.`,
+          },
+        ]
+      : []),
+    ...(mailbox.delivery === "forward" && !manageable
+      ? [{ label: "Forwards to", value: forwardTo.join(", ") }]
+      : []),
+  ]);
+
+  // Its actions, forward checks and auto-reply are refused to this viewer.
+  if (!manageable) return facts;
 
   return [
-    Facts(h, [
-      { label: "Display name", value: mailbox.displayName, half: true },
-      {
-        label: "Delivery",
-        value:
-          deliveryChoices[props.owner].find((c) => c.value === mailbox.delivery)
-            ?.label ?? deliveryBadge[mailbox.delivery],
-        half: true,
-      },
-      ...(mailbox.delivery === "list"
-        ? [
-            {
-              label: "Who can write to it",
-              value: `${listPostingCopy[mailbox.listPosting].label}. ${listPostingCopy[mailbox.listPosting].description}`,
-            },
-          ]
-        : []),
-      ...(mailbox.delivery === "alias"
-        ? [
-            {
-              label: "Delivers into",
-              value:
-                mailboxes.find((other) => other.id === mailbox.aliasOf)
-                  ?.address ?? "Another address",
-            },
-          ]
-        : []),
-      ...(mailbox.delivery === "inbox" && mailbox.catchAll
-        ? [
-            {
-              label: "Catch-all",
-              value: `Also gets mail sent to addresses on ${mailbox.domain} that don't exist.`,
-            },
-          ]
-        : []),
-    ]),
+    facts,
     h.div.class("address-actions").children(
       h.button
         .class("btn btn-quiet btn-sm")
@@ -900,9 +972,9 @@ function addressDetail(
           .children(Icon(h, Trash2), "Delete")
     ),
     mailbox.delivery === "forward" &&
-      (mailbox.forwardTo ?? []).length > 0 &&
+      forwardTo.length > 0 &&
       ForwardStatus(h, {
-        key: `forward-${mailbox.id}-${(mailbox.forwardTo ?? []).join(",")}`,
+        key: `forward-${mailbox.id}-${forwardTo.join(",")}`,
         props: { mailboxId: mailbox.id },
       }),
     // Mailing lists copy mail to members; only shared inboxes send replies.
@@ -1015,7 +1087,9 @@ function addressFields(
           label: "Address",
           state: editing.address,
           domains,
-          error: editing.showErrors ? resolved.refusal : null,
+          error: editing.showErrors
+            ? newAddressError(editing.address, domains)
+            : null,
           placeholder: options.owner.slug ?? "name",
           disabled: busy,
           onChange: (value, settle) =>

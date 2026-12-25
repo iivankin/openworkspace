@@ -10,9 +10,12 @@ Reflect.set(globalThis, "window", window);
 
 Reflect.set(globalThis, "DOMParser", window.DOMParser);
 
+Reflect.set(globalThis, "NodeFilter", window.NodeFilter);
+
 afterAll(() => {
   Reflect.deleteProperty(globalThis, "window");
   Reflect.deleteProperty(globalThis, "DOMParser");
+  Reflect.deleteProperty(globalThis, "NodeFilter");
   window.close();
 });
 
@@ -397,5 +400,43 @@ describe("sanitizeEmailHtml markup", () => {
 
   it("renders plain paragraphs as text", () => {
     expect(sanitize("<p>Hello</p><p>there</p>").renderAsHtml).toBe(false);
+  });
+});
+
+describe("sanitizeEmailHtml quotes", () => {
+  it.each([
+    [
+      "Outlook's, with the rule above it",
+      '<div>Thanks</div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg">From: Kate</div><div>Hello</div>',
+      '<div>Thanks</div><div id="appendonsend"></div><div data-mail-quote=""><hr><div id="divRplyFwdMsg">From: Kate</div><div>Hello</div></div>',
+    ],
+    [
+      "Outlook's inside Gmail's",
+      '<p>Thanks</p><div class="gmail_quote"><blockquote><div id="divRplyFwdMsg">From: Kate</div></blockquote></div>',
+      '<p>Thanks</p><div class="gmail_quote" data-mail-quote=""><blockquote><div id="divRplyFwdMsg">From: Kate</div></blockquote></div>',
+    ],
+    [
+      "Apple Mail's",
+      '<p>Thanks</p><blockquote type="cite">Hello</blockquote>',
+      '<p>Thanks</p><blockquote type="cite" data-mail-quote="">Hello</blockquote>',
+    ],
+  ])("marks %s", (_name, html, expected) => {
+    expect(body(html)).toBe(expected);
+    expect(sanitize(html).hasHtmlQuote).toBe(true);
+  });
+
+  it("leaves a plain blockquote in sight", () => {
+    const html = "<p>Thanks</p><blockquote>Hello</blockquote>";
+    expect(body(html)).toBe(html);
+    expect(sanitize(html).hasHtmlQuote).toBe(false);
+  });
+});
+
+describe("sanitizeEmailHtml long words", () => {
+  it.each([
+    ["a written-out address", "https://example.net/a/very/long/address", true],
+    ["a button", "<a>Unsubscribe immediately</a>", false],
+  ])("%s", (_name, html, marked) => {
+    expect(body(`<p>${html}</p>`).includes("data-mail-long-word")).toBe(marked);
   });
 });

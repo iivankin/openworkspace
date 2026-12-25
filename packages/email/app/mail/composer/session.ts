@@ -15,8 +15,12 @@ import {
   makeEditorSession,
 } from "../../editor/editor-session.ts";
 import type { ComposerContent } from "../../editor/engine.ts";
+import { Fragment } from "../../editor/model/node.ts";
 import { parseHtml } from "../../editor/parse/html.ts";
-import { pasteTransaction } from "../../editor/parse/paste.ts";
+import {
+  appendOnceTransaction,
+  swapBlocksTransaction,
+} from "../../editor/parse/paste.ts";
 import { MailClient } from "../api.ts";
 import { FileIntent, sentAttachment } from "./files.ts";
 import { ComposerUploads } from "./uploads.ts";
@@ -212,7 +216,7 @@ export class PlanComposerDelivery extends Command.Service<PlanComposerDelivery>(
   );
 }
 
-/** Puts the mailbox's signature at the selection. */
+/** Puts the mailbox's signature below the text, unless it is there. */
 export class InsertComposerSignature extends Command.Service<InsertComposerSignature>()(
   "mail/InsertComposerSignature",
   { args: { html: Schema.String } }
@@ -224,10 +228,43 @@ export class InsertComposerSignature extends Command.Service<InsertComposerSigna
       return ({ html }) =>
         Effect.sync(() => {
           const engine = editor.engine();
-          engine.dispatch(
-            pasteTransaction(engine.state, parseHtml(html).content)
+
+          const signature = appendOnceTransaction(
+            engine.state,
+            parseHtml(html).content
           );
+
+          if (signature) engine.dispatch(signature);
           engine.focus();
+        });
+    })
+  );
+}
+
+/** No signature is no blocks, not the blank line an empty text opens with. */
+const signatureBlocks = (html: string) =>
+  html === "" ? Fragment.empty : parseHtml(html).content;
+
+/** The sender changed: another mailbox's signature takes the place of the last one's, unless that was edited. */
+export class SwapComposerSignature extends Command.Service<SwapComposerSignature>()(
+  "mail/SwapComposerSignature",
+  { args: { was: Schema.String, now: Schema.String } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const editor = yield* EditorSession;
+
+      return ({ was, now }) =>
+        Effect.sync(() => {
+          const engine = editor.engine();
+
+          const swapped = swapBlocksTransaction(
+            engine.state,
+            signatureBlocks(was),
+            signatureBlocks(now)
+          );
+
+          if (swapped) engine.dispatch(swapped);
         });
     })
   );
@@ -250,17 +287,28 @@ export class ReadComposerText extends Command.Service<ReadComposerText>()(
 /** Puts focus in the text. */
 export class FocusComposerText extends Command.Service<FocusComposerText>()(
   "mail/FocusComposerText",
-  { args: { afterMillis: Schema.optional(Schema.Number) } }
+  {
+    args: {
+      afterMillis: Schema.optional(Schema.Number),
+      /** Only when nothing has it: not taken from what was clicked meanwhile. */
+      regain: Schema.optional(Schema.Boolean),
+    },
+  }
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const editor = yield* EditorSession;
 
       // A dialog closing hands focus back to its opener first: wait it out.
-      return ({ afterMillis }) =>
-        afterMillis
-          ? Effect.andThen(Effect.sleep(afterMillis), editor.focus)
-          : editor.focus;
+      return ({ afterMillis, regain }) =>
+        Effect.gen(function* () {
+          if (afterMillis) yield* Effect.sleep(afterMillis);
+
+          const active = document.activeElement;
+          const taken = active !== null && active !== document.body;
+
+          if (!(regain && taken)) yield* editor.focus;
+        });
     })
   );
 }

@@ -1,5 +1,11 @@
 /** Folders & AI sorting → Blocked: the mailbox's blocked senders. */
-import { Icon, keepLoaded, verbatim } from "@open-workspace/core/ui";
+import {
+  Icon,
+  keepLoaded,
+  LoadFailed,
+  RefetchQuery,
+  verbatim,
+} from "@open-workspace/core/ui";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
@@ -22,7 +28,10 @@ export const BlockedTabMessage = UiSchema.TaggedEnum({
   ClickedUnblock: { pattern: Schema.String },
   SucceededUnblock: { pattern: Schema.String },
   FailedBlockChange: { message: Schema.String },
+  ClickedRetry: {},
 });
+
+const RetryBlocked = RefetchQuery("mail/RetryBlocked", GetBlockedSenders);
 
 /** Blocked tab: this mailbox's blocks with Unblock, and the administrator's, read-only. */
 export const BlockedTabNoDeps = Html.component({
@@ -47,6 +56,7 @@ export const BlockedTabNoDeps = Html.component({
 }).make({
   init: () => ({ value: "", busy: false, notice: null }),
   update: {
+    ClickedRetry: ($) => $.run(RetryBlocked.make()),
     UpdatedPattern: ($, { value }) => $.evolve({ value }),
     SubmittedBlock: ($) => {
       const pattern = normalizeBlockPattern($.model.value);
@@ -136,10 +146,12 @@ export const BlockedTabNoDeps = Html.component({
       AsyncResult.match(keepLoaded(h.queries.blocked), {
         onInitial: () => h.div.class("mx-skel"),
         onFailure: () =>
-          h.p
-            .class("mx-tab-error")
-            .attr("role", "alert")
-            .children("Blocked senders couldn't be loaded."),
+          LoadFailed(
+            h,
+            "blocked senders",
+            undefined,
+            BlockedTabMessage.ClickedRetry()
+          ),
         onSuccess: ({ value }) =>
           value.blocked.length === 0 && value.workspace.length === 0
             ? h.p.class("mx-org-empty").children("No blocked senders.")

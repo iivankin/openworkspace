@@ -485,6 +485,22 @@ describe("mail import", () => {
       reply.conversationId,
     ]);
 
+    // Found by its subject, which the row shows already: the line under it
+    // stays the message's.
+    const bySubject = await api(
+      adminCookie,
+      `/api/mail/conversations?mailboxId=${adminMailboxId}&folder=inbox&search=order`,
+      z.object({
+        conversations: z.array(
+          z.looseObject({ searchMatch: z.looseObject({ snippet: z.string() }) })
+        ),
+      })
+    );
+
+    expect(
+      bySubject.conversations.map((item) => item.searchMatch.snippet)
+    ).toEqual(["The lanterns ship on Friday."]);
+
     const recipients = await hooks.mailboxRows(
       adminMailboxId,
       z.object({ address: z.string(), message_count: z.number() }),

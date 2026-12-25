@@ -3,6 +3,11 @@
   min-height: 100%;
   display: grid;
 }
+/* The grid stretches it. Safari kept the list's height for a short section,
+   which then scrolled away. */
+.settings > .sections {
+  min-height: 0;
+}
 .settings .sections-main > .section-body {
   max-width: 680px;
 }
@@ -136,6 +141,7 @@
   white-space: nowrap;
 }
 .link.disabled,
+.link[data-disabled],
 .link:disabled {
   opacity: 0.55;
   pointer-events: none;
@@ -239,6 +245,15 @@
   display: grid;
   grid-template-columns: 8rem minmax(0, 1fr);
   gap: 12px;
+}
+@media (max-width: 900px) {
+  :where(.settings) .scopes {
+    margin-left: 16px;
+  }
+  :where(.settings) .scopes > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
 }
 :where(.settings) .scopes dt {
   color: var(--ink-2);
@@ -371,7 +386,8 @@
 .snippet pre {
   margin: 0;
   padding: 14px 16px;
-  padding-right: 96px;
+  /* Copy is at its end, over none of the text scrolled there. */
+  margin-right: 96px;
   overflow-x: auto;
   font: 12.5px/1.6 var(--mono);
   color: var(--ink);

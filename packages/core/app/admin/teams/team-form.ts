@@ -9,6 +9,8 @@ export function toSlug(value: string) {
   return value
     .trim()
     .toLowerCase()
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "");
 }
@@ -48,6 +50,10 @@ export const TeamValidation = Validation.make({
     ],
   },
 });
+
+/** Whether a refusal is about the handle: it goes under that field. */
+export const isHandleRefusal = (message: string) =>
+  /\bhandle\b/iu.test(message);
 
 export type TeamField = "name" | "slug" | "description";
 

@@ -6,18 +6,51 @@ import { readSessionFromContext } from "../auth/session";
 import { createDb } from "../db/client";
 import type { AppEnv } from "../env";
 import { clientAddress, overRateLimit } from "../lib/rate-limit";
+import {
+  appRefusedPage,
+  appUnavailablePage,
+  opensPage,
+  signInOverPage,
+  signInRefusedPage,
+} from "../sso/unavailable-page";
 import { samlConfiguration } from "./configuration";
 import type { SamlConfiguration } from "./configuration";
-import { SamlError, SamlStatusError, samlError } from "./errors";
+import {
+  SamlAccessRefused,
+  SamlAddressMismatch,
+  SamlAppUnavailable,
+  SamlError,
+  SamlStatusError,
+  samlError,
+} from "./errors";
 import { samlMetadata } from "./metadata";
 import type { ParsedSamlAuthnRequest } from "./request";
 import { createSamlTransaction, setSamlTransactionCookie } from "./transaction";
 
 const protocol = () => import("./protocol");
 
-/** The SAML endpoints' `onError`: the message as plain text, never cached. */
+/**
+ * The SAML endpoints' `onError`: the message as plain text, never cached, or
+ * a page for a person whose app can't sign them in.
+ */
 const publicSamlError: ErrorHandler<AppEnv> = (error, c) => {
+  if (error instanceof SamlAppUnavailable && opensPage(c)) {
+    return appUnavailablePage(error.status);
+  }
+
+  if (error instanceof SamlAccessRefused && opensPage(c)) {
+    return appRefusedPage(error.status);
+  }
+
   const normalized = samlError(error);
+
+  // A sign-in link opened again or too late, or an app set up wrong.
+  if (normalized.status < 429 && opensPage(c)) {
+    return normalized instanceof SamlAddressMismatch
+      ? signInRefusedPage(normalized.status)
+      : signInOverPage(normalized.status);
+  }
+
   c.header("cache-control", "no-store");
 
   return c.text(normalized.message, normalized.status);

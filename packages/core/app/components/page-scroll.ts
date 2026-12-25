@@ -1,5 +1,5 @@
 import { Effect, Schema, Stream } from "effect";
-import { Mount } from "effect/ui";
+import { Mount, Router } from "effect/ui";
 
 /**
  * The sheet the pages scroll in: another page opens at its top, and Back
@@ -8,33 +8,24 @@ import { Mount } from "effect/ui";
  */
 export const PageScroll = Mount.makeStream(
   "components/PageScroll",
-  { args: { path: Schema.String } },
+  { args: { page: Schema.String } },
   (sheet: HTMLElement, args, changes) =>
-    Stream.callback<never>(() =>
+    Stream.callback<never, never, Router.Router>(() =>
       Effect.gen(function* () {
-        let { path } = args;
-        let wentBack = false;
+        const router = yield* Router.Router;
+        let { page } = args;
         const left = new Map<string, number>();
 
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             const listening = new AbortController();
-            const { signal } = listening;
 
             sheet.addEventListener(
               "scroll",
               () => {
-                left.set(path, sheet.scrollTop);
+                left.set(page, sheet.scrollTop);
               },
-              { passive: true, signal }
-            );
-            // Ahead of the Router, which hears it on the window too.
-            window.addEventListener(
-              "popstate",
-              () => {
-                wentBack = true;
-              },
-              { capture: true, signal }
+              { passive: true, signal: listening.signal }
             );
 
             return listening;
@@ -44,12 +35,11 @@ export const PageScroll = Mount.makeStream(
 
         yield* Stream.runForEach(changes, (next) =>
           Effect.sync(() => {
-            if (next.path !== path) {
-              path = next.path;
-              sheet.scrollTop = wentBack ? (left.get(path) ?? 0) : 0;
+            if (next.page !== page) {
+              page = next.page;
+              sheet.scrollTop =
+                router.location().action === "pop" ? (left.get(page) ?? 0) : 0;
             }
-
-            wentBack = false;
           })
         );
 

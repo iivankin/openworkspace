@@ -119,6 +119,14 @@ test("creates a filter with several conditions from a message on a phone", async
   await addSubjectCondition("receipt");
   await addSubjectCondition("October");
   await addSubjectCondition("invoice");
+
+  // What is missing is far above the button: the refusal goes there.
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("");
+  await dialog.getByRole("button", { name: "Create rule" }).click();
+  await expect(name).toBeFocused();
+  await expect(name).toBeInViewport();
+  await name.fill("Receipts");
   await dialog.getByRole("button", { name: "Create rule" }).click();
   await expect(page.getByText("Rule created", { exact: true })).toBeVisible();
 });

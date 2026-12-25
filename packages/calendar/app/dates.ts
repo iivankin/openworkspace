@@ -5,6 +5,8 @@
  * are plain arithmetic. An all-day event's times are such numbers already
  * (midnights UTC of its days); a timed one's are turned into them.
  */
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
+
 import type { Occurrence } from "../shared/api";
 import {
   DAY_MS,
@@ -30,6 +32,33 @@ export const HOUR_PX = 56;
 /** The wall number of an instant in `timeZone`. */
 export const toWall = (ms: number, timeZone: string) =>
   wallClockMs(wallClock(ms, timeZone));
+
+/**
+ * Whether an event was set in another zone whose clocks don't read as this
+ * one's: at its start and, for what repeats, half a year on.
+ */
+export const setElsewhere = (
+  event: {
+    start: number;
+    allDay: boolean;
+    timeZone: string;
+    rrule?: string | null;
+  },
+  timeZone: string
+) =>
+  !event.allDay &&
+  event.timeZone !== "UTC" &&
+  [event.start, event.start + (event.rrule ? 182 * DAY_MS : 0)].some(
+    (at) => toWall(at, event.timeZone) !== toWall(at, timeZone)
+  );
+
+/** Whether this device's clock reads otherwise than the calendar's zone: someone travelling. */
+export const awayFrom = (timeZone: string) => {
+  const now = Date.now();
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  return toWall(now, device) !== toWall(now, timeZone);
+};
 
 /** The instant a wall number stands for in `timeZone`. */
 export const fromWall = (wall: number, timeZone: string) =>
@@ -183,11 +212,14 @@ export const timesOn = (
     ? `From ${formatTime(wall.start)}`
     : formatTimes(wall));
 
-/** Whether it goes in a day's all-day row: all-day, or across midnight. */
+/** Whether it's a bar across its days, not a block in their hours: all-day, or a day long and more. A night's work is in the hours of both days. */
 export const inAllDayRow = (
   occurrence: Occurrence,
   wall: { start: number; end: number }
-) => occurrence.allDay || dayOf(wall.start) !== dayOf(wall.end - 1);
+) =>
+  occurrence.allDay ||
+  (wall.end - wall.start >= DAY_MS &&
+    dayOf(wall.start) !== dayOf(wall.end - 1));
 
 /**
  * What's on now, or else what starts next: the events the screen fills in.
@@ -220,11 +252,25 @@ export type Placed<T> = {
   /** Its column among the events it overlaps, and how many there are. */
   readonly column: number;
   readonly columns: number;
+  /** Whether a count of the ones without a column goes beside them (`Folded`). */
+  readonly folded: boolean;
 };
+
+/** Where more events overlap than there's room for side by side: how many don't have a column, and from when until when. */
+export type Folded = {
+  readonly top: number;
+  readonly height: number;
+  readonly count: number;
+};
+
+/** The least a short event takes, and the least it's drawn as where nothing follows it. */
+const LEAST_MS = 15 * 60_000;
+const READABLE_MS = 20 * 60_000;
 
 /**
  * A day's timed events side by side where they overlap: each takes the
- * first free column of its cluster, and the cluster shares the width.
+ * first free column of its cluster, and the cluster shares the width. Of a
+ * cluster over `limit` columns, a count stands for those past the ones shown.
  */
 export function placeDay<T>(
   items: readonly {
@@ -232,31 +278,61 @@ export function placeDay<T>(
     readonly start: number;
     readonly end: number;
   }[],
-  day: number
+  day: number,
+  limit = Infinity
 ) {
-  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
+  // Their parts of this day.
+  const sorted = items
+    .map(({ item, ...wall }) => {
+      const start = Math.max(wall.start, day);
+
+      return {
+        item,
+        start,
+        end: Math.max(Math.min(wall.end, day + DAY_MS), start + LEAST_MS),
+      };
+    })
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+
   const placed: Placed<T>[] = [];
+  const folded: Folded[] = [];
   let cluster: { item: T; start: number; end: number; column: number }[] = [];
   let clusterEnd = -Infinity;
 
   const flush = () => {
-    const columns = Math.max(1, ...cluster.map((entry) => entry.column + 1));
+    const wanted = Math.max(1, ...cluster.map((entry) => entry.column + 1));
+    const columns = wanted > limit ? limit - 1 : wanted;
+    const rest: Placed<T>[] = [];
 
     for (const entry of cluster) {
-      const start = Math.max(entry.start, day);
+      const { start } = entry;
 
-      // At least 20 minutes tall, so a short event stays readable.
+      // A short one is taller, to be read, up to what starts next.
+      const next = sorted.find((other) => other.start >= entry.end);
+
       const end = Math.max(
-        Math.min(entry.end, day + DAY_MS),
-        start + 20 * 60_000
+        entry.end,
+        Math.min(start + READABLE_MS, next?.start ?? Infinity)
       );
 
-      placed.push({
+      (entry.column < columns ? placed : rest).push({
         item: entry.item,
         top: ((start - day) / 3_600_000) * HOUR_PX,
         height: ((end - start) / 3_600_000) * HOUR_PX,
         column: entry.column,
         columns,
+        folded: wanted > limit,
+      });
+    }
+
+    if (rest.length > 0) {
+      const top = Math.min(...rest.map((entry) => entry.top));
+
+      folded.push({
+        top,
+        height:
+          Math.max(...rest.map((entry) => entry.top + entry.height)) - top,
+        count: rest.length,
       });
     }
 
@@ -264,8 +340,6 @@ export function placeDay<T>(
   };
 
   for (const entry of sorted) {
-    const visibleEnd = Math.max(entry.end, entry.start + 20 * 60_000);
-
     if (entry.start >= clusterEnd) {
       flush();
       clusterEnd = -Infinity;
@@ -273,10 +347,7 @@ export function placeDay<T>(
 
     const taken = new Set(
       cluster
-        .filter(
-          (other) =>
-            Math.max(other.end, other.start + 20 * 60_000) > entry.start
-        )
+        .filter((other) => other.end > entry.start)
         .map((other) => other.column)
     );
 
@@ -284,12 +355,58 @@ export function placeDay<T>(
 
     while (taken.has(column)) column += 1;
     cluster.push({ ...entry, column });
-    clusterEnd = Math.max(clusterEnd, visibleEnd);
+    clusterEnd = Math.max(clusterEnd, entry.end);
   }
 
   flush();
 
-  return placed;
+  return { placed, folded };
+}
+
+/**
+ * A week of the month, as rows down each day: an all-day event keeps one row
+ * through all its days there, and the others take the rows left free, in
+ * their order. A row with nothing in it that day is null.
+ */
+export function stackWeek<T>(
+  days: readonly number[],
+  items: readonly {
+    readonly item: T;
+    readonly start: number;
+    readonly end: number;
+    readonly bar: boolean;
+  }[]
+) {
+  const rows: (T | null)[][] = days.map(() => []);
+
+  const put = (day: number, row: number, item: T) => {
+    const column = rows[day] ?? [];
+
+    while (column.length < row) column.push(null);
+    column[row] = item;
+  };
+
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
+
+  for (const entry of sorted.filter(({ bar }) => bar)) {
+    const on = days.flatMap((day, index) => (onDay(entry, day) ? [index] : []));
+    let row = 0;
+
+    while (on.some((index) => (rows[index]?.[row] ?? null) !== null)) row += 1;
+
+    for (const index of on) put(index, row, entry.item);
+  }
+
+  for (const entry of sorted.filter(({ bar }) => !bar)) {
+    for (const [index, day] of days.entries()) {
+      if (onDay(entry, day)) {
+        const free = rows[index]?.indexOf(null) ?? -1;
+        put(index, free === -1 ? (rows[index]?.length ?? 0) : free, entry.item);
+      }
+    }
+  }
+
+  return rows;
 }
 
 /** "2026-12-24T09:00", as the date and time field spells a wall number. */
@@ -310,7 +427,7 @@ export function parseLocal(value: string) {
 
 // Wall numbers are UTC readings: every format below is in UTC.
 const format = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options });
+  new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", ...options });
 
 const timeFormat = format({ hour: "numeric", minute: "2-digit" });
 const hourFormat = format({ hour: "numeric" });
@@ -329,6 +446,30 @@ const shortDayFormat = format({
   month: "short",
   day: "numeric",
 });
+
+const longDayYearFormat = format({
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+
+const shortDayYearFormat = format({
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** Whether a day is in this year, where it goes without saying. */
+const thisYear = (wall: number, year = new Date().getFullYear()) =>
+  new Date(wall).getUTCFullYear() === year;
+
+const longDay = (wall: number, year?: number) =>
+  (thisYear(wall, year) ? longDayFormat : longDayYearFormat).format(wall);
+
+const shortDay = (wall: number) =>
+  (thisYear(wall) ? shortDayFormat : shortDayYearFormat).format(wall);
 
 const monthFormat = format({ month: "long", year: "numeric" });
 
@@ -352,11 +493,23 @@ export const formatClock = (wall: number) =>
     .join("")
     .trim();
 
-/** "3:00 – 4:00 PM"; past midnight too, where a range would add both dates. */
+/**
+ * "3:00 – 4:00 PM"; past midnight too, where a range would add both dates.
+ * With 24 hours, a range has nothing to share and spells its times another way.
+ */
 export const formatTimes = (wall: { start: number; end: number }) =>
-  dayOf(wall.start) === dayOf(wall.end)
+  twelveHours && dayOf(wall.start) === dayOf(wall.end)
     ? timeFormat.formatRange(wall.start, wall.end)
     : `${formatTime(wall.start)} – ${formatTime(wall.end)}`;
+
+/** `formatTimes` that breaks only after its dash: "3:00 –" and "4:00 PM". */
+export const inTwoLines = (times: string) => {
+  const [start, end, ...more] = times.split(/\s*–\s*/u);
+
+  return start === undefined || end === undefined || more.length > 0
+    ? times
+    : `${start.replaceAll(/\s/gu, "\u00A0")}\u00A0– ${end.replaceAll(/\s/gu, "\u00A0")}`;
+};
 
 export const formatHour = (hour: number) => hourFormat.format(hour * 3_600_000);
 export const formatWeekday = (day: number) => weekdayFormat.format(day);
@@ -382,14 +535,14 @@ export function dayNames(day: number, today: number) {
 export function titleOf(
   view: CalendarView,
   days: readonly number[],
-  day: number
+  { day, today }: { readonly day: number; readonly today: number }
 ) {
   const first = days[0] ?? day;
   const last = days.at(-1) ?? first;
 
   switch (view) {
     case "day": {
-      return longDayFormat.format(day);
+      return longDay(day, new Date(today).getUTCFullYear());
     }
 
     case "month": {
@@ -407,7 +560,7 @@ export function titleOf(
   }
 }
 
-/** "9:00 – 9:30", "All day", or with the days for something longer. */
+/** The day and "9:00 – 9:30" or "all day", or the days of something longer; with the year when it isn't this one. */
 export function whenText(
   wall: { start: number; end: number },
   allDay: boolean
@@ -416,15 +569,15 @@ export function whenText(
     const days = Math.round((wall.end - wall.start) / DAY_MS);
 
     return days <= 1
-      ? `${longDayFormat.format(wall.start)}, all day`
-      : `${shortDayFormat.format(wall.start)} – ${shortDayFormat.format(wall.end - DAY_MS)}`;
+      ? `${longDay(wall.start)}, all day`
+      : `${shortDay(wall.start)} – ${shortDay(wall.end - DAY_MS)}`;
   }
 
   if (dayOf(wall.start) === dayOf(wall.end - 1)) {
-    return `${longDayFormat.format(wall.start)}, ${formatTime(wall.start)} – ${formatTime(wall.end)}`;
+    return `${longDay(wall.start)}, ${formatTime(wall.start)} – ${formatTime(wall.end)}`;
   }
 
-  return `${shortDayFormat.format(wall.start)} ${formatTime(wall.start)} – ${shortDayFormat.format(wall.end)} ${formatTime(wall.end)}`;
+  return `${shortDay(wall.start)} ${formatTime(wall.start)} – ${shortDay(wall.end)} ${formatTime(wall.end)}`;
 }
 
 /** "15 min", "1 h", "1 h 30 min". */

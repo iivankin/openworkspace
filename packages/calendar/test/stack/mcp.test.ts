@@ -269,12 +269,12 @@ describe("the calendar's tools", () => {
   it("list booking pages and cancel a guest's booking", async () => {
     const listed = z
       .object({
-        handle: z.string().nullable(),
+        handle: z.string(),
         types: z.array(z.object({ id: z.string(), slug: z.string() })),
       })
       .parse(await callTool("list_booking_types", {}));
 
-    // The two starters the person was given, under the address their name made.
+    // The two starters the person was given, under the link their name made.
     expect(listed.handle).toBe("admin");
     expect(listed.types.map((type) => type.slug).toSorted()).toEqual([
       "15min",
@@ -318,7 +318,6 @@ describe("the calendar's tools", () => {
       },
       body: new URLSearchParams({
         slot: String(start),
-        tz: "UTC",
         name: "Guest",
         email: "guest@example.org",
         notes: "",

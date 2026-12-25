@@ -54,6 +54,7 @@ if (viewport) {
       style.removeProperty("--keyboard");
       style.removeProperty("--viewport-top");
       style.removeProperty("--viewport-height");
+      delete document.documentElement.dataset.typing;
 
       return;
     }
@@ -70,15 +71,32 @@ if (viewport) {
     style.setProperty("--viewport-top", `${Math.round(viewport.offsetTop)}px`);
     style.setProperty("--viewport-height", `${Math.round(viewport.height)}px`);
 
-    // A dialog that just got shorter keeps the field being filled in sight.
     const field = document.activeElement;
 
-    if (!shrank || !field?.matches(".dlg input, .dlg textarea")) return;
-    const box = field.getBoundingClientRect();
+    // A page moved up by the keyboard brings the tab bar along, over the
+    // field being filled: it steps aside meanwhile.
+    document.documentElement.toggleAttribute(
+      "data-typing",
+      window.innerHeight - viewport.height > 100 &&
+        field?.closest(".sheet") != null
+    );
 
+    // The field stays in sight: one a dialog that just got shorter cut off,
+    // and one on a page that a refused form focused, scrolled away above
+    // (iOS itself only lifts what the keyboard covers).
+    if (!shrank || !field?.matches(":is(.dlg, .sheet) :is(input, textarea)")) {
+      return;
+    }
+
+    const box = field.getBoundingClientRect();
+    const dialog = field.closest(".dlg")?.getBoundingClientRect();
+
+    // A dialog fits in the part on screen, so its own box tells whether it
+    // cuts the field off, whether or not iOS has moved the page up yet.
     if (
-      box.top < viewport.offsetTop ||
-      box.bottom > viewport.offsetTop + viewport.height
+      dialog
+        ? box.top < dialog.top || box.bottom > dialog.bottom
+        : box.top < viewport.offsetTop
     ) {
       field.scrollIntoView({ block: "center" });
     }

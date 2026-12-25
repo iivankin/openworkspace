@@ -834,6 +834,67 @@ describe("events", () => {
     ]);
   });
 
+  it("keeps what a change doesn't say, as someone else left it meanwhile", async () => {
+    const start = Date.UTC(2028, 4, 1, 9);
+
+    const id = await create({
+      title: "Handover",
+      location: "Room 1",
+      start,
+      end: start + HOUR,
+      rrule: "FREQ=DAILY;COUNT=3",
+    });
+
+    const change = (body: EventChange) =>
+      call<{ eventId: string }>(cookie, `/api/calendar/events/${id}`, {
+        method: "PUT",
+        body,
+      });
+
+    const handover = async () =>
+      (await occurrences(cookie, start - DAY, start + 5 * DAY))
+        .filter(({ title }) => title.startsWith("Handover"))
+        .map((item) => [
+          item.title,
+          item.location,
+          (item.start - start) / HOUR,
+          (item.end - item.start) / HOUR,
+        ]);
+
+    // The second goes to the afternoon, then only its place is changed.
+    const second = { scope: "this", occurrence: start + DAY } as const;
+
+    await change({
+      ...second,
+      start: start + DAY + 5 * HOUR,
+      end: start + DAY + 7 * HOUR,
+      allDay: false,
+      timeZone: "UTC",
+    });
+
+    expect((await change({ ...second, location: "Room 2" })).status).toBe(200);
+
+    expect(await handover()).toEqual([
+      ["Handover", "Room 1", 0, 1],
+      ["Handover", "Room 2", 29, 2],
+      ["Handover", "Room 1", 48, 1],
+    ]);
+
+    // Then the last one and all of it, by name alone.
+    await change({
+      title: "Handover!",
+      scope: "following",
+      occurrence: start + 2 * DAY,
+    });
+    await change({ title: "Handover?", scope: "all" });
+
+    expect(await handover()).toEqual([
+      ["Handover?", "Room 1", 0, 1],
+      ["Handover?", "Room 2", 29, 2],
+      ["Handover!", "Room 1", 48, 1],
+    ]);
+  });
+
   it("finds events by title", async () => {
     await create({
       title: "Dentist",

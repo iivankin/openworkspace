@@ -10,13 +10,12 @@ import {
 } from "@open-workspace/core/ui";
 import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Upload } from "lucide";
+import { Download, Upload } from "lucide";
 
 import { Calendar } from "../shared/api";
 import { calendarColors } from "../shared/module";
-import type { CalendarColor } from "../shared/module";
 import {
   CalendarClient,
   CalendarTag,
@@ -24,20 +23,12 @@ import {
   DeleteCalendar,
   failureMessage,
   StartFeed,
+  StartProfile,
   StopFeed,
   UpdateCalendar,
 } from "./api";
-
-const colorNames: Record<CalendarColor, string> = {
-  c1: "Blue",
-  c2: "Orange",
-  c3: "Green",
-  c4: "Purple",
-  c5: "Grey",
-  c6: "Yellow",
-  c7: "Red",
-  c8: "Teal",
-};
+import { ColorChoices } from "./color-choices";
+import { QrCode } from "./qr-code";
 
 const ImportResult = Schema.Struct({
   added: Schema.Number,
@@ -59,8 +50,12 @@ export const CalendarDialogMessage = UiSchema.TaggedEnum({
   SucceededStartFeed: { url: Schema.String },
   ClickedStopFeed: { id: Schema.String },
   SucceededStopFeed: {},
+  ClickedStartProfile: {},
+  SucceededStartProfile: { url: Schema.String },
+  ChangedInstalled: { installed: Schema.Boolean },
   PickedImportCalendar: { value: Schema.String },
   ChoseFile: { files: Schema.Array(Schema.instanceOf(File)) },
+  SubmittedImport: {},
   SucceededImport: { result: ImportResult },
   FailedImport: { message: Schema.String },
 });
@@ -125,6 +120,10 @@ export class ImportFile extends Command.Service<ImportFile>()(
   );
 }
 
+/** Opened from a phone's or tablet's Home Screen, not in its browser. */
+export const homeScreenQuery =
+  "(display-mode: standalone) and (any-pointer: coarse)";
+
 const Model = Schema.Struct({
   name: Schema.String,
   color: Schema.Literals(calendarColors),
@@ -133,7 +132,12 @@ const Model = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** A subscription link just made: shown once, as only its hash is kept. */
   feedUrl: Schema.NullOr(Schema.String),
+  /** The link to a configuration profile just made. */
+  profileUrl: Schema.NullOr(Schema.String),
+  /** Whether `homeScreenQuery` matches. */
+  installed: Schema.Boolean,
   importCalendarId: Schema.String,
+  importFile: Schema.NullOr(Schema.instanceOf(File)),
   imported: Schema.NullOr(ImportResult),
 });
 
@@ -151,7 +155,7 @@ function openOf(dialog: string) {
 export const CalendarDialogNoDeps = Html.component({
   name: "CalendarDialog",
   props: Schema.Struct({
-    /** `new-calendar`, `calendar:<id>`, `delete-calendar:<id>`, `feed:<id>` or `import`. */
+    /** `new-calendar`, `calendar:<id>`, `delete-calendar:<id>`, `feed:<id>`, `import` or `profile`. */
     dialog: Schema.String,
     calendars: Schema.Array(Calendar),
   }),
@@ -175,8 +179,11 @@ export const CalendarDialogNoDeps = Html.component({
       busy: false,
       error: null,
       feedUrl: null,
+      profileUrl: null,
+      installed: false,
       importCalendarId:
         calendars.find((item) => item.isDefault)?.id ?? calendars[0]?.id ?? "",
+      importFile: null,
       imported: null,
     };
   },
@@ -285,27 +292,53 @@ export const CalendarDialogNoDeps = Html.component({
           "The link is off. Apps that used it stop updating."
         )
       ),
+    ClickedStartProfile: ($) =>
+      $.model.busy
+        ? $.model
+        : $.evolve({ busy: true, error: null }).run(
+            StartProfile.make({}).pipe(
+              Command.match({
+                onSuccess: ({ url }) =>
+                  CalendarDialogMessage.SucceededStartProfile({ url }),
+                onFailure: (error) =>
+                  CalendarDialogMessage.FailedCalendar({
+                    message: failureMessage(error),
+                  }),
+              })
+            )
+          ),
+    SucceededStartProfile: ($, { url }) =>
+      $.evolve({ busy: false, profileUrl: url }),
+    ChangedInstalled: ($, { installed }) => $.evolve({ installed }),
     PickedImportCalendar: ($, { value }) =>
       $.evolve({ importCalendarId: value }),
     ChoseFile: ($, { files }) => {
       const [file] = files;
 
-      if (
-        file === undefined ||
-        $.model.busy ||
-        $.model.importCalendarId === ""
-      ) {
-        return $.model;
-      }
+      return file === undefined || $.model.busy
+        ? $.model
+        : $.evolve({ importFile: file, error: null, imported: null });
+    },
+    SubmittedImport: ($) => {
+      const { busy, importCalendarId, importFile } = $.model;
 
-      return $.evolve({ busy: true, error: null, imported: null }).run(
-        ImportFile.make({ calendarId: $.model.importCalendarId, file })
-      );
+      if (busy || importCalendarId === "") return $.model;
+
+      return importFile === null
+        ? $.evolve({ error: "Choose an .ics file first." })
+        : $.evolve({ busy: true, error: null }).run(
+            ImportFile.make({ calendarId: importCalendarId, file: importFile })
+          );
     },
     SucceededImport: ($, { result }) =>
       $.evolve({ busy: false, imported: result }),
     FailedImport: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
+  subscriptions: () => [
+    HtmlSubscription.onMediaQuery(homeScreenQuery, (installed) =>
+      CalendarDialogMessage.ChangedInstalled({ installed })
+    ),
+  ],
   view: (h, model) => {
     const { dialog, calendars } = h.props;
     const open = openOf(dialog);
@@ -338,26 +371,11 @@ export const CalendarDialogNoDeps = Html.component({
           }),
           h.div.class("f").children(
             h.span.class("l").attr("id", h.id("color")).children("Color"),
-            h.div
-              .class("cal-colors")
-              .attrs({ role: "radiogroup", "aria-labelledby": h.id("color") })
-              .children(
-                calendarColors.map((color) =>
-                  h.button
-                    .key(color)
-                    .class("cal-color", color)
-                    .attrs({
-                      type: "button",
-                      role: "radio",
-                      "aria-checked": model.color === color ? "true" : "false",
-                      "aria-label": colorNames[color],
-                    })
-                    .on(
-                      "click",
-                      CalendarDialogMessage.PickedColor({ value: color })
-                    )
-                )
-              )
+            ColorChoices(h, {
+              labelledBy: h.id("color"),
+              value: model.color,
+              onPick: (value) => CalendarDialogMessage.PickedColor({ value }),
+            })
           )
         ),
       }),
@@ -400,9 +418,12 @@ export const CalendarDialogNoDeps = Html.component({
           model.feedUrl === null
             ? calendar?.feed === true &&
                 h.div.class("cal-feed").children(
-                  h.small.children(
-                    "A link is on. Making a new one turns the old one off, so apps using it stop updating."
-                  ),
+                  // The dialog opens on what it says: the first button turns the link off.
+                  h.small
+                    .attrs({ tabindex: "-1", autofocus: "" })
+                    .children(
+                      "A link is on. Making a new one turns the old one off, so apps using it stop updating."
+                    ),
                   h.button
                     .class("link link-danger")
                     .attr("type", "button")
@@ -425,16 +446,49 @@ export const CalendarDialogNoDeps = Html.component({
         ),
       }),
       FormDialog(h, {
+        key: "profile",
+        open: open.kind === "profile",
+        title: "Add to iPhone, iPad or Mac",
+        detail:
+          "A profile is a small file that sets up the account for you: there's nothing to type.",
+        submit: model.busy
+          ? "Making…"
+          : model.profileUrl === null
+            ? "Make a profile"
+            : "Done",
+        cancel: model.profileUrl === null,
+        busy: model.busy,
+        error: model.error,
+        onSubmit:
+          model.profileUrl === null
+            ? CalendarDialogMessage.ClickedStartProfile()
+            : close,
+        onCancel: close,
+        fields: h.div
+          .class("fields")
+          .children(
+            model.profileUrl !== null &&
+              profileSteps(h, model.profileUrl, model.installed)
+          ),
+      }),
+      FormDialog(h, {
         key: "import",
         open: open.kind === "import",
         title: "Import events",
         detail:
           "Add the events of an .ics file, exported from another calendar. Importing the same file again updates them.",
-        submit: "Done",
+        submit: model.busy
+          ? "Importing…"
+          : model.imported === null
+            ? "Import"
+            : "Done",
         cancel: model.imported === null,
         busy: model.busy,
         error: model.error,
-        onSubmit: close,
+        onSubmit:
+          model.imported === null
+            ? CalendarDialogMessage.SubmittedImport()
+            : close,
         onCancel: close,
         fields: h.div.class("fields").children(
           h.div.class("f").children(
@@ -452,7 +506,7 @@ export const CalendarDialogNoDeps = Html.component({
           ),
           h.label.class("btn btn-quiet cal-file").children(
             Icon(h, Upload),
-            h.span(model.busy ? "Importing…" : "Choose an .ics file"),
+            h.span(model.importFile?.name ?? "Choose an .ics file"),
             h.input
               .class("visually-hidden")
               .attrs({ type: "file", accept: ".ics,text/calendar" })
@@ -469,19 +523,64 @@ export const CalendarDialogNoDeps = Html.component({
   },
 });
 
+/** A new profile's link, for the phone's camera and for this device, and what to do with it. */
+function profileSteps(h: Html.H<Msg>, url: string, installed: boolean) {
+  return h.div.class("cal-profile").children(
+    h.div
+      .class("cal-profile-scan")
+      .children(
+        QrCode(h, url, "QR code with the profile's link"),
+        h.p.children("Point the camera of your iPhone or iPad at the code.")
+      ),
+    h.a
+      .class("btn btn-quiet")
+      // The app stays, and Safari takes the file. A Home Screen app's own
+      // window for links shows a blank page for a profile, so there the link
+      // names Safari.
+      .attrs({
+        href: installed ? url.replace(/^https:/u, "x-safari-https:") : url,
+        target: "_blank",
+        rel: "noopener",
+      })
+      .children(Icon(h, Download), h.span("Download on this device")),
+    h.p.children("Then install it:"),
+    h.dl.children(
+      h.div.children(
+        h.dt("iPhone, iPad"),
+        h.dd("Settings → Profile Downloaded → Install")
+      ),
+      h.div.children(
+        h.dt("Mac"),
+        h.dd("System Settings → General → Device Management")
+      )
+    ),
+    h.small.children(
+      "It's marked “Not Signed” because it comes from your own workspace. The link works once, for 10 minutes."
+    )
+  );
+}
+
 function importSummary(h: Html.H<Msg>, result: typeof ImportResult.Type) {
+  const { added, updated, skipped } = result;
+
+  const counts = [
+    added > 0 || updated > 0 ? `${added} added` : "Nothing was added",
+    updated > 0 && `${updated} updated`,
+    skipped.length > 0 && `${skipped.length} skipped`,
+  ].filter(Boolean);
+
   return h.div
     .class("cal-import-result")
     .attr("role", "status")
     .children(
       h.b(
-        `${result.added} added${result.updated > 0 ? `, ${result.updated} updated` : ""}${
-          result.skipped.length > 0 ? `, ${result.skipped.length} skipped` : ""
-        }`
+        added + updated + skipped.length === 0
+          ? "There are no events in this file"
+          : counts.join(", ")
       ),
-      result.skipped.length > 0 &&
+      skipped.length > 0 &&
         h.ul.children(
-          result.skipped
+          skipped
             .slice(0, 10)
             .map((item, index) =>
               h.li
@@ -502,6 +601,7 @@ export const CalendarDialog = CalendarDialogNoDeps.pipe(
       UpdateCalendar.layer,
       DeleteCalendar.layer,
       StartFeed.layer,
+      StartProfile.layer,
       StopFeed.layer,
       ImportFile.layer
     ).pipe(

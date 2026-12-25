@@ -32,14 +32,14 @@ const GROUP_SETTINGS = "https://www.googleapis.com/groups/v1/groups";
 /** What Google names itself in an authorization response (RFC 9207). */
 const GOOGLE_ISSUER = "https://accounts.google.com";
 
-const serviceAccountKeySchema = z.object({
+export const serviceAccountKeySchema = z.object({
   type: z.literal("service_account"),
   client_email: z.string(),
   private_key: z.string(),
   token_uri: z.string().optional(),
 });
 
-type ServiceAccountKey = z.infer<typeof serviceAccountKeySchema>;
+export type ServiceAccountKey = z.infer<typeof serviceAccountKeySchema>;
 
 const installedClientSchema = z.object({
   installed: z.object({
@@ -79,7 +79,7 @@ const base64Url = (value: string | Uint8Array) =>
   Buffer.from(value).toString("base64url");
 
 /** A service account's token, impersonating `subject` (domain-wide delegation). */
-async function serviceAccountToken(
+export async function serviceAccountToken(
   key: ServiceAccountKey,
   subject: string,
   scopes: string[],
@@ -132,7 +132,7 @@ async function serviceAccountToken(
   return accessToken(
     response,
     (reason) =>
-      `Google refused the service account (${reason}). Check its domain-wide delegation scopes and that --admin is a super administrator.`
+      `Google refused the service account (${reason}). It acted as ${subject}: check its domain-wide delegation scopes, and that --admin is a super administrator.`
   );
 }
 
@@ -251,7 +251,9 @@ async function googleQuotaExceeded(response: Response) {
     parsed.success &&
     parsed.data.error.errors.some(
       ({ reason }) =>
-        reason === "userRateLimitExceeded" || reason === "quotaExceeded"
+        reason === "userRateLimitExceeded" ||
+        reason === "rateLimitExceeded" ||
+        reason === "quotaExceeded"
     )
   );
 }
@@ -267,8 +269,25 @@ function readGooglePage(fetchImpl: Fetch, url: string, token: string) {
   );
 }
 
-/** Every page of a Directory API list: `schema` reads one page, `itemsOf` its items. */
-async function pages<Schema extends z.ZodType, Item>(
+/** Which API a list is of, for its errors. */
+const apiOf = (url: URL) =>
+  url.pathname.startsWith("/calendar/")
+    ? "Google Calendar API"
+    : "Google Directory API";
+
+/** A Google API's refusal; `reason` as it codes it ("notFound", "notACalendarUser"). */
+export class GoogleRefusal extends Error {
+  constructor(
+    message: string,
+    readonly reason: string | undefined
+  ) {
+    super(message);
+    this.name = "GoogleRefusal";
+  }
+}
+
+/** Every page of a Google API's list: `schema` reads one page, `itemsOf` its items. */
+export async function pages<Schema extends z.ZodType, Item>(
   token: string,
   url: URL,
   schema: Schema,
@@ -284,10 +303,11 @@ async function pages<Schema extends z.ZodType, Item>(
 
   if (!response.ok) {
     const refusal = directoryErrorSchema.safeParse(json);
-    const message = refusal.success ? refusal.data.error?.message : undefined;
+    const error = refusal.success ? refusal.data.error : undefined;
 
-    throw new Error(
-      `Google Directory API: ${message ?? response.status} (${url.pathname})`
+    throw new GoogleRefusal(
+      `${apiOf(url)}: ${error?.message ?? response.status} (${url.pathname})`,
+      error?.errors?.[0]?.reason
     );
   }
 
@@ -318,12 +338,17 @@ async function pages<Schema extends z.ZodType, Item>(
 
 function unexpectedAnswer(url: URL, error: z.ZodError) {
   return new Error(
-    `Google Directory API: unexpected answer (${url.pathname}): ${z.prettifyError(error)}`
+    `${apiOf(url)}: unexpected answer (${url.pathname}): ${z.prettifyError(error)}`
   );
 }
 
 const directoryErrorSchema = z.object({
-  error: z.object({ message: z.string().optional() }).optional(),
+  error: z
+    .object({
+      message: z.string().optional(),
+      errors: z.array(z.object({ reason: z.string().optional() })).optional(),
+    })
+    .optional(),
 });
 
 const nextPageSchema = z.object({ nextPageToken: z.string().optional() });

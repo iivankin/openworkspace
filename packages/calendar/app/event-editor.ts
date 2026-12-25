@@ -18,26 +18,32 @@ import {
   keptReminders,
   MAX_DESCRIPTION,
 } from "../shared/module";
-import { DAY_MS, isoDate, parseIsoDate } from "../shared/time";
+import { DAY_MS, parseIsoDate } from "../shared/time";
 import {
   CalendarClient,
   CreateEvent,
   failureMessage,
   GetSenders,
+  isGone,
+  ownOf,
   UpdateEvent,
 } from "./api";
 import {
+  awayFrom,
   dayOf,
+  formatTime,
   fromWall,
   localValue,
   parseLocal,
   reminderText,
   toWall,
   wallOf,
+  weekdayOf,
 } from "./dates";
 import { guestList } from "./guests";
 import { presetFrom, presetOf, repeatOptions, ruleOf } from "./repeat";
 import { scopeOptions, scopesFor } from "./scopes";
+import { zoneText } from "./zones";
 
 const reminderChoices = [0, 5, 10, 15, 30, 60, 1440] as const;
 
@@ -67,14 +73,23 @@ type Values = typeof Values.Type;
 
 const Errors = Schema.Struct({
   title: Schema.NullOr(Schema.String),
+  start: Schema.NullOr(Schema.String),
   end: Schema.NullOr(Schema.String),
   guests: Schema.NullOr(Schema.String),
 });
 
+/** The times a timed event had before "All day": into its first day and its last. */
+const Clock = Schema.Struct({ start: Schema.Number, end: Schema.Number });
+
+type Clock = typeof Clock.Type;
+
 const EditorModel = Schema.Struct({
   values: Values,
-  /** The times a timed event had before "All day": into its day, and how long. */
-  clock: Schema.Struct({ at: Schema.Number, length: Schema.Number }),
+  /** What it opened with. */
+  opened: Values,
+  /** The last start that could be read: moving it on from there keeps the length. */
+  from: Schema.String,
+  clock: Clock,
   errors: Errors,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
@@ -108,7 +123,7 @@ export const EventEditorMessage = UiSchema.TaggedEnum({
 type Msg = typeof EventEditorMessage.Type;
 
 export const EventEditorEvents = UiSchema.TaggedEnum({
-  Saved: { message: Schema.String },
+  Saved: { message: Schema.String, calendarId: Schema.String },
   RequestedClose: {},
 });
 
@@ -240,43 +255,75 @@ function effectiveValues(values: Values, props: Props) {
   };
 }
 
-/** The times the values say, as instants, or why they don't add up. */
-function timesOf(values: Values, timeZone: string) {
+/** The times the values say, as instants, or why they don't add up, on the field to correct. */
+function timesOf(values: Values, props: Props) {
+  const { occurrence, timeZone } = props;
+
+  // Times left alone are the event's own, also ones the form wouldn't take
+  // (a calendar file's can end as they start).
+  if (occurrence !== null) {
+    const before = initialValues(props);
+
+    if (
+      values.allDay === before.allDay &&
+      values.start === before.start &&
+      values.end === before.end
+    ) {
+      return { start: occurrence.start, end: occurrence.end } as const;
+    }
+  }
+
   if (values.allDay) {
     const first = parseIsoDate(isoDay(values.start));
     const last = parseIsoDate(isoDay(values.end));
 
-    if (first === null) return { error: "Choose the day it starts" } as const;
-
-    if (last === null) return { error: "Choose the day it ends" } as const;
-
-    if (last < first) {
-      return { error: "The last day can't be before the first" } as const;
+    if (first === null) {
+      return { field: "start", error: "Choose the day it starts" } as const;
     }
 
-    return { start: first, end: last + DAY_MS, day: first } as const;
+    if (last === null) {
+      return { field: "end", error: "Choose the day it ends" } as const;
+    }
+
+    if (last < first) {
+      return {
+        field: "end",
+        error: "The last day can't be before the first",
+      } as const;
+    }
+
+    return { start: first, end: last + DAY_MS } as const;
   }
 
   const start = parseLocal(values.start);
   const end = parseLocal(values.end);
 
-  if (start === null) return { error: "Choose when it starts" } as const;
+  if (start === null) {
+    return { field: "start", error: "Choose when it starts" } as const;
+  }
 
-  if (end === null) return { error: "Choose when it ends" } as const;
+  if (end === null) {
+    return { field: "end", error: "Choose when it ends" } as const;
+  }
 
-  if (end <= start) {
-    return { error: "The end must be after the start" } as const;
+  // One that took no time may still take none, elsewhere.
+  const instant = occurrence !== null && occurrence.start === occurrence.end;
+
+  if (end < start || (end === start && !instant)) {
+    return { field: "end", error: "The end must be after the start" } as const;
   }
 
   return {
     start: fromWall(start, timeZone),
     end: fromWall(end, timeZone),
-    day: dayOf(start),
   } as const;
 }
 
 function check(values: Values, props: Props) {
-  const times = timesOf(values, props.timeZone);
+  const times = timesOf(values, props);
+
+  const timeError = (field: "start" | "end") =>
+    "error" in times && times.field === field ? times.error : null;
 
   // An invitation's guests aren't the person's to correct.
   const bad = isInvitation(props.occurrence)
@@ -288,31 +335,25 @@ function check(values: Values, props: Props) {
       values.title.trim() === "" && !isInvitation(props.occurrence)
         ? "Give the event a title"
         : null,
-    end: "error" in times ? times.error : null,
+    start: timeError("start"),
+    end: timeError("end"),
     guests:
       bad === undefined ? null : `“${bad.address}” isn't an email address`,
   };
 }
 
-/** Moving the start keeps the length the event had. */
-function movedStart(values: Values, value: string) {
-  if (values.allDay) {
-    const before = parseIsoDate(isoDay(values.start));
-    const after = parseIsoDate(isoDay(value));
-    const end = parseIsoDate(isoDay(values.end));
+/** What to say of a date and time the field gave up on (""). */
+const unreadable = (value: string, allDay: boolean) => {
+  if (value !== "") return null;
 
-    if (before === null || after === null || end === null) {
-      return { ...values, start: value };
-    }
+  return allDay
+    ? "That date can't be read"
+    : `That date or time can't be read. Times look like ${formatTime(9.25 * HOUR_MS)}`;
+};
 
-    return {
-      ...values,
-      start: value,
-      end: `${isoDate(end + (after - before))}T00:00`,
-    };
-  }
-
-  const before = parseLocal(values.start);
+/** Moving the start on from the last one that could be read keeps the length the event had. */
+function movedStart(values: Values, from: string, value: string) {
+  const before = parseLocal(from);
   const after = parseLocal(value);
   const end = parseLocal(values.end);
 
@@ -320,13 +361,59 @@ function movedStart(values: Values, value: string) {
     return { ...values, start: value };
   }
 
-  return { ...values, start: value, end: localValue(end + (after - before)) };
+  const moved = values.allDay ? dayOf(after) - dayOf(before) : after - before;
+
+  return { ...values, start: value, end: localValue(end + moved) };
+}
+
+/** Every weekday, from a Saturday or Sunday: from the Monday after, or that day would be one of them. */
+function onWeekday(values: Values, from: string) {
+  const start = parseLocal(values.start);
+  const late = start === null ? 0 : weekdayOf(dayOf(start)) - 4;
+
+  return start === null || late <= 0
+    ? values
+    : movedStart(values, from, localValue(start + (3 - late) * DAY_MS));
+}
+
+/** Switching "All day": the days stay, and the times it had come back on them. */
+function switchedTimes(values: Values, clock: Clock, allDay: boolean) {
+  const starts = parseLocal(values.start);
+  const ends = parseLocal(values.end);
+
+  // What couldn't be read stays, to be corrected.
+  if (starts === null || ends === null) {
+    return { clock, start: values.start, end: values.end };
+  }
+
+  const first = dayOf(starts);
+
+  if (allDay) {
+    // One until midnight is over by the next day.
+    const last = Math.max(first, dayOf(ends - 60_000));
+
+    return {
+      clock: { start: starts - first, end: ends - last },
+      start: localValue(first),
+      end: localValue(last),
+    };
+  }
+
+  const start = first + clock.start;
+  const end = dayOf(ends) + clock.end;
+
+  return {
+    clock,
+    start: localValue(start),
+    // Overnight, on one day now: until the next morning.
+    end: localValue(end < start ? end + DAY_MS : end),
+  };
 }
 
 function inputOf(
   values: Values,
   props: Props,
-  times: { start: number; end: number; day: number },
+  times: { start: number; end: number },
   /** Where invitations go out from when none was picked: the first address the person sends from. */
   sender: string | null
 ) {
@@ -334,7 +421,8 @@ function inputOf(
 
   // An event keeps the zone it repeats in (one made abroad, or brought by an
   // app): the form shows the person's times, which are the same instants.
-  // Picking another repeat makes the rule the person's, in their zone.
+  // Picking another repeat makes the rule the person's, in their zone; and an
+  // all-day one had no zone to keep.
   const initialRepeat =
     occurrence === null
       ? null
@@ -344,12 +432,17 @@ function inputOf(
         );
 
   const timeZone =
-    occurrence !== null && !values.allDay && values.repeat === initialRepeat
+    occurrence !== null &&
+    !occurrence.allDay &&
+    !values.allDay &&
+    values.repeat === initialRepeat
       ? occurrence.timeZone
       : props.timeZone;
 
   // The start's day where it repeats: "every week on Monday" there.
-  const day = values.allDay ? times.day : dayOf(toWall(times.start, timeZone));
+  const day = values.allDay
+    ? times.start
+    : dayOf(toWall(times.start, timeZone));
 
   const known = new Map(
     (occurrence?.attendees ?? []).map((guest) => [
@@ -399,6 +492,42 @@ function inputOf(
 }
 
 /**
+ * What of `asked` the person changed: the rest stays as the event has it by
+ * now, which may not be what the form opened with (a guest moved the booking,
+ * another window gave it a place).
+ */
+function changesOf(
+  opened: ReturnType<typeof inputOf>,
+  asked: ReturnType<typeof inputOf>
+) {
+  const changed = (...fields: readonly (keyof typeof asked)[]) =>
+    fields.some(
+      (field) => JSON.stringify(opened[field]) !== JSON.stringify(asked[field])
+    );
+
+  return {
+    ...(changed("calendarId") && { calendarId: asked.calendarId }),
+    ...(changed("title") && { title: asked.title }),
+    ...(changed("description") && { description: asked.description }),
+    ...(changed("location") && { location: asked.location }),
+    ...(changed("rrule") && { rrule: asked.rrule }),
+    ...(changed("start", "end", "allDay", "timeZone") && {
+      start: asked.start,
+      end: asked.end,
+      allDay: asked.allDay,
+      timeZone: asked.timeZone,
+    }),
+    // Made all-day or timed, an event would take the usual ones.
+    ...(changed("busy", "allDay") && { busy: asked.busy }),
+    ...(changed("reminders", "allDay") && { reminders: asked.reminders }),
+    ...(changed("guests", "mailboxId") && {
+      guests: asked.guests,
+      mailboxId: asked.mailboxId,
+    }),
+  } satisfies Partial<EventInput>;
+}
+
+/**
  * The event form, in a dialog: a new event, or changes to one (with which
  * occurrences of a series they apply to). Saves it and tells the page.
  */
@@ -411,58 +540,65 @@ export const EventEditorNoDeps = Html.component({
   queries: { senders: { query: GetSenders, args: () => ({}) } },
   restore: false,
 }).make({
-  init: ({ props }) => ({
-    values: initialValues(props),
-    // One made or opened all-day: 9 to 10, once it isn't.
-    clock: { at: 9 * HOUR_MS, length: HOUR_MS },
-    errors: { title: null, end: null, guests: null },
-    saving: false,
-    error: null,
-  }),
+  init: ({ props }) => {
+    const values = initialValues(props);
+
+    return {
+      values,
+      opened: values,
+      from: values.start,
+      // One made or opened all-day: 9 to 10, once it isn't.
+      clock: { start: 9 * HOUR_MS, end: 10 * HOUR_MS },
+      errors: { title: null, start: null, end: null, guests: null },
+      saving: false,
+      error: null,
+    };
+  },
   update: {
     Changed: ($, { field, value }) => {
-      const values =
+      const changed =
         field === "start"
-          ? movedStart($.model.values, value)
+          ? movedStart($.model.values, $.model.from, value)
           : { ...$.model.values, [field]: value };
+
+      const values =
+        field === "repeat" && value === "weekdays"
+          ? onWeekday(changed, $.model.from)
+          : changed;
 
       return $.evolve({
         values,
-        // A fixed field loses its error as it's fixed; new ones wait for Save.
+        from: parseLocal(values.start) === null ? $.model.from : values.start,
+        // A fixed field loses its error as it's fixed; new ones wait for
+        // Save, but one emptied because what was typed can't be read says so.
         errors: {
           title: field === "title" ? null : $.model.errors.title,
-          end: field === "start" || field === "end" ? null : $.model.errors.end,
+          start:
+            field === "start"
+              ? unreadable(value, values.allDay)
+              : $.model.errors.start,
+          end:
+            field === "end"
+              ? unreadable(value, values.allDay)
+              : field === "start"
+                ? null
+                : $.model.errors.end,
           guests: field === "guests" ? null : $.model.errors.guests,
         },
       });
     },
     ToggledAllDay: ($, { checked }) => {
       const { values } = $.model;
-      const start = isoDay(values.start);
-      const starts = parseLocal(values.start);
-      const ends = parseLocal(values.end);
-
-      const clock =
-        checked && !values.allDay && starts !== null && ends !== null
-          ? { at: starts - dayOf(starts), length: ends - starts }
-          : $.model.clock;
-
-      // The times it had, on the day it's on now.
-      const timed = (parseIsoDate(start) ?? dayOf($.props.start)) + clock.at;
-
-      // One until midnight is over by the next day.
-      const end =
-        ends === null || values.allDay || isoDay(values.end) === start
-          ? isoDay(values.end)
-          : isoDay(localValue(ends - 60_000));
+      const switched = switchedTimes(values, $.model.clock, checked);
 
       return $.evolve({
-        clock,
+        clock: switched.clock,
+        from: switched.start === "" ? $.model.from : switched.start,
         values: {
           ...values,
           allDay: checked,
-          start: checked ? `${start}T00:00` : localValue(timed),
-          end: checked ? `${end}T00:00` : localValue(timed + clock.length),
+          start: switched.start,
+          end: switched.end,
           busy: defaultBusy(checked),
           reminder: reminderValue(
             keptReminders(checked, {
@@ -472,7 +608,7 @@ export const EventEditorNoDeps = Html.component({
             })
           ),
         },
-        errors: { ...$.model.errors, end: null },
+        errors: { ...$.model.errors, start: null, end: null },
       });
     },
     ToggledBusy: ($, { checked }) =>
@@ -488,13 +624,14 @@ export const EventEditorNoDeps = Html.component({
 
       if (
         errors.title !== null ||
+        errors.start !== null ||
         errors.end !== null ||
         errors.guests !== null
       ) {
         return $.evolve({ errors });
       }
 
-      const times = timesOf(values, $.props.timeZone);
+      const times = timesOf(values, $.props);
 
       if ("error" in times) return $.evolve({ errors });
 
@@ -512,12 +649,17 @@ export const EventEditorNoDeps = Html.component({
       );
 
       const { occurrence } = $.props;
-      const { notify } = values;
+      const { notify, scope } = values;
 
       const outcome = Command.match({
         onSuccess: () => EventEditorMessage.SucceededSave(),
         onFailure: (error: Parameters<typeof failureMessage>[0]) =>
-          EventEditorMessage.FailedSave({ message: failureMessage(error) }),
+          EventEditorMessage.FailedSave({
+            message:
+              occurrence !== null && isGone(error)
+                ? "This event was deleted while you were editing it, so your changes can't be saved. Copy what you want to keep."
+                : failureMessage(error),
+          }),
       });
 
       const saving = $.evolve({ errors, saving: true, error: null });
@@ -530,8 +672,16 @@ export const EventEditorNoDeps = Html.component({
             UpdateEvent.make({
               params: { id: occurrence.eventId },
               payload: {
-                ...input,
-                scope: reachOf(occurrence, values.scope).scope,
+                ...changesOf(
+                  inputOf(
+                    effectiveValues({ ...$.model.opened, scope }, $.props),
+                    $.props,
+                    occurrence,
+                    sender
+                  ),
+                  input
+                ),
+                scope: reachOf(occurrence, scope).scope,
                 occurrence: occurrence.occurrence,
                 notify,
               },
@@ -542,6 +692,7 @@ export const EventEditorNoDeps = Html.component({
       $.evolve({ saving: false }).emit(
         EventEditorEvents.Saved({
           message: $.props.occurrence === null ? "Event added" : "Event saved",
+          calendarId: effectiveValues($.model.values, $.props).calendarId,
         })
       ),
     FailedSave: ($, { message }) => $.evolve({ saving: false, error: message }),
@@ -554,13 +705,41 @@ export const EventEditorNoDeps = Html.component({
     const invitation = !reach.details;
     const guests = guestList(values.guests);
     const hadGuests = (props.occurrence?.attendees.length ?? 0) > 0;
-    const day = parseIsoDate(isoDay(values.start)) ?? dayOf(props.start);
+    const inviting = guests.length > 0 && values.notify;
+
+    // One occurrence moved to another day leaves its series' rule as it was.
+    const day = dayOf(
+      parseLocal(reach.repeat ? values.start : initialValues(props).start) ??
+        props.start
+    );
 
     const senders = AsyncResult.match(h.queries.senders, {
       onInitial: () => [],
       onFailure: () => [],
       onSuccess: ({ value }) => value.senders,
     });
+
+    // On a team's calendar the guests may have been invited by someone else,
+    // from an address the person can't send from: theirs to change to one they can.
+    const { organizer = null } = props.occurrence ?? {};
+
+    const addresses = [
+      ...(organizer?.mailboxId &&
+      !senders.some((sender) => sender.mailboxId === organizer.mailboxId)
+        ? [[organizer.mailboxId, organizer.address] as const]
+        : []),
+      ...senders.map((sender) => [sender.mailboxId, sender.address] as const),
+    ];
+
+    // What's about the person stays on their own calendars: invitations and bookings.
+    const choices =
+      isInvitation(props.occurrence) || props.occurrence?.booking
+        ? ownOf(props.calendars)
+        : props.calendars;
+
+    const forTeam = choices.some(
+      ({ id, teamId }) => id === values.calendarId && teamId !== null
+    );
 
     // Guests are invited by mail: without an address to send from (a
     // workspace without mail), only an event that has some shows them.
@@ -584,11 +763,12 @@ export const EventEditorNoDeps = Html.component({
       submit: model.saving
         ? "Saving…"
         : props.occurrence === null
-          ? guests.length > 0
+          ? inviting
             ? "Add and invite"
             : "Add event"
           : "Save",
       busy: model.saving,
+      unsaved: JSON.stringify(model.values) !== JSON.stringify(model.opened),
       error: model.error,
       onSubmit: EventEditorMessage.Submitted(),
       onCancel: EventEditorMessage.Cancelled(),
@@ -614,7 +794,7 @@ export const EventEditorNoDeps = Html.component({
           }),
         !invitation &&
           h.div.class("cal-form-when").children(
-            h.div.class("f", errors.end !== null && "bad").children(
+            h.div.class("f", errors.start !== null && "bad").children(
               h.label
                 .class("l")
                 .attr("for", h.id("start"))
@@ -627,9 +807,16 @@ export const EventEditorNoDeps = Html.component({
                 dateOnly: values.allDay,
                 required: true,
                 weekStart: props.weekStart,
+                invalid: errors.start !== null,
+                describedBy: h.id("start-error"),
                 onChange: (value) =>
                   EventEditorMessage.Changed({ field: "start", value }),
-              })
+              }),
+              errors.start !== null &&
+                h.span
+                  .class("err")
+                  .attr("id", h.id("start-error"))
+                  .children(errors.start)
             ),
             h.div.class("f", errors.end !== null && "bad").children(
               h.label
@@ -657,7 +844,12 @@ export const EventEditorNoDeps = Html.component({
             ),
             toggle(h, "all-day", "All day", values.allDay, (checked) =>
               EventEditorMessage.ToggledAllDay({ checked })
-            )
+            ),
+            !values.allDay &&
+              awayFrom(props.timeZone) &&
+              h.p
+                .class("card-note cal-zone-note")
+                .children(`Times are in ${zoneText(props.timeZone)} time.`)
           ),
         reach.details &&
           select(
@@ -674,8 +866,9 @@ export const EventEditorNoDeps = Html.component({
           "calendar",
           "Calendar",
           values.calendarId,
-          props.calendars.map(
-            (calendar) => [calendar.id, calendar.name] as const
+          choices.map(
+            ({ id, name, teamId }) =>
+              [id, teamId === null ? name : `${name} (team)`] as const
           ),
           "calendarId",
           !reach.calendar
@@ -698,16 +891,15 @@ export const EventEditorNoDeps = Html.component({
             type: "email",
             error: errors.guests,
             placeholder: "Email addresses, separated by commas",
-            help:
-              guests.length > 0
-                ? "They get an invitation by email and can answer from any calendar."
-                : undefined,
+            help: inviting
+              ? "They get an invitation by email and can answer from any calendar."
+              : undefined,
             onUpdate: (value) =>
               EventEditorMessage.Changed({ field: "guests", value }),
           }),
         !invitation &&
           guests.length > 0 &&
-          senders.length > 1 &&
+          addresses.length > 1 &&
           select(
             h,
             "sender",
@@ -715,9 +907,7 @@ export const EventEditorNoDeps = Html.component({
             values.mailboxId === ""
               ? (senders[0]?.mailboxId ?? "")
               : values.mailboxId,
-            senders.map(
-              (sender) => [sender.mailboxId, sender.address] as const
-            ),
+            addresses,
             "mailboxId"
           ),
         select(
@@ -741,11 +931,17 @@ export const EventEditorNoDeps = Html.component({
                   ] as const,
                 ]),
           ],
-          "reminder"
+          "reminder",
+          false,
+          forTeam && values.reminder !== "none"
+            ? "Everyone on the team gets it."
+            : undefined
         ),
-        toggle(h, "busy", "Show me as busy", values.busy, (checked) =>
-          EventEditorMessage.ToggledBusy({ checked })
-        ),
+        // A team's events make no one busy.
+        !forTeam &&
+          toggle(h, "busy", "Show me as busy", values.busy, (checked) =>
+            EventEditorMessage.ToggledBusy({ checked })
+          ),
         !invitation &&
           h.div.class("f").children(
             h.label
@@ -787,7 +983,8 @@ function select(
   value: string,
   options: readonly (readonly [string, string])[],
   field: typeof Field.Type,
-  disabled = false
+  disabled = false,
+  help?: string
 ) {
   return h.div.class("f").children(
     h.label.class("l").attr("for", h.id(key)).children(label),
@@ -800,7 +997,8 @@ function select(
       options,
       disabled,
       onPick: (picked) => EventEditorMessage.Changed({ field, value: picked }),
-    })
+    }),
+    help !== undefined && h.span.class("help").children(help)
   );
 }
 

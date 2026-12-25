@@ -42,22 +42,24 @@ export class ModuleSeeds extends Context.Service<
         Effect.map(Clock.currentTimeMillis, (now) => {
           // Someone else signed in: the last person's parts are never theirs.
           if (offered?.userId === userId) return;
+
+          // What was asked before the first offer (a page restored from
+          // history) went to the server already: that ask was its first.
+          if (offered !== null) taken.clear();
+
           offered = { userId, modules, at: now };
-          taken.clear();
         }),
       take: (module, key) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
           const id = `${module}\0${key}`;
 
-          if (
-            offered === null ||
-            taken.has(id) ||
-            now - offered.at > FRESH_MS
-          ) {
-            return Option.none();
-          }
+          const first = !taken.has(id);
 
           taken.add(id);
+
+          if (offered === null || !first || now - offered.at > FRESH_MS) {
+            return Option.none();
+          }
 
           return Option.fromNullishOr(offered.modules[module]);
         }),

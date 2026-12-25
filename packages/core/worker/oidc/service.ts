@@ -45,7 +45,7 @@ import {
   REFRESH_REUSE_GRACE_MS,
   REFRESH_TOKEN_TTL_MS,
 } from "./constants";
-import { OidcError, oidcError } from "./errors";
+import { OidcAppUnavailable, OidcError, oidcError } from "./errors";
 import { oidcIssuer, signIdToken } from "./keys";
 import { coveredScopes } from "./scopes";
 
@@ -60,7 +60,9 @@ export async function findEnabledClient(db: Database, clientId: string) {
     .where(and(eq(oidcClients.id, clientId), eq(oidcClients.enabled, true)))
     .limit(1);
 
-  if (!client) throw new OidcError("invalid_request", "Unknown OIDC client");
+  if (!client) {
+    throw new OidcAppUnavailable("invalid_request", "Unknown OIDC client");
+  }
 
   return client;
 }

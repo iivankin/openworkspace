@@ -44,7 +44,10 @@ import {
   openMenu,
   recipientsOf,
   replyAction,
+  ReplySection,
+  ReplyToInput,
   ccValue,
+  toValue,
   sending,
   uploadFailed,
   uploading,
@@ -56,12 +59,16 @@ import type { RecipientFieldValue } from "./recipients.ts";
 /** The phone's breakpoint, where the window covers the page (composer.css). */
 const PHONE = "(max-width: 760px)";
 
+/** The reader's bar over what scrolls, as in mail.css. */
+const BAR_HEIGHT = 56;
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 /**
- * On a phone the keyboard comes up over the reply being written: once it has,
- * the reply's end scrolls into what is left of the page, with the text and Send.
+ * The on-screen keyboard comes up over the reply being written: once it has,
+ * the reply's end scrolls into what is left of the page, with the text and
+ * Send. Where that is too little for both (a tablet on its side), the text.
  */
 const KeepReplyInSight = Mount.make(
   "mail/KeepReplyInSight",
@@ -78,11 +85,19 @@ const KeepReplyInSight = Mount.make(
           const shrank = now < height;
           height = now;
 
-          if (!shrank || !view?.matchMedia(PHONE).matches) return;
-
-          if (node.querySelector('[contenteditable="true"]:focus')) {
-            node.scrollIntoView({ block: "end" });
+          // A window made smaller by hand isn't a keyboard.
+          if (!shrank || !viewport || !view || view.innerHeight - now < 100) {
+            return;
           }
+
+          if (!node.querySelector('[contenteditable="true"]:focus')) return;
+
+          const pane = node.closest(".mx-reader-pane")?.getBoundingClientRect();
+          const room = viewport.offsetTop + now - (pane?.top ?? 0) - BAR_HEIGHT;
+
+          node.scrollIntoView({
+            block: node.offsetHeight > room ? "start" : "end",
+          });
         };
 
         viewport?.addEventListener("resize", follow);
@@ -213,7 +228,17 @@ export const composerView = ComposerDef.view((h, model) => {
 
   const sources = moduleExtensions("email.composerSources");
   const inserts = moduleExtensions("email.composerInserts");
-  const toAddresses = recipientsOf(props, model);
+
+  const addressesOf = (value: RecipientFieldValue) =>
+    value.recipients.map((r) => r.address);
+
+  // What the fields hold, while an address is half typed or they're too many too.
+  const shownTo = [
+    ...new Set(
+      [toValue(props, model), ccValue(props, model)].flatMap(addressesOf)
+    ),
+  ];
+
   const status = statusLine(model, reply);
 
   const mismatch =
@@ -222,7 +247,7 @@ export const composerView = ComposerDef.view((h, model) => {
 
   const warn =
     mismatch &&
-    [...toAddresses.to, ...toAddresses.cc, ...toAddresses.bcc].some(
+    [...shownTo, ...addressesOf(model.bcc)].some(
       (address) => address.toLowerCase() === mismatch.address
     );
 
@@ -254,6 +279,8 @@ export const composerView = ComposerDef.view((h, model) => {
             RequestedInsertImage: () => ComposerMessage.RequestedToolbarImage(),
             RequestedInsert: ({ id }) =>
               ComposerMessage.RequestedToolbarInsert({ id }),
+            DraggedFiles: ({ over }) =>
+              ComposerMessage.ChangedDragging({ over }),
           },
         })
       : h.div
@@ -264,24 +291,38 @@ export const composerView = ComposerDef.view((h, model) => {
               : h.span.class("cx-spin").children(Icon(h, LoaderCircle))
           );
 
-  const attachMenu = ActionMenu(h, {
-    key: "attach",
-    open: openMenu(model) === "attach",
-    label: "Add attachments",
-    icon: Paperclip,
-    disabled: busy || loading,
-    items: [
-      { value: "device", label: "This device", icon: FileIcon },
-      ...sources.map((source) => ({
-        value: source.id,
-        label: source.label,
-        icon: source.icon,
-      })),
-    ],
-    onOpen: ComposerMessage.RequestedOpenMenu({ menu: "attach" }),
-    onClose: ComposerMessage.RequestedCloseMenu(),
-    onPick: (value) => ComposerMessage.PickedAttachSource({ id: value }),
-  });
+  const fromDevice = ComposerMessage.PickedAttachSource({ id: "device" });
+
+  // With nowhere else to attach from, the button opens the device's own picker.
+  const attach = sources.length
+    ? ActionMenu(h, {
+        key: "attach",
+        open: openMenu(model) === "attach",
+        label: "Add attachments",
+        icon: Paperclip,
+        disabled: busy || loading,
+        items: [
+          { value: "device", label: "This device", icon: FileIcon },
+          ...sources.map((source) => ({
+            value: source.id,
+            label: source.label,
+            icon: source.icon,
+          })),
+        ],
+        onOpen: ComposerMessage.RequestedOpenMenu({ menu: "attach" }),
+        onClose: ComposerMessage.RequestedCloseMenu(),
+        onPick: (value) => ComposerMessage.PickedAttachSource({ id: value }),
+      })
+    : h.button
+        .class("mx-icon-btn")
+        .attrs({
+          type: "button",
+          "aria-label": "Add attachments",
+          title: "Add attachments",
+        })
+        .disabled(busy || loading)
+        .on("click", fromDevice)
+        .children(Icon(h, Paperclip));
 
   const footer = h.footer.class("cx-foot").children(
     h.button
@@ -298,7 +339,7 @@ export const composerView = ComposerDef.view((h, model) => {
       )
       .on("click", ComposerMessage.ClickedSend())
       .children(Icon(h, busy ? LoaderCircle : Send), "Send"),
-    attachMenu,
+    attach,
     mailbox.signature &&
       h.button
         .class("mx-icon-btn")
@@ -317,7 +358,9 @@ export const composerView = ComposerDef.view((h, model) => {
         status.hint && !recipients.feedback && "is-hint"
       )
       .attr("role", status.error ? "alert" : undefined)
-      .children(recipients.feedback ?? status.text),
+      .children(
+        status.error ? status.text : (recipients.feedback ?? status.text)
+      ),
     reply &&
       h.button
         .class("mx-icon-btn")
@@ -348,12 +391,10 @@ export const composerView = ComposerDef.view((h, model) => {
         excluded,
         disabled: busy || loading,
         autofocus,
+        focusOnMount: model.openedField === key,
       },
       onEmit: { Changed: ({ value: next }) => onChange(next) },
     });
-
-  const addressesOf = (value: RecipientFieldValue) =>
-    value.recipients.map((r) => r.address);
 
   const ccShown = ccValue(props, model);
 
@@ -452,6 +493,7 @@ export const composerView = ComposerDef.view((h, model) => {
 
     return (
       h.section
+        .ref(ReplySection)
         .class("cx-reply", model.dragging && "is-dragging")
         .attrs({ "aria-label": "Reply", "aria-busy": busy ? "true" : "false" })
         .onMount(KeepReplyInSight({}))
@@ -471,6 +513,7 @@ export const composerView = ComposerDef.view((h, model) => {
                 icon: sourceIcons[action.mode],
                 text: action.label,
                 triggerClass: "mx-icon-btn cx-mode",
+                align: "start",
                 heading: "Recipients from this message",
                 items: plan.actions.map((candidate) => ({
                   value: candidate.mode,
@@ -482,15 +525,12 @@ export const composerView = ComposerDef.view((h, model) => {
                 onPick: (mode) => ComposerMessage.PickedReplyMode({ mode }),
               }),
             action?.mode === "reply_all" &&
-              h.span
-                .class("chip")
-                .children(
-                  `${recipients.to.length + recipients.cc.length} people`
-                ),
+              h.span.class("chip").children(`${shownTo.length} people`),
             h.span.class("cx-grow"),
             !model.showCc &&
               !ccShown.recipients.length &&
               h.button
+                .key("cc")
                 .class("cx-link")
                 .attr("type", "button")
                 .disabled(busy)
@@ -498,20 +538,22 @@ export const composerView = ComposerDef.view((h, model) => {
                 .children("Cc"),
             !model.showBcc &&
               h.button
+                .key("bcc")
                 .class("cx-link")
                 .attr("type", "button")
                 .disabled(busy)
                 .on("click", ComposerMessage.ClickedShowBcc())
                 .children("Bcc")
           ),
-          h.p
-            .class("cx-replying")
-            .children(
-              "Replying to ",
-              h.b(source.fromName || source.fromAddress),
-              h.span.attr("aria-hidden", "true").children(" · "),
-              source.preview
-            ),
+          h.p.class("cx-replying").children(
+            "Replying to ",
+            // Each in its own direction: a Hebrew name doesn't turn the line.
+            h.b
+              .attr("dir", "auto")
+              .children(source.fromName || source.fromAddress),
+            h.span.attr("aria-hidden", "true").children(" · "),
+            h.bdi(source.preview)
+          ),
           warning,
           (model.showCc || ccShown.recipients.length > 0) &&
             recipientRow(
@@ -575,6 +617,7 @@ export const composerView = ComposerDef.view((h, model) => {
                   icon: ChevronDown,
                   text: `From ${mailbox.address}`,
                   triggerClass: "cx-from",
+                  align: "start",
                   items: fromChoices.map((m) => ({
                     value: m.id,
                     label: m.displayName
@@ -628,27 +671,28 @@ export const composerView = ComposerDef.view((h, model) => {
               model.to,
               [...addressesOf(model.cc), ...addressesOf(model.bcc)],
               (value) => ComposerMessage.ChangedTo({ value }),
-              !model.reopened &&
-                !model.forward &&
-                model.to.recipients.length === 0
+              !model.reopened && model.to.recipients.length === 0
             ),
             h.span
               .class("cx-row-actions")
               .children(
                 !model.showCc &&
                   h.button
+                    .key("cc")
                     .class("cx-link")
                     .attr("type", "button")
                     .on("click", ComposerMessage.ClickedShowCc())
                     .children("Cc"),
                 !model.showBcc &&
                   h.button
+                    .key("bcc")
                     .class("cx-link")
                     .attr("type", "button")
                     .on("click", ComposerMessage.ClickedShowBcc())
                     .children("Bcc"),
                 !model.showReplyTo &&
                   h.button
+                    .key("reply-to")
                     .class("cx-link")
                     .attr("type", "button")
                     .on("click", ComposerMessage.ClickedShowReplyTo())
@@ -675,6 +719,7 @@ export const composerView = ComposerDef.view((h, model) => {
             h.label.class("cx-field").children(
               h.span.class("cx-label").children("Reply-to"),
               h.input
+                .ref(ReplyToInput)
                 .class(
                   "cx-input",
                   recipients.issue === "replyTo" && "is-invalid"
@@ -700,6 +745,8 @@ export const composerView = ComposerDef.view((h, model) => {
                 type: "text",
                 placeholder: "Subject",
                 "aria-label": "Subject",
+                dir: "auto",
+                enterkeyhint: "next",
               })
               .attr("readonly", model.forward ? "" : undefined)
               .disabled(busy || loading)
@@ -710,6 +757,15 @@ export const composerView = ComposerDef.view((h, model) => {
               )
               .on("input", ({ value }) =>
                 ComposerMessage.UpdatedSubject({ value })
+              )
+              .on(
+                "keydown",
+                ({ key, composing, meta, ctrl }) =>
+                  key === "Enter" && !composing && !meta && !ctrl
+                    ? ComposerMessage.FinishedSubject()
+                    : undefined,
+                // Or the Enter lands in the text it moves to.
+                { preventDefault: true }
               )
           )
         ),

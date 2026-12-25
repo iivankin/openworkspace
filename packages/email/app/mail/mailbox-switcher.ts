@@ -117,7 +117,9 @@ const MailboxSwitcherNoDeps = Html.component({
 });
 
 function Faces(h: H, r: Resolved) {
-  if (!r.mailboxes) {
+  const { mailboxes } = r;
+
+  if (!mailboxes) {
     return h.nav
       .class("mx-faces")
       .attrs({ "aria-label": "Mailboxes", "aria-busy": "true" });
@@ -126,10 +128,13 @@ function Faces(h: H, r: Resolved) {
   return h.nav
     .class("mx-faces")
     .attr("aria-label", "Mailboxes")
+    .onMount(ScrollStripByWheel({}))
     .children(
-      r.mailboxes.map((mailbox) => {
+      mailboxes.map((mailbox) => {
         const face = faceOf(mailbox);
         const current = mailbox.id === r.mailbox?.id;
+        const label = mailboxLabel(mailbox, mailboxes, "Me");
+        const name = label === "Me" ? mailbox.displayName : label;
 
         return h.a
           .key(mailbox.id)
@@ -137,7 +142,7 @@ function Faces(h: H, r: Resolved) {
           .attrs({
             href: mailHref(mailbox.id, switchFolder(r.folder), null),
             "aria-current": current ? "page" : undefined,
-            "aria-label": `${mailbox.displayName}${mailbox.unreadCount ? `, ${mailbox.unreadCount} unread` : ""}`,
+            "aria-label": `${name}${mailbox.unreadCount ? `, ${mailbox.unreadCount} unread` : ""}`,
             title: mailbox.address,
           })
           .style({ "--face": accentOf(mailbox) })
@@ -163,12 +168,18 @@ function Faces(h: H, r: Resolved) {
                   ? initials(mailbox.displayName)
                   : face.text,
                 mailbox.unreadCount > 0 &&
-                  h.span.class("mx-bd").children(String(mailbox.unreadCount))
+                  h.span
+                    .class("mx-bd")
+                    .children(
+                      mailbox.unreadCount > 99
+                        ? "99+"
+                        : String(mailbox.unreadCount)
+                    )
               ),
-            h.small(mailboxLabel(mailbox))
+            h.small(label)
           );
       }),
-      r.mailboxes.length > 1 &&
+      mailboxes.length > 1 &&
         h.button
           .class("mx-faces-more")
           .attrs({
@@ -304,6 +315,28 @@ const ShowOpenFolder = Mount.make(
     }).pipe(Effect.as(Component.noop))
 );
 
+/** A mouse's wheel turns only one way: over a strip that has more to the side, it scrolls it there. */
+const ScrollStripByWheel = Mount.make(
+  "mail/ScrollStripByWheel",
+  {},
+  (strip: HTMLElement) =>
+    Effect.callback<never>(() => {
+      const wheel = (event: WheelEvent) => {
+        // Sideways, or a zoom: the browser's own.
+        if (event.deltaX !== 0 || event.ctrlKey) return;
+        const before = strip.scrollLeft;
+        // Lines rather than pixels in some browsers.
+        strip.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+
+        if (strip.scrollLeft !== before) event.preventDefault();
+      };
+
+      strip.addEventListener("wheel", wheel, { passive: false });
+
+      return Effect.sync(() => strip.removeEventListener("wheel", wheel));
+    })
+);
+
 /** The folders of the open mailbox, as links: the current one marked. */
 export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
   const { mailbox } = r;
@@ -315,6 +348,7 @@ export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
   return h.nav
     .class("mx-pills")
     .attr("aria-label", "Folders")
+    .onMount(ScrollStripByWheel({}))
     .children(
       orderedFolders(r.folders).map((folder) => {
         const count = folderCount(folder);
@@ -331,12 +365,13 @@ export function FolderPills<M>(h: HtmlTypes.H<M>, r: Resolved) {
               keptSearch(r.location.search)
             ),
             "aria-current": current ? "page" : undefined,
+            title: folder.name,
             "aria-label": count
               ? `${folder.name}, ${folderCountLabel(folder, count)}`
               : folder.name,
           })
           .children(
-            folder.name,
+            h.span.class("mx-pill-name").children(folder.name),
             count > 0 && h.span.class("mx-pill-n").children(String(count))
           );
 

@@ -59,6 +59,7 @@ import type { Resolved } from "./location.ts";
 import { moduleActionArgs, RunModuleAction } from "./module-actions.ts";
 import { OriginalSheet } from "./original-sheet.ts";
 import { PrefetchConversations, prefetchItems } from "./prefetch.ts";
+import { KeepFocus } from "./reader-mounts.ts";
 import { Reader } from "./reader.ts";
 import { keptSearch, mailPlace } from "./routes.ts";
 import type { MailSearch } from "./routes.ts";
@@ -117,6 +118,8 @@ const MailScreenModel = Schema.Struct({
       next: Schema.NullOr(Schema.String),
     })
   ),
+  /** The mailbox the screen last showed: gone from the list, the person lost it. */
+  shown: Schema.NullOr(Schema.String),
   /** The list's row that takes focus once it shows: the reader closed over it. */
   focusRow: Schema.NullOr(Schema.String),
 });
@@ -133,8 +136,7 @@ export const MailScreenProps = Schema.Struct({
 });
 
 export const MailScreenMessage = UiSchema.TaggedEnum({
-  /** The app's URL changed. */
-  /** The URL changed; `moved` when to another folder or conversation. */
+  /** The app's URL changed; `moved` when to another folder or conversation. */
   ChangedRoute: { moved: Schema.Boolean },
   LoadedLocation: {},
   LoadedConversation: {},
@@ -425,12 +427,17 @@ function openCompose(
   };
 }
 
+/** The mailbox the screen shows now, or the one it did: `shown`. */
+const shownIn = (model: MailScreenModel, r: Resolved) =>
+  r.known && r.mailbox !== null ? r.mailbox.id : model.shown;
+
 export const MailScreenNoDeps = MailScreenDef.make({
   init: () => ({
     discardedDrafts: [],
     composeEntry: null,
     composeSource: null,
     place: null,
+    shown: null,
     focusRow: null,
   }),
   onPropsChange: (props, previous) =>
@@ -444,6 +451,7 @@ export const MailScreenNoDeps = MailScreenDef.make({
       const next = $.evolve({
         // A conversation open again: no row waits for focus any more.
         focusRow: r.conversationId === null ? $.model.focusRow : null,
+        shown: shownIn($.model, r),
         // The composer stayed open over another page: closing it stays
         // there, Back would leave that page.
         composeEntry: moved ? null : $.model.composeEntry,
@@ -457,9 +465,25 @@ export const MailScreenNoDeps = MailScreenDef.make({
     LoadedLocation: ($) => {
       const r = resolve($.props, $.queries.mailboxes, $.queries.folders);
 
-      return r.canonical
-        ? $.run(NavigateMail.make({ to: r.canonical, replace: true }))
-        : $.model;
+      const next = $.evolve({ shown: shownIn($.model, r) });
+
+      if (!r.canonical) return next;
+      const moved = NavigateMail.make({ to: r.canonical, replace: true });
+
+      if (r.known) return next.run(moved);
+
+      // An old link, or taken off the mailbox while in it: why another one shows.
+      return next.run(moved).send(
+        MailChanges,
+        MailChangesMessage.PostedNotice({
+          text:
+            r.location.mailboxId === $.model.shown
+              ? "You no longer have access to that mailbox. Anything you were writing there wasn't sent."
+              : "You don't have access to that mailbox.",
+          tone: "error",
+          undo: null,
+        })
+      );
     },
     // The open conversation's neighbours load, so stepping doesn't wait.
     LoadedConversation: ($) => {
@@ -818,7 +842,12 @@ export const MailScreenNoDeps = MailScreenDef.make({
         ListSplitter(h),
         h.div
           .class("mx-reader-pane")
-          .attrs({ role: "region", "aria-label": "Reading pane" })
+          .attrs({
+            role: "region",
+            "aria-label": "Reading pane",
+            tabindex: "-1",
+          })
+          .onMount(KeepFocus({}))
           .children(
             r.conversationId !== null && r.mailbox
               ? ReaderOf(h, {

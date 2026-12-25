@@ -91,6 +91,10 @@ describe("reading and writing rules", () => {
     ["FREQ=DAILY;UNTIL=20261231", "FREQ=DAILY;UNTIL=20261231T235959Z"],
     ["FREQ=WEEKLY;WKST=SU;BYDAY=TU", "FREQ=WEEKLY;BYDAY=TU"],
     ["FREQ=DAILY;INTERVAL=1", "FREQ=DAILY"],
+    [
+      "FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR",
+      "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+    ],
   ])("%s reads as %s", (input, expected) => {
     const parsed = parseRule(input);
 
@@ -102,10 +106,8 @@ describe("reading and writing rules", () => {
   it.each([
     ["", "The rule has no FREQ"],
     ["FREQ=HOURLY", "FREQ=HOURLY isn't supported"],
-    [
-      "FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR",
-      "BYSETPOS isn't supported",
-    ],
+    ["FREQ=MONTHLY;BYSETPOS=0;BYDAY=MO", "BYSETPOS isn't a list of places"],
+    ["FREQ=YEARLY;BYWEEKNO=20", "BYWEEKNO isn't supported"],
     [
       "FREQ=WEEKLY;BYDAY=2MO",
       "A weekday with a number needs a monthly or yearly rule",
@@ -153,6 +155,18 @@ describe("a series' starts", () => {
         "2026-12-07T10:00:00.000Z",
         "2026-12-09T10:00:00.000Z",
         "2026-12-14T10:00:00.000Z",
+      ],
+    ],
+    // The last weekday of the month: January 2027 ends on a Sunday.
+    [
+      "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+      "2026-12-31T10:00:00Z",
+      "UTC",
+      [
+        "2026-12-31T10:00:00.000Z",
+        "2027-01-29T10:00:00.000Z",
+        "2027-02-26T10:00:00.000Z",
+        "2027-03-31T10:00:00.000Z",
       ],
     ],
     // Every other week on Tuesday.

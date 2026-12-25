@@ -79,6 +79,7 @@ const Harness = Html.component({
           RequestedInsertImage: () => undefined,
           RequestedInsert: () => undefined,
           StartedEdit: () => undefined,
+          DraggedFiles: () => undefined,
         },
       }),
       h.pre.attrs({ "data-testid": "html", hidden: "" }).children(model.html),

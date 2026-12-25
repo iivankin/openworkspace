@@ -1,10 +1,12 @@
-import { DateTime, Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { DateTime, Effect, Schema } from "effect";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { DatePicker, TimeField, TimeOfDay } from "effect/ui/kit";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide";
 
 import { Icon } from "../components/icon.ts";
+import { dateLocale } from "./date-locale.ts";
+import { parseShortDate } from "./short-date.ts";
 import { parseShortTime } from "./short-time.ts";
 
 /**
@@ -40,6 +42,36 @@ export function splitLocal(value: LocalDateTime) {
   return { day: match[1] ?? "", time: match[2] ?? "" };
 }
 
+/**
+ * The tap or click that brings focus selects the whole time: what's typed
+ * next replaces it, with nothing to erase first. The next one puts the caret.
+ */
+const SelectOnFirstClick = Mount.make(
+  "ui/SelectOnFirstClick",
+  { args: {} },
+  (input: HTMLInputElement) =>
+    Effect.sync(() => {
+      let entered = false;
+
+      input.addEventListener("focus", () => {
+        entered = true;
+      });
+      input.addEventListener("blur", () => {
+        entered = false;
+      });
+      input.addEventListener("input", () => {
+        entered = false;
+      });
+      input.addEventListener("click", () => {
+        if (entered && input.selectionStart === input.selectionEnd) {
+          input.select();
+        }
+
+        entered = false;
+      });
+    }).pipe(Effect.as(Component.noop))
+);
+
 /** The kit's number for the first day of the week. */
 const weekStarts = { sunday: 0, monday: 1 } as const;
 
@@ -64,11 +96,45 @@ const DateTimeFieldProps = Schema.Struct({
   weekStart: Schema.optional(Schema.Literals(["monday", "sunday"])),
 });
 
+/** Whether dates here have the day before the month. */
+const dayFirst = (() => {
+  const parts = new Intl.DateTimeFormat(dateLocale)
+    .formatToParts(0)
+    .map(({ type }) => type);
+
+  return parts.indexOf("day") < parts.indexOf("month");
+})();
+
+/** Whether `text` spells just these numbers (a day typed again as it was). */
+const spells = (text: string, ...numbers: readonly (readonly number[])[]) => {
+  const typed = (text.match(/\d+/gu) ?? []).map(Number);
+
+  return (
+    typed.length === numbers.length &&
+    numbers.every((spellings) => spellings.some((n) => typed.includes(n)))
+  );
+};
+
+const spellsDay = (text: string, day: string) => {
+  const [year = 0, month = 0, date = 0] = day.split("-").map(Number);
+
+  return spells(text, [year, year % 100], [month], [date]);
+};
+
+const spellsTime = (text: string, time: string) => {
+  const [hour = 0, minutes = 0] = time.split(":").map(Number);
+
+  return spells(text, [hour, hour % 12 || 12], [minutes]);
+};
+
 const DateTimeFieldMessage = UiSchema.TaggedEnum({
   RequestedOpen: {},
   RequestedClose: {},
   RequestedMonth: { month: Schema.DateTimeUtc },
   PickedDate: { date: Schema.NullOr(Schema.DateTimeUtc) },
+  TypedDate: { text: Schema.String },
+  /** Left the date, or pressed Enter in it. */
+  FinishedDate: {},
   TypedTime: { text: Schema.String },
   /** Left the time, or pressed Enter in it. */
   FinishedTime: {},
@@ -87,8 +153,17 @@ const DateTimeFieldComponent = Html.component({
     open: Schema.Boolean,
     month: Schema.DateTimeUtc,
     today: Schema.DateTimeUtc,
-    /** What was typed as the time since it was last taken. */
+    /** What was typed as the date and the time since they were last taken. */
+    dateText: Schema.String,
     timeText: Schema.String,
+    /**
+     * While a required value is "" because the date or the time typed can't
+     * be read: the other half, which stays as it was.
+     */
+    half: Schema.Struct({
+      day: Schema.NullOr(Schema.String),
+      time: Schema.NullOr(Schema.String),
+    }),
   }),
   message: DateTimeFieldMessage,
   events: DateTimeFieldEvents,
@@ -99,7 +174,9 @@ const DateTimeFieldComponent = Html.component({
 
     return {
       open: false,
+      dateText: "",
       timeText: "",
+      half: { day: null, time: null },
       today,
       month: firstOfMonth(parts === null ? today : dayOf(parts.day)),
     };
@@ -117,41 +194,94 @@ const DateTimeFieldComponent = Html.component({
     RequestedClose: ($) => $.evolve({ open: false }),
     RequestedMonth: ($, { month }) => $.evolve({ month }),
     PickedDate: ($, { date }) => {
+      const parts = splitLocal($.props.value) ?? $.model.half;
+
       if (date === null) {
+        const cleared = $.evolve({
+          dateText: "",
+          half: { day: null, time: parts.time },
+        });
+
         return $.props.value === ""
-          ? $.model
-          : $.emit(DateTimeFieldEvents.Changed({ value: "" }));
+          ? cleared
+          : cleared.emit(DateTimeFieldEvents.Changed({ value: "" }));
       }
 
       // A newly picked day keeps the time already chosen.
-      const time =
-        splitLocal($.props.value)?.time ?? $.props.defaultTime ?? "09:00";
+      const time = parts.time ?? $.props.defaultTime ?? "09:00";
 
-      return $.emit(
+      return $.evolve({ dateText: "" }).emit(
         DateTimeFieldEvents.Changed({
           value: `${DateTime.formatIsoDateUtc(date)}T${time}`,
         })
       );
     },
+    TypedDate: ($, { text }) => $.evolve({ dateText: text }),
+    // What the kit's field reads, it picks; "5/6" and "May 6" are read here.
+    // The kit puts the old date back over what it can't read: a required field says it has none instead, or the
+    // form would be saved with a date nobody typed.
+    FinishedDate: ($) => {
+      const text = $.model.dateText.trim();
+      const parts = splitLocal($.props.value);
+
+      const day = parseShortDate(text, {
+        dayFirst,
+        today: DateTime.formatIsoDateUtc($.model.today),
+      });
+
+      if (day !== null) {
+        const time =
+          (parts ?? $.model.half).time ?? $.props.defaultTime ?? "09:00";
+
+        return $.evolve({ dateText: "" }).emit(
+          DateTimeFieldEvents.Changed({ value: `${day}T${time}` })
+        );
+      }
+
+      if (
+        text === "" ||
+        parts === null ||
+        $.props.required !== true ||
+        spellsDay(text, parts.day)
+      ) {
+        return $.evolve({ dateText: "" });
+      }
+
+      return $.evolve({
+        dateText: "",
+        half: { day: null, time: parts.time },
+      }).emit(DateTimeFieldEvents.Changed({ value: "" }));
+    },
     TypedTime: ($, { text }) => $.evolve({ timeText: text }),
     // "3pm" or "1530": what the kit's field reads itself, it commits.
+    // What neither reads is as an unreadable date.
     FinishedTime: ($) => {
-      const parts = splitLocal($.props.value);
-      const time = parseShortTime($.model.timeText);
+      const text = $.model.timeText.trim();
+      const { day, time: had } = splitLocal($.props.value) ?? $.model.half;
+      const time = parseShortTime(text);
+      const done = $.evolve({ timeText: "" });
 
-      return parts === null || time === null
-        ? $.evolve({ timeText: "" })
-        : $.evolve({ timeText: "" }).emit(
-            DateTimeFieldEvents.Changed({ value: `${parts.day}T${time}` })
+      if (day === null || text === "") return done;
+
+      if (time !== null) {
+        return done.emit(
+          DateTimeFieldEvents.Changed({ value: `${day}T${time}` })
+        );
+      }
+
+      return had === null || $.props.required !== true || spellsTime(text, had)
+        ? done
+        : $.evolve({ timeText: "", half: { day, time: null } }).emit(
+            DateTimeFieldEvents.Changed({ value: "" })
           );
     },
     CommittedTime: ($, { time }) => {
-      const parts = splitLocal($.props.value);
+      const parts = splitLocal($.props.value) ?? $.model.half;
 
       // A cleared time keeps the one it had: the day needs a time.
-      if (parts === null || time === null) return $.model;
+      if (parts.day === null || time === null) return $.model;
 
-      return $.emit(
+      return $.evolve({ timeText: "" }).emit(
         DateTimeFieldEvents.Changed({
           value: `${parts.day}T${time.slice(0, 5)}`,
         })
@@ -162,13 +292,15 @@ const DateTimeFieldComponent = Html.component({
   view: (h, model) => {
     const { props } = h;
     const parts = splitLocal(props.value);
+    const shown = parts ?? model.half;
     const disabled = props.disabled === true;
     const name = props.label.toLowerCase();
 
     return h.div.class("dt-field", props.invalid === true && "bad").children(
       DatePicker(h, {
         props: {
-          value: parts === null ? null : dayOf(parts.day),
+          locale: dateLocale,
+          value: shown.day === null ? null : dayOf(shown.day),
           open: model.open,
           month: model.month,
           today: model.today,
@@ -188,7 +320,19 @@ const DateTimeFieldComponent = Html.component({
         view: (picker) =>
           h.div.class("dt-date").children(
             picker
-              .input(h.input.class("dt-date-input"))
+              .input(
+                h.input
+                  .class("dt-date-input")
+                  .on("input", ({ value }) =>
+                    DateTimeFieldMessage.TypedDate({ text: value })
+                  )
+                  .on("blur", DateTimeFieldMessage.FinishedDate())
+                  .on("keydown", ({ key }) =>
+                    key === "Enter"
+                      ? DateTimeFieldMessage.FinishedDate()
+                      : undefined
+                  )
+              )
               .id(props.id)
               .attrs({
                 placeholder: props.placeholder ?? picker.pattern,
@@ -285,9 +429,10 @@ const DateTimeFieldComponent = Html.component({
       props.dateOnly !== true &&
         TimeField(h, {
           props: {
-            value: parts === null ? null : TimeOfDay.make(parts.time),
+            locale: dateLocale,
+            value: shown.time === null ? null : TimeOfDay.make(shown.time),
             // No day, no time: a time alone means nothing.
-            disabled: disabled || parts === null,
+            disabled: disabled || shown.day === null,
           },
           onEmit: {
             Committed: ({ time }) =>
@@ -298,6 +443,7 @@ const DateTimeFieldComponent = Html.component({
               .input(
                 h.input
                   .class("dt-time-input")
+                  .onMount(SelectOnFirstClick({}))
                   .on("input", ({ value }) =>
                     DateTimeFieldMessage.TypedTime({ text: value })
                   )

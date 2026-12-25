@@ -76,7 +76,7 @@ const copy = {
   },
   recovery: {
     title: (name: string) => `Recover access, ${name}`,
-    lede: "Save a new passkey for your account. It replaces your old passkeys and signs out your other sessions.",
+    lede: "Save a new passkey for your account. It replaces your old passkeys, signs you out everywhere else and removes your app passwords.",
     button: "Register replacement passkey",
     unavailable: "Recovery link unavailable",
     unavailableDetail:
@@ -166,39 +166,42 @@ export const AccessLinkPageNoDeps = Html.component({
   props: Schema.Struct({
     kind: AccessLinkKind,
     token: Schema.String,
-    signedIn: Schema.Boolean,
+    /** Who is signed in here already. */
+    userName: Schema.NullOr(Schema.String),
     logoUrl: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
     submitting: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
+    /** Who was signed in as it opened: the link is another person's, or one they used already. */
+    visitor: Schema.NullOr(Schema.String),
   }),
   message: AccessLinkMessage,
   queries: {
     invitation: {
       query: GetInvitation,
       args: ({ props }) =>
-        props.kind === "invitation" && !props.signedIn
+        props.kind === "invitation" && props.userName === null
           ? { params: { token: props.token } }
           : undefined,
     },
     recovery: {
       query: GetRecoveryLink,
       args: ({ props }) =>
-        props.kind === "recovery" && !props.signedIn
+        props.kind === "recovery"
           ? { params: { token: props.token } }
           : undefined,
     },
   },
   restore: false,
 }).make({
-  // Someone already signed in has nothing to redeem here.
-  init: ($) =>
-    $.props.signedIn
-      ? $.set({ submitting: false, error: null }).run(goHome())
-      : { submitting: false, error: null },
+  init: ({ props }) => ({
+    submitting: false,
+    error: null,
+    visitor: props.userName,
+  }),
   onPropsChange: (props, previous) =>
-    props.signedIn && !previous.signedIn
+    props.userName !== null && previous.userName === null
       ? AccessLinkMessage.SignedIn()
       : undefined,
   update: {
@@ -210,8 +213,9 @@ export const AccessLinkPageNoDeps = Html.component({
           ),
     ClickedRetry: ($) =>
       $.run(RecheckLink.make({ kind: $.props.kind, token: $.props.token })),
-    // The session refreshes; `SignedIn` follows and goes home.
-    SucceededRegisterPasskey: ($) => $.model,
+    // The session refreshes; `SignedIn` follows and goes home, unless there was a session already.
+    SucceededRegisterPasskey: ($) =>
+      $.model.visitor === null ? $.model : $.run(goHome()),
     FailedRegisterPasskey: ($, { message }) =>
       $.evolve({ submitting: false, error: message }),
     SignedIn: ($) => $.run(goHome()),
@@ -223,6 +227,20 @@ export const AccessLinkPageNoDeps = Html.component({
   ],
   view: (h, model) => {
     const text = copy[h.props.kind];
+    const { visitor } = model;
+
+    // An invitation makes a new account: nothing to do with it as someone here already.
+    if (h.props.kind === "invitation" && visitor !== null) {
+      return AccessCard(h, {
+        logoUrl: h.props.logoUrl,
+        body: AccessUnavailable(h, {
+          title: `You're signed in as ${visitor}`,
+          detail:
+            "This invitation sets up a new account. To accept it for someone else, sign out first, or open the link in another browser.",
+          action: "Go to OpenWorkspace",
+        }),
+      });
+    }
 
     const preview =
       h.props.kind === "invitation" ? h.queries.invitation : h.queries.recovery;
@@ -234,6 +252,7 @@ export const AccessLinkPageNoDeps = Html.component({
           ? AccessUnavailable(h, {
               title: text.unavailable,
               detail: text.unavailableDetail,
+              ...(visitor !== null && { action: "Go to OpenWorkspace" }),
             })
           : [
               AccessHeading(
@@ -252,6 +271,13 @@ export const AccessLinkPageNoDeps = Html.component({
         h.dl
           .class("access-fact")
           .children(h.dt("Your email address"), h.dd(accessLink.email)),
+        visitor !== null &&
+          visitor !== accessLink.name &&
+          h.p
+            .class("lede")
+            .children(
+              `You're signed in here as ${visitor}. Going on signs ${visitor} out of this browser.`
+            ),
         h.button
           .class("btn btn-primary btn-wide")
           .disabled(model.submitting)

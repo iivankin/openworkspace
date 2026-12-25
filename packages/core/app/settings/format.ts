@@ -1,6 +1,8 @@
 /** Plain-words readings of what the account endpoints return. */
 
 /** A browser and system from a User-Agent, and whether it's a phone or tablet. */
+import { dateLocale } from "../ui/date-locale.ts";
+
 export function sessionDevice(userAgent: string | null) {
   if (!userAgent) return { label: "Unknown device", mobile: false };
   const mobile = /Android|iPhone|iPad|Mobile/u.test(userAgent);
@@ -32,9 +34,10 @@ export function sessionDevice(userAgent: string | null) {
   return { label: `${browser} on ${platform}`, mobile };
 }
 
+// In English, like the page around them.
 const regionNames =
   "DisplayNames" in Intl
-    ? new Intl.DisplayNames(undefined, { type: "region" })
+    ? new Intl.DisplayNames("en", { type: "region" })
     : null;
 
 function countryName(country: string) {
@@ -81,10 +84,10 @@ export function shortDate(value: string, now: number, { time = true } = {}) {
     options.minute = "2-digit";
   }
 
-  return new Intl.DateTimeFormat(undefined, options).format(date);
+  return new Intl.DateTimeFormat(dateLocale, options).format(date);
 }
 
-const fullDateFormat = new Intl.DateTimeFormat(undefined, {
+const fullDateFormat = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "medium",
   timeStyle: "short",
 });

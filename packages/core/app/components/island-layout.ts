@@ -31,8 +31,8 @@ export const IslandLayout = <M>(
   h: Html.H<M>,
   options: {
     readonly active: string;
-    /** The page's path: another one opens at its top. */
-    readonly path: string;
+    /** The page's path, and what is searched for on it: another one opens at its top. */
+    readonly page: string;
     readonly user: SessionUser;
     readonly logoUrl: string | null;
     /** Whether the person manages some of the workspace: Administration sits above the photo (desktop). */
@@ -59,7 +59,7 @@ export const IslandLayout = <M>(
   return h.main
     .class("sheet")
     .attr("id", "main")
-    .onMount(PageScroll({ path: options.path }))
+    .onMount(PageScroll({ page: options.page }))
     .forward((sheet) =>
       h.div.class("frame").children(
         h.nav

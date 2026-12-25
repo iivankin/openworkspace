@@ -12,10 +12,10 @@ import type { IcsEvent } from "./ics.ts";
 import { replyMails } from "./itip.ts";
 import { calendarFile, itipMethod } from "./mail-file.ts";
 import { mailboxAccessOf } from "./mail.ts";
-import { accepted } from "./scheduling.ts";
+import { accepted, atItsTime } from "./scheduling.ts";
 import { calendars, events, invitations } from "./schema.ts";
 import type { EventRow } from "./schema.ts";
-import { masterOf, recurring } from "./series.ts";
+import { lastEnd, masterOf, recurring } from "./series.ts";
 import { standingOf } from "./standing.ts";
 import type { Message } from "./standing.ts";
 import {
@@ -33,14 +33,25 @@ import { commit, fresh } from "./write.ts";
  * on their calendar and tells the organizer.
  */
 
-type Stored = Message & {
+type Stored = Omit<Message, "method"> & {
+  /** COUNTER: a guest proposes another time, which only its card says. */
+  method: Message["method"] | "COUNTER";
   event: IcsEvent;
   /** The changed occurrences the file carries with it. */
   overrides: readonly IcsEvent[];
   answer: string | null;
+  /** It came just now, and its event hasn't run yet. */
+  arriving: boolean;
 };
 
-/** The invitation a message carries: as stored when it arrived, or read now if its event hasn't run yet. */
+/** How long a message's event has to run before the card says what it can without it. */
+const ARRIVING_MS = 60_000;
+
+/** Whether a message came so lately that its event may still have to run. */
+export const justArrived = (receivedAt: number) =>
+  Math.abs(Date.now() - receivedAt) < ARRIVING_MS;
+
+/** The invitation a message carries: as stored when it arrived, or read now if its event hasn't run (or never will: imported mail). */
 async function load(env: Env, mailboxId: string, messageId: string) {
   const db = createDb(env.DB);
 
@@ -55,14 +66,22 @@ async function load(env: Env, mailboxId: string, messageId: string) {
     );
 
   if (row) {
-    return row satisfies Stored;
+    return { ...row, arriving: false } satisfies Stored;
   }
 
   const file = await calendarFile(env, { mailboxId, messageId });
-  const method = itipMethod(file?.method ?? null);
 
-  if (!file?.main || method === null) return null;
-  const { main, overrides, from } = file;
+  const method =
+    file?.method === "COUNTER" ? file.method : itipMethod(file?.method ?? null);
+
+  if (!file || method === null) return null;
+
+  if (file.unreadable) {
+    throw new CalendarError("BAD_REQUEST", "This invitation can't be read");
+  }
+
+  if (!file.main) return null;
+  const { main, overrides, from, receivedAt } = file;
 
   return {
     method,
@@ -75,6 +94,7 @@ async function load(env: Env, mailboxId: string, messageId: string) {
     recurrenceId: main.recurrenceId ?? 0,
     sequence: main.sequence,
     createdAt: Date.now(),
+    arriving: method !== "COUNTER" && justArrived(receivedAt),
   } satisfies Stored;
 }
 
@@ -115,7 +135,7 @@ async function acceptedEvent(
 async function stateOf(
   db: ReturnType<typeof createDb>,
   mailboxId: string,
-  stored: Stored,
+  stored: Message & { readonly event: IcsEvent },
   mine: EventRow | null
 ) {
   const others = await db
@@ -189,6 +209,21 @@ async function clashesOf(
   return found.flat();
 }
 
+/** Whether an event (all of a series) has ended: an all-day one at midnight where the person is. */
+async function ended(
+  db: ReturnType<typeof createDb>,
+  userId: string,
+  event: IcsEvent,
+  now: number
+) {
+  const last = lastEnd({ ...event, startAt: event.start, endAt: event.end });
+
+  if (last === null || !event.allDay) return last !== null && last <= now;
+  const { timeZone } = await setUp(db, userId);
+
+  return dayStart(last, timeZone) <= now;
+}
+
 export async function invitationCard(
   env: Env,
   actor: Actor,
@@ -202,11 +237,17 @@ export async function invitationCard(
 
   if (!stored) return null;
   const db = createDb(env.DB);
-  const { event } = stored;
+  const { event, method } = stored;
   const mine = await acceptedEvent(env, actor.id, mailboxId, event);
 
-  const state = await stateOf(db, mailboxId, stored, mine);
+  const state = stored.arriving
+    ? "arriving"
+    : method === "COUNTER"
+      ? "open"
+      : await stateOf(db, mailboxId, { ...stored, method }, mine);
 
+  const now = Date.now();
+  const over = await ended(db, actor.id, event, now);
   const address = access.address.toLowerCase();
 
   const replied =
@@ -214,15 +255,16 @@ export async function invitationCard(
       ? (event.attendees.find(
           (attendee) => attendee.address === stored.fromAddress
         )?.status ?? null)
-      : ((mine && answerOf(mine)) ?? stored.answer);
+      : ((mine && atItsTime(mine, event) ? answerOf(mine) : null) ??
+        stored.answer);
 
   const clashes =
-    stored.method === "REQUEST" && state === "open"
-      ? await clashesOf(db, actor.id, event, Date.now())
+    (method === "REQUEST" || method === "COUNTER") && state === "open" && !over
+      ? await clashesOf(db, actor.id, event, now)
       : [];
 
   return {
-    method: stored.method,
+    method,
     title: event.title,
     location: event.location,
     start: event.start,
@@ -231,7 +273,15 @@ export async function invitationCard(
     timeZone: event.timeZone,
     rrule: event.rrule,
     organizer: event.organizer,
-    attendees: event.attendees.map((attendee) => ({
+    // Who proposes another time, first.
+    attendees: (method === "COUNTER"
+      ? event.attendees.toSorted(
+          (a, b) =>
+            Number(b.address === stored.fromAddress) -
+            Number(a.address === stored.fromAddress)
+        )
+      : event.attendees
+    ).map((attendee) => ({
       address: attendee.address,
       name: attendee.name,
       status:
@@ -245,11 +295,14 @@ export async function invitationCard(
       title: item.row.title,
       start: item.start,
       end: item.end,
+      allDay: item.row.allDay,
     })),
     state,
+    over,
     canAnswer:
       stored.method === "REQUEST" &&
       state === "open" &&
+      !over &&
       access.canSend &&
       event.organizer !== null,
   } satisfies Invitation;
@@ -296,7 +349,13 @@ async function answerOnce(env: Env, actor: Actor, input: AnswerInput) {
   const { event } = stored;
 
   const row = await acceptedEvent(env, actor.id, input.mailboxId, event);
-  const state = await stateOf(db, input.mailboxId, stored, row);
+
+  const state = await stateOf(
+    db,
+    input.mailboxId,
+    { ...stored, method: "REQUEST" },
+    row
+  );
 
   if (state === "cancelled") {
     throw new CalendarError("CONFLICT", "The organizer cancelled this event.");

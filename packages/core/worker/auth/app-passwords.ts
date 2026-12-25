@@ -98,7 +98,6 @@ export async function appPasswordIdentity(
       id: appPasswords.id,
       resources: appPasswords.resources,
       lastUsedAt: appPasswords.lastUsedAt,
-      email: users.email,
       user: {
         id: users.id,
         name: users.name,
@@ -118,13 +117,9 @@ export async function appPasswordIdentity(
     )
     .limit(1);
 
-  if (
-    !found ||
-    found.email.toLowerCase() !== credentials.user.trim().toLowerCase() ||
-    !found.resources.includes(path)
-  ) {
-    return null;
-  }
+  // The password names the person by itself. The user name isn't compared:
+  // an administrator may have changed their address since the app was set up.
+  if (!found?.resources.includes(path)) return null;
 
   const now = new Date();
 
@@ -153,6 +148,28 @@ export async function appPasswordIdentity(
   }
 
   return { appPasswordId: found.id, user: found.user };
+}
+
+/** Whose password this is, while no app has signed in with it yet; null otherwise. */
+export async function unusedAppPassword(db: Database, password: string) {
+  const letters = normalized(password);
+
+  if (letters === null) return null;
+
+  const [found] = await db
+    .select({ id: users.id, email: users.email })
+    .from(appPasswords)
+    .innerJoin(users, eq(appPasswords.userId, users.id))
+    .where(
+      and(
+        eq(appPasswords.passwordHash, await hashOf(letters)),
+        isNull(appPasswords.lastUsedAt),
+        eq(users.status, "active")
+      )
+    )
+    .limit(1);
+
+  return found ?? null;
 }
 
 /** The protected resources an app password may be made for, as Settings offers them. */

@@ -84,6 +84,50 @@ export function parseHtml(html: string, options: ParseOptions = {}) {
   return parseDom(body, { storedImageSrc: safeStoredImageSrc, ...options });
 }
 
+/**
+ * Word and Outlook copy a list as paragraphs with the bullet or number typed
+ * in, their level in the style (`mso-list:l0 level2 lfo1`): real lists again.
+ */
+function restoreWordLists(body: HTMLElement) {
+  /** The lists the next item may join, outermost first. */
+  let open: { level: number; list: Element }[] = [];
+
+  for (const item of Array.from(
+    body.querySelectorAll("p[style*='mso-list']")
+  )) {
+    const style = item.getAttribute("style") ?? "";
+    const level = Number(/mso-list:[^;]*level(\d+)/u.exec(style)?.[1] ?? 0);
+
+    if (level === 0) continue;
+    const marker = item.querySelector("[style*='mso-list:Ignore']");
+    const tag = /[\da-z][.)]/iu.test(marker?.textContent ?? "") ? "ol" : "ul";
+    marker?.remove();
+
+    // Something else between two items ends the list.
+    if (item.previousElementSibling !== open[0]?.list) open = [];
+    open = open.filter(
+      (entry) =>
+        entry.level < level ||
+        (entry.level === level && entry.list.localName === tag)
+    );
+    const outer = open.at(-1);
+    let list = outer?.list;
+
+    if (outer?.level !== level || list === undefined) {
+      list = body.ownerDocument.createElement(tag);
+
+      if (outer === undefined) item.before(list);
+      else outer.list.lastElementChild?.append(list);
+      open.push({ level, list });
+    }
+
+    const entry = body.ownerDocument.createElement("li");
+    entry.append(...Array.from(item.childNodes));
+    list.append(entry);
+    item.remove();
+  }
+}
+
 /** Clipboard or dropped HTML → document (prosemirror-view's clipboard rules). */
 export function parsePastedHtml(html: string) {
   const body = inertBody(html);
@@ -96,6 +140,8 @@ export function parsePastedHtml(html: string) {
       span.replaceWith(body.ownerDocument.createTextNode(" "));
     }
   }
+
+  restoreWordLists(body);
 
   return parseDom(body, { paste: true, storedImageSrc: safeStoredImageSrc });
 }

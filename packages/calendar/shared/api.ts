@@ -59,6 +59,8 @@ export const Calendar = Schema.Struct({
   color: CalendarColor,
   hidden: Schema.Boolean,
   isDefault: Schema.Boolean,
+  /** The team whose calendar it is, its events everyone's on the team to change; null for the person's own. */
+  teamId: Schema.NullOr(Schema.String),
   /** Whether a subscription link is on. */
   feed: Schema.Boolean,
 });
@@ -118,6 +120,8 @@ export const Occurrence = Schema.Struct({
   attendees: Schema.Array(Attendee),
   /** The person's own answer, for an event someone else invited them to. */
   answer: Schema.NullOr(AttendeeStatus),
+  /** A changed occurrence of a series, answered apart from the rest of it. */
+  apart: Schema.Boolean,
   /** Booked by a guest on the person's booking page. */
   booking: Schema.NullOr(
     Schema.Struct({
@@ -206,8 +210,15 @@ export type EventInput = typeof EventInput.Type;
 
 export const EditScope = Schema.Literals(editScopes);
 
+/** What's left out of a change stays as the event has it. */
 export const EventChange = Schema.Struct({
   ...EventInput.fields,
+  calendarId: Schema.optional(EventInput.fields.calendarId),
+  title: Schema.optional(EventInput.fields.title),
+  start: Schema.optional(EventInput.fields.start),
+  end: Schema.optional(EventInput.fields.end),
+  allDay: Schema.optional(EventInput.fields.allDay),
+  timeZone: Schema.optional(EventInput.fields.timeZone),
   /** Which of a series' occurrences the change is for. */
   scope: Schema.optional(EditScope),
   /** The occurrence it was made on (its series start); null for the whole event. */
@@ -230,8 +241,6 @@ export const Preferences = Schema.Struct({
   timeZone: Schema.String,
   weekStart: WeekStart,
   defaultCalendarId: Schema.NullOr(Schema.String),
-  /** Where the person's booking pages live: /book/<handle>. */
-  handle: Schema.NullOr(Schema.String),
   /** Whether messages show the appointments found in them, to add; null without mail. */
   mailEvents: Schema.NullOr(Schema.Boolean),
 });
@@ -246,13 +255,14 @@ export const Skipped = Schema.Struct({
 export const InvitationAnswer = Schema.Literals(invitationAnswers);
 
 /**
- * Where a message about an event stands: it holds; a newer invitation
- * replaced it (or a reply answers no version or guest the event has); the
- * organizer cancelled the event (or this is the cancellation); or, for a
- * reply or a cancellation, its sender didn't check out and it changed
- * nothing.
+ * Where a message about an event stands: it only just came, and the calendar
+ * hasn't taken it in yet; it holds; a newer invitation replaced it (or a
+ * reply answers no version or guest the event has); the organizer cancelled
+ * the event (or this is the cancellation); or, for a reply or a
+ * cancellation, its sender didn't check out and it changed nothing.
  */
 export const InvitationState = Schema.Literals([
+  "arriving",
   "open",
   "outdated",
   "cancelled",
@@ -263,7 +273,8 @@ export type InvitationState = typeof InvitationState.Type;
 
 /** An invitation a message carries, as its card shows it. */
 export const Invitation = Schema.Struct({
-  method: Schema.Literals(["REQUEST", "REPLY", "CANCEL"]),
+  /** COUNTER: a guest proposes another time for the person's event. */
+  method: Schema.Literals(["REQUEST", "REPLY", "CANCEL", "COUNTER"]),
   title: Schema.String,
   location: Schema.String,
   start: Schema.Number,
@@ -283,9 +294,12 @@ export const Invitation = Schema.Struct({
       title: Schema.String,
       start: Schema.Number,
       end: Schema.Number,
+      allDay: Schema.Boolean,
     })
   ),
   state: InvitationState,
+  /** Whether the event (all of a series) has ended. */
+  over: Schema.Boolean,
   /** Whether the person can answer from this mailbox. */
   canAnswer: Schema.Boolean,
 });
@@ -303,7 +317,8 @@ const Minutes = (max: number) =>
     Schema.isBetween({ minimum: 0, maximum: max })
   );
 
-export const BookingTypeInput = Schema.Struct({
+/** What a booking page offers, a person's or a team's. */
+const bookingRules = {
   slug: trimmed.check(
     Schema.isPattern(
       /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/u,
@@ -347,22 +362,58 @@ export const BookingTypeInput = Schema.Struct({
   /** A day's own hours ("2026-12-24"); an empty list is a day off. */
   overrides: Schema.Record(Schema.String, Schema.Array(Hours)),
   timeZone: Schema.String,
-  calendarId: Schema.String,
-  /** The mailbox confirmations go out from; null sends none. */
+  /** The mailbox confirmations go out from (HOST_ADDRESS on a team's page: the host's own); null sends none. */
   mailboxId: Schema.NullOr(Schema.String),
   enabled: Schema.Boolean,
+};
+
+export const BookingTypeInput = Schema.Struct({
+  ...bookingRules,
+  /** The person's calendar its meetings go on. */
+  calendarId: Schema.String,
 });
 
 export type BookingTypeInput = typeof BookingTypeInput.Type;
 
+/** Who takes a meeting booked on a team's page: any host who's free, or all of them together. */
+export const Hosting = Schema.Literals(["any", "all"]);
+
+export type Hosting = typeof Hosting.Type;
+
+export const TeamBookingTypeInput = Schema.Struct({
+  ...bookingRules,
+  hosting: Hosting,
+  /** Who hosts it, of the team's people; null for everyone on the team. */
+  hostIds: Schema.NullOr(Schema.Array(Schema.String)),
+});
+
+export type TeamBookingTypeInput = typeof TeamBookingTypeInput.Type;
+
 export const BookingType = Schema.Struct({
   id: Schema.String,
   ...BookingTypeInput.fields,
-  /** The public page, or null until the person picks a handle. */
-  url: Schema.NullOr(Schema.String),
+  /** The public page. */
+  url: Schema.String,
 });
 
 export type BookingType = typeof BookingType.Type;
+
+export const TeamBookingType = Schema.Struct({
+  id: Schema.String,
+  ...TeamBookingTypeInput.fields,
+  url: Schema.String,
+});
+
+export type TeamBookingType = typeof TeamBookingType.Type;
+
+/** A page of one of the person's teams, for them to share. */
+export const SharedBookingType = Schema.Struct({
+  ...TeamBookingType.fields,
+  /** The team's name. */
+  team: Schema.String,
+});
+
+export type SharedBookingType = typeof SharedBookingType.Type;
 
 export const Booking = Schema.Struct({
   id: Schema.String,
@@ -380,7 +431,14 @@ export type Booking = typeof Booking.Type;
 const read = { allOf: [CALENDAR_READ_SCOPE] };
 const write = { allOf: [CALENDAR_WRITE_SCOPE] };
 
-/** The person's calendars. */
+const calendarName = trimmed.check(
+  Schema.isMinLength(1, plain("is required")),
+  Schema.isMaxLength(80)
+);
+
+const icsFile = Schema.String.check(Schema.isMaxLength(2_000_000));
+
+/** The person's calendars: their own, and those of the teams they're on. */
 export class CalendarsGroup extends HttpApiGroup.make("calendars")
   .add(
     HttpApiEndpoint.get("list", "/api/calendar/calendars", {
@@ -397,10 +455,7 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
     }).annotate(OAuthScope, read),
     HttpApiEndpoint.post("create", "/api/calendar/calendars", {
       payload: Schema.Struct({
-        name: trimmed.check(
-          Schema.isMinLength(1, plain("is required")),
-          Schema.isMaxLength(80)
-        ),
+        name: calendarName,
         color: CalendarColor,
       }),
       success: Schema.Struct({ ...ok, calendar: Calendar }).pipe(
@@ -408,15 +463,11 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
       ),
       error: ApiFailure,
     }).annotate(OAuthScope, write),
+    /** Of a team's calendar only `hidden`, which is for the person alone. */
     HttpApiEndpoint.patch("update", "/api/calendar/calendars/:id", {
       params: { id: Schema.String },
       payload: Schema.Struct({
-        name: Schema.optional(
-          trimmed.check(
-            Schema.isMinLength(1, plain("is required")),
-            Schema.isMaxLength(80)
-          )
-        ),
+        name: Schema.optional(calendarName),
         color: Schema.optional(CalendarColor),
         hidden: Schema.optional(Schema.Boolean),
       }),
@@ -430,6 +481,11 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
     }).annotate(OAuthScope, write),
     HttpApiEndpoint.post("feed", "/api/calendar/calendars/:id/feed", {
       params: { id: Schema.String },
+      success: Schema.Struct({ ...ok, url: Schema.String }),
+      error: ApiFailure,
+    }),
+    /** A link to a configuration profile with a new app password in it, in the browser only. */
+    HttpApiEndpoint.post("startProfile", "/api/calendar/profile", {
       success: Schema.Struct({ ...ok, url: Schema.String }),
       error: ApiFailure,
     }),
@@ -447,7 +503,7 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
     HttpApiEndpoint.post("import", "/api/calendar/calendars/:id/import", {
       params: { id: Schema.String },
       payload: Schema.Struct({
-        ics: Schema.String.check(Schema.isMaxLength(2_000_000)),
+        ics: icsFile,
       }),
       success: Schema.Struct({
         ...ok,
@@ -457,12 +513,36 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
       }),
       error: ApiFailure,
     }).annotate(OAuthScope, write),
+    /**
+     * Brings a calendar from elsewhere (the `import` CLI): to the caller, or
+     * with "Manage calendars" to anyone. An event the calendar has changes
+     * only if it changed in the file later (its LAST-MODIFIED), so running
+     * an import again keeps what people changed since.
+     */
+    HttpApiEndpoint.post("bring", "/api/calendar/import", {
+      payload: Schema.Struct({
+        /** Their address; the caller without one. */
+        person: Schema.optional(Schema.String.check(Schema.isMaxLength(320))),
+        /** Their calendar of this name, made if there's none; else their default one. */
+        calendar: Schema.optional(calendarName),
+        ics: icsFile,
+      }),
+      success: Schema.Struct({
+        ...ok,
+        added: Schema.Number,
+        updated: Schema.Number,
+        unchanged: Schema.Number,
+        skipped: Schema.Array(Skipped),
+      }),
+      error: ApiFailure,
+    }).annotate(OAuthScope, {
+      anyOf: [CALENDAR_WRITE_SCOPE, MANAGE_CALENDARS_SCOPE],
+    }),
     HttpApiEndpoint.put("preferences", "/api/calendar/preferences", {
       payload: Schema.Struct({
         timeZone: Schema.optional(Schema.String),
         weekStart: Schema.optional(WeekStart),
         defaultCalendarId: Schema.optional(Schema.String),
-        handle: Schema.optional(Schema.NullOr(trimmed)),
         mailEvents: Schema.optional(Schema.Boolean),
       }),
       success: Schema.Struct({ ...ok, preferences: Preferences }),
@@ -602,8 +682,15 @@ export class MailEventsGroup extends HttpApiGroup.make("mailEvents")
         messageId: Schema.String,
         /** This device's zone, for wall-clock times until the person picks one. */
         zone: Schema.optional(Schema.String),
+        /** When the message arrived, as an ISO 8601 string. */
+        receivedAt: Schema.optional(Schema.String),
       },
-      success: Schema.Struct({ ...ok, event: Schema.NullOr(MailEvent) }),
+      success: Schema.Struct({
+        ...ok,
+        event: Schema.NullOr(MailEvent),
+        /** It came just now, and may still be being read. */
+        arriving: Schema.Boolean,
+      }),
       error: ApiFailure,
     }),
     HttpApiEndpoint.post("add", "/api/calendar/mail-events/add", {
@@ -618,7 +705,7 @@ export class MailEventsGroup extends HttpApiGroup.make("mailEvents")
   .middleware(ReadableInput)
   .middleware(Authenticated) {}
 
-/** The person's booking pages and what guests booked. */
+/** The person's booking pages, their teams' to share, and what guests booked with them. */
 export class BookingGroup extends HttpApiGroup.make("booking")
   .add(
     HttpApiEndpoint.get("types", "/api/calendar/booking-types", {
@@ -629,7 +716,10 @@ export class BookingGroup extends HttpApiGroup.make("booking")
       success: Schema.Struct({
         ...ok,
         types: Schema.Array(BookingType),
-        handle: Schema.NullOr(Schema.String),
+        /** Their teams' pages that are on; set up in Administration. */
+        teams: Schema.Array(SharedBookingType),
+        /** From the person's name, theirs for good. */
+        handle: Schema.String,
         /** Where the booking pages are: `<base>/<handle>/<slug>`. */
         base: Schema.String,
       }),
@@ -666,12 +756,37 @@ export class BookingGroup extends HttpApiGroup.make("booking")
   .middleware(ReadableInput)
   .middleware(Authenticated) {}
 
-/** A person's calendar data, for Administration → Calendars. */
+/** A team's calendar, as Administration has it. */
+export const TeamCalendar = Schema.Struct({
+  color: CalendarColor,
+  events: Schema.Number,
+});
+
+export type TeamCalendar = typeof TeamCalendar.Type;
+
+/** A team's booking pages, and what one is made from, as Administration has them. */
+export const TeamBooking = Schema.Struct({
+  types: Schema.Array(TeamBookingType),
+  /** Where the pages are: `<base>/<handle>/<slug>`. */
+  base: Schema.String,
+  /** The team's, once it has a page; until then what it's likely to be. */
+  handle: Schema.String,
+  /** Who can host: the team's active people. */
+  people: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String })
+  ),
+  /** The team's shared inboxes; null without mail. */
+  senders: Schema.NullOr(
+    Schema.Array(
+      Schema.Struct({ mailboxId: Schema.String, address: Schema.String })
+    )
+  ),
+});
+
+export type TeamBooking = typeof TeamBooking.Type;
+
+/** What a person has in the calendar, for their page in Administration. */
 export const CalendarPerson = Schema.Struct({
-  userId: Schema.String,
-  name: Schema.String,
-  email: Schema.String,
-  handle: Schema.NullOr(Schema.String),
   calendars: Schema.Number,
   events: Schema.Number,
   bookingTypes: Schema.Number,
@@ -683,22 +798,84 @@ export type CalendarPerson = typeof CalendarPerson.Type;
 const manage = { allOf: [MANAGE_CALENDARS_SCOPE] };
 
 /**
- * Everyone's calendar data, under /api/admin/calendars, for members given
- * "Manage calendars" (administrators always are): the handlers check it.
+ * Teams' calendars and booking pages, and people's calendar data, under /api/admin/calendars,
+ * for members given "Manage calendars" (administrators always are): the
+ * handlers check it.
  */
 export class CalendarAdminGroup extends HttpApiGroup.make("calendarAdmin")
   .add(
-    HttpApiEndpoint.get("people", "/api/admin/calendars", {
-      success: Schema.Struct({ ...ok, people: Schema.Array(CalendarPerson) }),
+    /** The team's calendar; null while it's off. */
+    HttpApiEndpoint.get("team", "/api/admin/calendars/teams/:teamId", {
+      params: { teamId: Schema.String },
+      success: Schema.Struct({
+        ...ok,
+        calendar: Schema.NullOr(TeamCalendar),
+      }),
       error: ApiFailure,
     }).annotate(OAuthScope, manage),
-    HttpApiEndpoint.put("handle", "/api/admin/calendars/:userId/handle", {
+    /** Turns it on, or changes its color. */
+    HttpApiEndpoint.put("saveTeam", "/api/admin/calendars/teams/:teamId", {
+      params: { teamId: Schema.String },
+      payload: Schema.Struct({ color: Schema.optional(CalendarColor) }),
+      success: Schema.Struct({ ...ok, calendar: TeamCalendar }),
+      error: ApiFailure,
+    }).annotate(OAuthScope, manage),
+    /** Turns it off: its events go with it. */
+    HttpApiEndpoint.delete("deleteTeam", "/api/admin/calendars/teams/:teamId", {
+      params: { teamId: Schema.String },
+      success: Schema.Struct(ok),
+      error: ApiFailure,
+    }).annotate(OAuthScope, manage),
+    HttpApiEndpoint.get(
+      "teamBooking",
+      "/api/admin/calendars/teams/:teamId/booking-types",
+      {
+        params: { teamId: Schema.String },
+        success: Schema.Struct({ ...ok, ...TeamBooking.fields }),
+        error: ApiFailure,
+      }
+    ).annotate(OAuthScope, manage),
+    HttpApiEndpoint.post(
+      "createTeamType",
+      "/api/admin/calendars/teams/:teamId/booking-types",
+      {
+        params: { teamId: Schema.String },
+        payload: TeamBookingTypeInput,
+        success: Schema.Struct({ ...ok, type: TeamBookingType }).pipe(
+          HttpApiSchema.status(201)
+        ),
+        error: ApiFailure,
+      }
+    ).annotate(OAuthScope, manage),
+    HttpApiEndpoint.put(
+      "updateTeamType",
+      "/api/admin/calendars/teams/:teamId/booking-types/:id",
+      {
+        params: { teamId: Schema.String, id: Schema.String },
+        payload: TeamBookingTypeInput,
+        success: Schema.Struct({ ...ok, type: TeamBookingType }),
+        error: ApiFailure,
+      }
+    ).annotate(OAuthScope, manage),
+    HttpApiEndpoint.delete(
+      "deleteTeamType",
+      "/api/admin/calendars/teams/:teamId/booking-types/:id",
+      {
+        params: { teamId: Schema.String, id: Schema.String },
+        success: Schema.Struct(ok),
+        error: ApiFailure,
+      }
+    ).annotate(OAuthScope, manage),
+    /** What a person has; null for one who never opened the calendar. */
+    HttpApiEndpoint.get("person", "/api/admin/calendars/people/:userId", {
       params: { userId: Schema.String },
-      payload: Schema.Struct({ handle: Schema.NullOr(trimmed) }),
-      success: Schema.Struct({ ...ok, handle: Schema.NullOr(Schema.String) }),
+      success: Schema.Struct({
+        ...ok,
+        person: Schema.NullOr(CalendarPerson),
+      }),
       error: ApiFailure,
     }).annotate(OAuthScope, manage),
-    HttpApiEndpoint.delete("erase", "/api/admin/calendars/:userId", {
+    HttpApiEndpoint.delete("erase", "/api/admin/calendars/people/:userId", {
       params: { userId: Schema.String },
       success: Schema.Struct({
         ...ok,

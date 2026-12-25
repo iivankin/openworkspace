@@ -1,5 +1,5 @@
 import { urlBase64ToUint8Array } from "@mmmike/web-push/vapid";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Effect, Schema, SchemaIssue } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
@@ -282,12 +282,7 @@ export const AccountHandlers = HttpApiBuilder.group(
                 })
                 .from(oidcGrants)
                 .innerJoin(oidcClients, eq(oidcGrants.clientId, oidcClients.id))
-                .where(
-                  and(
-                    eq(oidcGrants.userId, userId),
-                    ne(oidcClients.registration, "admin")
-                  )
-                )
+                .where(eq(oidcGrants.userId, userId))
                 .orderBy(desc(oidcGrants.grantedAt)),
               lastAppUse(db, userId),
             ]);

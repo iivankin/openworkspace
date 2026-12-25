@@ -396,6 +396,7 @@ describe("choosing what an app gets", () => {
         apps: z.array(
           z.object({
             clientId: z.string(),
+            registration: z.string(),
             scopes: z.array(z.object({ id: z.string() })),
           })
         ),
@@ -415,5 +416,29 @@ describe("choosing what an app gets", () => {
         .find((app) => app.clientId === mcpClient)
         ?.scopes.map((scope) => scope.id)
     ).toEqual(["people.read"]);
+
+    // The app an administrator added is listed too, but only they manage it.
+    const wiki = required(
+      apps.apps.find((app) => app.clientId === clientId),
+      "the approved app is listed"
+    );
+
+    expect(wiki.registration).toBe("admin");
+    expect(wiki.scopes.map((scope) => scope.id).sort()).toEqual([
+      "email",
+      "offline_access",
+      "openid",
+      "people.read",
+    ]);
+
+    const refused = await worker.fetch(
+      new Request(`${origin}/api/auth/connected-apps/${clientId}`, {
+        method: "DELETE",
+        headers: { cookie, origin },
+      })
+    );
+
+    expect(refused.status).toBe(404);
+    await refused.body?.cancel();
   });
 });

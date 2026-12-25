@@ -142,10 +142,10 @@ export const mailSlots = {
       title: "Blocked senders",
       description:
         "Addresses and domains blocked for every mailbox in the workspace.",
-      view: (h) =>
+      view: (h, context) =>
         BlockedSenders(h, {
           key: "blocked-senders",
-          props: {},
+          props: { dialog: context.dialog },
           fallback: lazyFallback(h),
         }),
     },
@@ -191,6 +191,7 @@ export const mailSlots = {
             owner: "person",
             ownerId: context.personId,
             dialog: context.dialog,
+            viewer: context.user,
           },
           fallback: lazyFallback(h),
         }),
@@ -206,6 +207,7 @@ export const mailSlots = {
             owner: "team",
             ownerId: context.teamId,
             dialog: context.dialog,
+            viewer: context.user,
           },
           fallback: lazyFallback(h),
         }),

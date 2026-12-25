@@ -2,7 +2,12 @@ import { expect, test } from "playwright/test";
 
 import { openDemoMail, searchMail } from "./demo.ts";
 
-for (const format of ["plain", "Gmail HTML", "Apple Mail HTML"] as const) {
+for (const format of [
+  "plain",
+  "Gmail HTML",
+  "Apple Mail HTML",
+  "Outlook HTML",
+] as const) {
   test(`opens authored search hits before quoted copies and reveals ${format} quote-only hits`, async ({
     page,
   }) => {
@@ -72,6 +77,7 @@ for (const format of ["plain", "Gmail HTML", "Apple Mail HTML"] as const) {
     const replies = {
       "Gmail HTML": `<div class="gmail_quote">On Tuesday, Buyer wrote:<blockquote>${original}</blockquote></div>`,
       "Apple Mail HTML": `<div>On Tuesday, Buyer wrote:</div><blockquote type="cite">${original}</blockquote>`,
+      "Outlook HTML": `<div id="appendonsend"></div><hr><div id="divRplyFwdMsg">From: Buyer</div><div>${original}</div>`,
     };
 
     await importMessage(0, first);

@@ -11,7 +11,7 @@ import {
   Validation,
 } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormFocusInvalid, Switch, ToastProvider } from "effect/ui/kit";
+import { Button, FormFocusInvalid, Switch, ToastProvider } from "effect/ui/kit";
 import {
   ChevronLeft,
   KeyRound,
@@ -54,6 +54,7 @@ import {
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { CopyButton } from "../../ui/copy-button.ts";
 import { dialogOf, StepDialog } from "../../ui/dialog-route.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { RefreshFailed } from "../../ui/refresh-failed.ts";
@@ -74,6 +75,16 @@ import {
   formatDateTime,
 } from "../context.ts";
 import { AccessLinkCard } from "./access-link-card.ts";
+
+const PersonAppPasswordsFailed = FailedLoad(
+  "admin/PersonAppPasswordsFailed",
+  GetPersonAppPasswords
+);
+
+const PersonSessionsFailed = FailedLoad(
+  "admin/PersonSessionsFailed",
+  GetPersonSessions
+);
 
 /** PATCH /api/admin/users/:id */
 export class UpdatePerson extends UiHttpApi.CommandService<UpdatePerson>()(
@@ -501,7 +512,7 @@ export const PersonPageNoDeps = Html.component({
                 onSuccess: () =>
                   PersonMessage.SucceededUpdatePerson({
                     toast:
-                      "Account enabled. Create a recovery link to send them.",
+                      "Account enabled. If they have no passkey, create a link below.",
                     clearLink: false,
                   }),
                 onFailure: (error) =>
@@ -762,7 +773,8 @@ export const PersonPageNoDeps = Html.component({
             Option.match(AsyncResult.error(failure), {
               onNone: () => undefined,
               onSome: failureMessage,
-            })
+            }),
+            PersonMessage.ClickedRetryDirectory()
           )
         );
       },
@@ -982,7 +994,7 @@ function accessCard(
     person.status === "invited"
       ? "New invitation link"
       : person.status === "disabled"
-        ? "Enable account for recovery"
+        ? "Enable account"
         : "Recovery link";
 
   return h.section
@@ -997,10 +1009,10 @@ function accessCard(
             h.b("Sign-in"),
             h.small(
               person.status === "invited"
-                ? "They join with the invitation link. A new link stops the old one."
+                ? "They join with an invitation link. It stops working once there's a new one, or their permissions change."
                 : person.status === "disabled"
-                  ? "Disabled: they're signed out everywhere and can't sign in. Enable the account to send them a recovery link."
-                  : "They sign in with a passkey. Lost them all? A recovery link adds a new one."
+                  ? "Disabled: they're signed out everywhere and can't sign in. Once enabled, their passkey works again, and you can create a recovery link."
+                  : "They sign in with a passkey. Lost them all? A recovery link lets them save a new one, which replaces the old."
             )
           )
       ),
@@ -1012,11 +1024,14 @@ function accessCard(
               .disabled(busy)
               .on("click", PersonMessage.ClickedEnableAccount())
               .children(linkLabel)
-          : h.button
+          : Button(h, {
+              props: {
+                disabled: busy || linkBusy,
+                focusableWhenDisabled: true,
+              },
+              onPress: PersonMessage.ClickedCreateAccessLink(),
+            })
               .class("btn btn-quiet btn-sm")
-              .attr("type", "button")
-              .disabled(busy || linkBusy)
-              .on("click", PersonMessage.ClickedCreateAccessLink())
               .children(linkBusy ? "Creating…" : linkLabel),
         person.status === "invited" &&
           h.button
@@ -1066,7 +1081,7 @@ function teamsCard(
                 person.status === "active"
                   ? "Everyone includes this person automatically."
                   : "Everyone includes active people only."
-              }`
+              }${editable ? "" : " Changing them takes the permission to manage teams."}`
             )
           )
       ),
@@ -1096,11 +1111,14 @@ function teamsCard(
       editable &&
         listed.length > 0 &&
         h.footer.class("card-foot").children(
-          h.button
+          Button(h, {
+            props: {
+              disabled: !dirty || model.savingTeams,
+              focusableWhenDisabled: true,
+            },
+            onPress: PersonMessage.ClickedSaveTeams(),
+          })
             .class("btn btn-primary btn-sm")
-            .attr("type", "button")
-            .disabled(!dirty || model.savingTeams)
-            .on("click", PersonMessage.ClickedSaveTeams())
             .children(model.savingTeams ? "Saving…" : "Save teams")
         )
     );
@@ -1130,7 +1148,9 @@ function permissionsCard(
             h.small(
               powers.role === "admin"
                 ? "Administrators manage everything in the workspace."
-                : "Members use the workspace's apps. Give them parts of the workspace to manage here."
+                : editable
+                  ? "Members use the workspace's apps. Give them parts of the workspace to manage here."
+                  : "What they may manage here. Only an administrator can change it."
             )
           )
       ),
@@ -1245,7 +1265,11 @@ function sessionsCard(
       h.h5("Signed in now"),
       AsyncResult.match(sessions, {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "their sessions"),
+        onFailure: () =>
+          PersonSessionsFailed(h, {
+            key: "failed",
+            props: { what: "their sessions" },
+          }),
         onSuccess: ({ value }) =>
           value.sessions.length === 0
             ? h.p
@@ -1298,7 +1322,13 @@ function appPasswordsCard(h: Html.H<Msg>, passwords: AppPasswordsResult) {
       h.section
         .class("person-sessions")
         .attr("aria-label", "App passwords")
-        .children(h.h5("App passwords"), LoadFailed(h, "their app passwords")),
+        .children(
+          h.h5("App passwords"),
+          PersonAppPasswordsFailed(h, {
+            key: "failed",
+            props: { what: "their app passwords" },
+          })
+        ),
     onSuccess: ({ value }) =>
       value.passwords.length === 0
         ? null

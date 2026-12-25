@@ -16,7 +16,12 @@ import type { AppEnv } from "../env";
 import { createId } from "../lib/ids";
 import { groupValues } from "../sso/access";
 import { samlConfiguration } from "./configuration";
-import { SamlError, SamlStatusError } from "./errors";
+import {
+  SamlAccessRefused,
+  SamlAppUnavailable,
+  SamlError,
+  SamlStatusError,
+} from "./errors";
 import {
   buildSamlErrorResponse,
   buildSamlResponse,
@@ -49,7 +54,9 @@ export async function findSamlApplicationByEntityId(
     )
     .limit(1);
 
-  if (!application) throw new SamlError("Unknown or disabled SAML application");
+  if (!application) {
+    throw new SamlAppUnavailable("Unknown or disabled SAML application");
+  }
 
   return withNameIdFormat(application);
 }
@@ -61,7 +68,9 @@ export async function findSamlApplicationById(db: Database, id: string) {
     .where(and(eq(samlApplications.id, id), eq(samlApplications.enabled, true)))
     .limit(1);
 
-  if (!application) throw new SamlError("Unknown or disabled SAML application");
+  if (!application) {
+    throw new SamlAppUnavailable("Unknown or disabled SAML application");
+  }
 
   return withNameIdFormat(application);
 }
@@ -83,7 +92,7 @@ export async function assertUserCanUseSamlApplication(
     .limit(1);
 
   if (!user) {
-    throw new SamlError(
+    throw new SamlAccessRefused(
       "You are not in a team that may use this application",
       403
     );

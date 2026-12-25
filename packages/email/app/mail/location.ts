@@ -49,6 +49,8 @@ export type Resolved = {
   readonly location: MailLocation;
   readonly mailboxes: readonly Mailbox[] | null;
   readonly mailbox: Mailbox | null;
+  /** Whether the URL's mailbox is one of theirs: not, once the list lacks it. */
+  readonly known: boolean;
   /** The mailbox to read: the URL's until the list says otherwise. */
   readonly mailboxId: string | null;
   readonly folders: readonly MailFolder[] | null;
@@ -100,8 +102,8 @@ export function resolve(
 
   const folder = folderKnown ? location.folder : "inbox";
 
-  const conversationId =
-    mailboxKnown && folderKnown ? location.conversationId : null;
+  // One open in a folder someone deleted is in the Inbox now, and stays open.
+  const conversationId = mailboxKnown ? location.conversationId : null;
 
   const canonical =
     mailbox &&
@@ -122,6 +124,7 @@ export function resolve(
     location,
     mailboxes,
     mailbox,
+    known: mailboxKnown,
     mailboxId,
     folders,
     folder,

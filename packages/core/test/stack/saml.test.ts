@@ -497,6 +497,14 @@ describe("SAML identity provider", () => {
     expect(replay.status).toBe(409);
     expect(await replay.text()).toContain("already been used");
 
+    // A person who reloads it gets a page, not the protocol's words.
+    const reloaded = await worker.fetch(
+      new Request(ssoUrl, { headers: { cookie, accept: "text/html" } })
+    );
+
+    expect(reloaded.status).toBe(409);
+    expect(await reloaded.text()).toContain("This sign-in is over");
+
     const launch = await worker.fetch(
       new Request(`${origin}/saml/launch/${application.applicationId}`, {
         headers: { cookie },
@@ -669,7 +677,8 @@ describe("SAML identity provider", () => {
 
     const unassignedEntityId = "https://unassigned.example.test/saml/metadata";
     const unassignedAcsUrl = "https://unassigned.example.test/saml/acs";
-    await successfulJson(
+
+    const { applicationId } = await successfulJson(
       await worker.fetch(
         new Request(`${origin}/api/admin/saml-applications`, {
           method: "POST",
@@ -683,8 +692,9 @@ describe("SAML identity provider", () => {
           }),
         })
       ),
-      z.unknown()
+      applicationCreatedSchema
     );
+
     const unassignedUrl = new URL(`${origin}/saml/sso`);
     unassignedUrl.searchParams.set(
       "SAMLRequest",
@@ -706,6 +716,17 @@ describe("SAML identity provider", () => {
     );
     expect(unassignedXml).not.toContain("<saml:Assertion");
     expectValidSignature(unassignedXml, "Response");
+
+    // Opened from here, no app waits for an answer: a page says why not.
+    const opened = await worker.fetch(
+      new Request(`${origin}/saml/launch/${applicationId}`, {
+        headers: { cookie, accept: "text/html" },
+      })
+    );
+
+    expect(opened.status).toBe(403);
+    expect(opened.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await opened.text()).toContain("You don't have access to this app");
   });
 
   it("issues stable persistent NameIDs and enforces AllowCreate", async () => {

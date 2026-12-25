@@ -1,3 +1,5 @@
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
+
 import type {
   InboundAuthentication,
   ListUnsubscribe,
@@ -319,7 +321,7 @@ export function unsubscribeSummary(value: ListUnsubscribe) {
 
 /** "Mon, Dec 8, 2026 at 14:05:09" in the reader's locale. */
 export function longDateTime(value: Date) {
-  return value.toLocaleString(undefined, {
+  return value.toLocaleString(dateLocale, {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -331,7 +333,7 @@ export function longDateTime(value: Date) {
 }
 
 export function shortDateTime(value: Date) {
-  return value.toLocaleString(undefined, {
+  return value.toLocaleString(dateLocale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -340,7 +342,7 @@ export function shortDateTime(value: Date) {
 }
 
 export function clockTime(value: Date) {
-  return value.toLocaleTimeString(undefined, {
+  return value.toLocaleTimeString(dateLocale, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",

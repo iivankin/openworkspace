@@ -1,3 +1,5 @@
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
+
 import type { MailboxColor } from "../../shared/addresses.ts";
 import type { Mailbox, MailFolder } from "../../shared/api/mail-schemas.ts";
 import { DRAFTS_FOLDER_ID, sortFolders } from "../../shared/folder-order.ts";
@@ -197,35 +199,44 @@ export function faceOf(mailbox: {
   };
 }
 
-export function mailboxLabel(mailbox: Mailbox) {
-  return mailbox.kind === "personal" ? "Me" : mailbox.displayName;
+/** What a mailbox is called among `all`: `own` for one's own, or its address when there are several. */
+export function mailboxLabel(
+  mailbox: Mailbox,
+  all: readonly Mailbox[],
+  own: string
+) {
+  if (mailbox.kind === "shared") return mailbox.displayName || mailbox.address;
+
+  return all.filter((item) => item.kind === "personal").length > 1
+    ? mailbox.address
+    : own;
 }
 
-const timeFormat = new Intl.DateTimeFormat(undefined, {
+const timeFormat = new Intl.DateTimeFormat(dateLocale, {
   hour: "numeric",
   minute: "2-digit",
 });
 
-const dayFormat = new Intl.DateTimeFormat(undefined, {
+const dayFormat = new Intl.DateTimeFormat(dateLocale, {
   weekday: "long",
   month: "long",
   day: "numeric",
 });
 
-const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const weekdayFormat = new Intl.DateTimeFormat(dateLocale, { weekday: "long" });
 
-const shortFormat = new Intl.DateTimeFormat(undefined, {
+const shortFormat = new Intl.DateTimeFormat(dateLocale, {
   month: "short",
   day: "numeric",
 });
 
-const yearFormat = new Intl.DateTimeFormat(undefined, {
+const yearFormat = new Intl.DateTimeFormat(dateLocale, {
   month: "short",
   day: "numeric",
   year: "numeric",
 });
 
-const fullFormat = new Intl.DateTimeFormat(undefined, {
+const fullFormat = new Intl.DateTimeFormat(dateLocale, {
   dateStyle: "full",
   timeStyle: "short",
 });
@@ -238,7 +249,7 @@ function startOfDay(date: Date) {
   ).getTime();
 }
 
-/** The diary day a row belongs under: Today, Yesterday, Earlier this week, then months. */
+/** The diary day a row belongs under: Today, Yesterday, Last 7 days, then months. */
 export function dayGroup(iso: string, now: Date) {
   const date = new Date(iso);
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
@@ -255,13 +266,13 @@ export function dayGroup(iso: string, now: Date) {
     };
   }
 
-  if (days < 7) return { key: "week", label: "Earlier this week", detail: "" };
+  if (days < 7) return { key: "week", label: "Last 7 days", detail: "" };
 
   const monthFormat: Intl.DateTimeFormatOptions = { month: "long" };
 
   if (date.getFullYear() !== now.getFullYear()) monthFormat.year = "numeric";
 
-  const month = new Intl.DateTimeFormat(undefined, monthFormat).format(date);
+  const month = new Intl.DateTimeFormat(dateLocale, monthFormat).format(date);
 
   return {
     key: `m-${date.getFullYear()}-${date.getMonth()}`,
@@ -300,6 +311,11 @@ export function messageTime(iso: string, now: Date) {
 
 export const fullDate = (iso: string) => fullFormat.format(new Date(iso));
 
+/** What a file is by its extension, for its badge: "PDF", or "FILE" without one. */
+export const fileKind = (filename: string) =>
+  /.\.([a-z0-9]{1,8})$/iu.exec(filename)?.[1]?.slice(0, 4).toUpperCase() ??
+  "FILE";
+
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
 
@@ -309,7 +325,7 @@ export function formatBytes(bytes: number) {
 }
 
 export function listFormat(items: readonly string[]) {
-  return new Intl.ListFormat(undefined, {
+  return new Intl.ListFormat("en", {
     style: "long",
     type: "conjunction",
   }).format(items);

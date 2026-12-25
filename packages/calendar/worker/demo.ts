@@ -1,26 +1,23 @@
 import { createId } from "@open-workspace/core/module";
 import type { Database } from "@open-workspace/core/module";
-import { users } from "@open-workspace/core/schema";
-import { eq } from "drizzle-orm";
+import { teamMembership, teams, users } from "@open-workspace/core/schema";
+import { and, asc, eq } from "drizzle-orm";
 
 import { defaultBusy, defaultReminders } from "../shared/module.ts";
 import { DAY_MS } from "../shared/time.ts";
+import { saveTeamType } from "./booking-types.ts";
 import { newUid } from "./events.ts";
-import { sendingMailboxes } from "./mail.ts";
-import {
-  bookings,
-  bookingTypes,
-  calendars,
-  events,
-  preferences,
-} from "./schema.ts";
+import { sendingMailboxes, teamMailboxes } from "./mail.ts";
+import { bookings, bookingTypes, calendars, events } from "./schema.ts";
 import { lastEnd } from "./series.ts";
 import { setUp } from "./store.ts";
+import { saveTeamCalendar } from "./team-calendars.ts";
 
 /**
  * The demo's week, as the landing page's preview shows it: a standup, a
  * call, a design review with guests, focus time, an interview booked from
- * the booking page, and launch day. Made once, when the demo opens.
+ * the booking page, launch day, and the team's shared calendar. Made once,
+ * when the demo opens.
  */
 export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
   const prefs = await setUp(db, userId);
@@ -40,7 +37,16 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
     .where(eq(users.id, userId));
 
   const calendarId = prefs.defaultCalendarId ?? "";
-  const careId = createId("cal");
+
+  const [team] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .innerJoin(teamMembership, eq(teamMembership.teamId, teams.id))
+    .where(and(eq(teamMembership.userId, userId), eq(teams.everyone, false)))
+    .orderBy(asc(teams.name))
+    .limit(1);
+
+  const teamCalendarId = team && (await saveTeamCalendar(db, team.id)).id;
 
   const mailbox = (await sendingMailboxes(env, userId)).find(
     (sender) => sender.personal
@@ -140,7 +146,7 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
       title: "Call with Noah Williams",
       start: at(1, 13, 30),
       end: at(1, 14, 15),
-      calendar: careId,
+      calendar: teamCalendarId,
       location: "Phone",
     }),
     event({
@@ -159,31 +165,12 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
     }),
   ];
 
-  const handle =
-    (person?.email ?? "demo").split("@")[0]?.replaceAll(/[^a-z0-9-]/gu, "") ??
-    "demo";
-
   const hours = [{ start: "10:00", end: "17:00" }];
   const typeId = createId("btype");
-
-  const handleTaken = await db
-    .select({ userId: preferences.userId })
-    .from(preferences)
-    .where(
-      eq(preferences.handle, handle.length >= 3 ? handle : `${handle}-demo`)
-    );
 
   // All at once, so a failure leaves nothing half made; one row a statement,
   // as D1 binds at most 100 values and an event has 20.
   await db.batch([
-    db.insert(calendars).values({
-      id: careId,
-      ownerUserId: userId,
-      name: "Customer care",
-      color: "c6",
-      position: 1,
-    }),
-    ...week.map((row) => db.insert(events).values(row)),
     db.insert(bookingTypes).values({
       id: typeId,
       userId,
@@ -202,6 +189,7 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
       calendarId,
       mailboxId: mailbox?.mailboxId ?? null,
     }),
+    ...week.map((row) => db.insert(events).values(row)),
     db.insert(bookings).values({
       id: createId("bkg"),
       typeId,
@@ -212,13 +200,31 @@ export async function seedCalendarDemo(env: Env, db: Database, userId: string) {
       startAt: interview.startAt,
       endAt: interview.endAt,
     }),
-    ...(handleTaken.length === 0
-      ? [
-          db
-            .update(preferences)
-            .set({ handle: handle.length >= 3 ? handle : `${handle}-demo` })
-            .where(eq(preferences.userId, userId)),
-        ]
-      : []),
   ]);
+
+  // Its people take calls from customers, whoever's free.
+  if (team) {
+    const [inbox] = await teamMailboxes(env, team.id);
+
+    await saveTeamType(env, team.id, null, {
+      slug: "call",
+      title: "Call with our team",
+      description: "Tell us what you need, and one of us will call you.",
+      location: "https://meet.example/care",
+      duration: 30,
+      interval: 30,
+      bufferBefore: 0,
+      bufferAfter: 0,
+      notice: 120,
+      horizon: 30,
+      dailyCap: null,
+      weekly: [hours, hours, hours, hours, hours, [], []],
+      overrides: {},
+      timeZone: "UTC",
+      mailboxId: inbox?.mailboxId ?? null,
+      enabled: true,
+      hosting: "any",
+      hostIds: null,
+    });
+  }
 }

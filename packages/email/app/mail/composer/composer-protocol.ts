@@ -35,6 +35,7 @@ import {
 import {
   changedMessage,
   changedProjection,
+  documentFiles,
   draftAttachments,
 } from "./files.ts";
 import type { ComposerFiles, FileIntent } from "./files.ts";
@@ -112,7 +113,12 @@ export const startSave = (
 
 /** Starts a send: reads the draft, which the outbox holds while the files are checked. */
 export const startSend = ($: $, model: ComposerModel) =>
-  $.set({ ...model, phase: ComposerPhase.Sending(), overlay: null }).run(
+  $.set({
+    ...model,
+    phase: ComposerPhase.Sending(),
+    overlay: null,
+    sendError: null,
+  }).run(
     readDraft($.props, model).pipe(
       Command.map((read) => ComposerMessage.ReadSendDraft({ read }))
     )
@@ -133,7 +139,7 @@ export const startMailboxChange = (
   model: ComposerModel,
   mailboxId: string
 ) =>
-  model.files.held.length || model.files.forwarded.length
+  documentFiles(model.files).length || model.files.forwarded.length
     ? $.set(model).send(
         ToastProvider,
         toast(
@@ -206,10 +212,12 @@ export function failedSave(
     lastSavedKey: failure.lastSavedKey,
   };
 
-  return afterSaved($, next).send(
-    ToastProvider,
-    toast("draft", failure.message)
-  );
+  const step = afterSaved($, next);
+
+  // The footer says it; a window minimized to its chip has none.
+  return $.props.minimized
+    ? step.send(ToastProvider, toast("draft", failure.message))
+    : step;
 }
 
 /**
@@ -255,6 +263,7 @@ export const edited = ($: $, patch: Partial<ComposerModel>) =>
     ...patch,
     edits: $.model.edits + 1,
     saveError: null,
+    sendError: null,
   });
 
 type Show = {
@@ -305,6 +314,16 @@ export const closeNow = (
   $.set({ ...model, phase: ComposerPhase.Editing() }).emit(
     ComposerEvents.Closed({ ended, back })
   );
+
+/** The discard question is answered with a no; the reply asked to make way stays. */
+export function cancelDiscard($: $) {
+  const { overlay } = $.model;
+  const closed = $.evolve({ overlay: null });
+
+  return overlay?._tag === "ConfirmDiscard" && overlay.replacing
+    ? closed.emit(ComposerEvents.KeptDraft())
+    : closed;
+}
 
 /** Close: once the draft is saved; not while it sends, discards or has files uploading or failed. */
 export function clickedClose($: $, model: ComposerModel, back = false) {

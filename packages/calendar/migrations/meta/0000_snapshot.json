@@ -1,9 +1,87 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d003dbda-696c-4c37-99f7-7db917e2cde0",
+  "id": "e0dc5116-ae2c-46f5-95c9-4b61e9557d1f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
+    "calendar_booking_handles": {
+      "name": "calendar_booking_handles",
+      "columns": {
+        "handle": {
+          "name": "handle",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "calendar_booking_handles_user_id_unique": {
+          "name": "calendar_booking_handles_user_id_unique",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": true
+        },
+        "calendar_booking_handles_team_id_unique": {
+          "name": "calendar_booking_handles_team_id_unique",
+          "columns": [
+            "team_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "calendar_booking_handles_user_id_users_id_fk": {
+          "name": "calendar_booking_handles_user_id_users_id_fk",
+          "tableFrom": "calendar_booking_handles",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "calendar_booking_handles_team_id_teams_id_fk": {
+          "name": "calendar_booking_handles_team_id_teams_id_fk",
+          "tableFrom": "calendar_booking_handles",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "calendar_booking_handles_whose": {
+          "name": "calendar_booking_handles_whose",
+          "value": "(\"calendar_booking_handles\".\"user_id\" IS NULL) <> (\"calendar_booking_handles\".\"team_id\" IS NULL)"
+        }
+      }
+    },
     "calendar_booking_types": {
       "name": "calendar_booking_types",
       "columns": {
@@ -18,7 +96,28 @@
           "name": "user_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hosting": {
+          "name": "hosting",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "host_ids": {
+          "name": "host_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "slug": {
@@ -130,7 +229,7 @@
           "name": "calendar_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "mailbox_id": {
@@ -165,6 +264,14 @@
             "slug"
           ],
           "isUnique": true
+        },
+        "calendar_booking_types_team_slug_idx": {
+          "name": "calendar_booking_types_team_slug_idx",
+          "columns": [
+            "team_id",
+            "slug"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -179,6 +286,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "calendar_booking_types_team_id_teams_id_fk": {
+          "name": "calendar_booking_types_team_id_teams_id_fk",
+          "tableFrom": "calendar_booking_types",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "calendar_booking_types_calendar_id_calendar_calendars_id_fk": {
@@ -197,7 +317,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "calendar_booking_types_whose": {
+          "name": "calendar_booking_types_whose",
+          "value": "(\"calendar_booking_types\".\"user_id\" IS NULL) <> (\"calendar_booking_types\".\"team_id\" IS NULL)\n        AND (\"calendar_booking_types\".\"hosting\" IS NULL) = (\"calendar_booking_types\".\"team_id\" IS NULL)\n        AND (\"calendar_booking_types\".\"calendar_id\" IS NULL) = (\"calendar_booking_types\".\"hosting\" IS 'any')"
+        }
+      }
     },
     "calendar_bookings": {
       "name": "calendar_bookings",
@@ -223,6 +348,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "co_host_ids": {
+          "name": "co_host_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
         "event_id": {
           "name": "event_id",
           "type": "text",
@@ -242,6 +375,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "guest_time_zone": {
+          "name": "guest_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "notes": {
@@ -274,6 +414,14 @@
           "autoincrement": false,
           "default": "'confirmed'"
         },
+        "moves": {
+          "name": "moves",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -289,6 +437,22 @@
           "columns": [
             "host_user_id",
             "start_at"
+          ],
+          "isUnique": false
+        },
+        "calendar_bookings_type_idx": {
+          "name": "calendar_bookings_type_idx",
+          "columns": [
+            "type_id",
+            "start_at"
+          ],
+          "isUnique": false
+        },
+        "calendar_bookings_guest_idx": {
+          "name": "calendar_bookings_guest_idx",
+          "columns": [
+            "guest_email",
+            "created_at"
           ],
           "isUnique": false
         }
@@ -339,14 +503,21 @@
           "name": "owner_user_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "name": {
           "name": "name",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "color": {
@@ -355,14 +526,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "hidden": {
-          "name": "hidden",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "position": {
           "name": "position",
@@ -379,6 +542,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "dav_name": {
+          "name": "dav_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -389,6 +559,13 @@
         }
       },
       "indexes": {
+        "calendar_calendars_team_id_unique": {
+          "name": "calendar_calendars_team_id_unique",
+          "columns": [
+            "team_id"
+          ],
+          "isUnique": true
+        },
         "calendar_calendars_feed_token_hash_unique": {
           "name": "calendar_calendars_feed_token_hash_unique",
           "columns": [
@@ -403,6 +580,14 @@
             "position"
           ],
           "isUnique": false
+        },
+        "calendar_calendars_dav_name_idx": {
+          "name": "calendar_calendars_dav_name_idx",
+          "columns": [
+            "owner_user_id",
+            "dav_name"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -418,8 +603,80 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "calendar_calendars_team_id_teams_id_fk": {
+          "name": "calendar_calendars_team_id_teams_id_fk",
+          "tableFrom": "calendar_calendars",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "calendar_calendars_whose": {
+          "name": "calendar_calendars_whose",
+          "value": "(\"calendar_calendars\".\"owner_user_id\" IS NULL) <> (\"calendar_calendars\".\"team_id\" IS NULL)\n        AND (\"calendar_calendars\".\"name\" IS NULL) = (\"calendar_calendars\".\"owner_user_id\" IS NULL)"
+        }
+      }
+    },
+    "calendar_changes": {
+      "name": "calendar_changes",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "uid": {
+          "name": "uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "dav_name": {
+          "name": "dav_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "at": {
+          "name": "at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "calendar_changes_calendar_idx": {
+          "name": "calendar_changes_calendar_idx",
+          "columns": [
+            "calendar_id",
+            "id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -517,6 +774,14 @@
         },
         "exdates": {
           "name": "exdates",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "removed": {
+          "name": "removed",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -652,6 +917,73 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "calendar_hidden": {
+      "name": "calendar_hidden",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "calendar_hidden_calendar_idx": {
+          "name": "calendar_hidden_calendar_idx",
+          "columns": [
+            "calendar_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "calendar_hidden_user_id_users_id_fk": {
+          "name": "calendar_hidden_user_id_users_id_fk",
+          "tableFrom": "calendar_hidden",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "calendar_hidden_calendar_id_calendar_calendars_id_fk": {
+          "name": "calendar_hidden_calendar_id_calendar_calendars_id_fk",
+          "tableFrom": "calendar_hidden",
+          "tableTo": "calendar_calendars",
+          "columnsFrom": [
+            "calendar_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "calendar_hidden_user_id_calendar_id_pk": {
+          "columns": [
+            "user_id",
+            "calendar_id"
+          ],
+          "name": "calendar_hidden_user_id_calendar_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "calendar_invitations": {
       "name": "calendar_invitations",
       "columns": {
@@ -712,6 +1044,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "overrides": {
+          "name": "overrides",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "from_address": {
           "name": "from_address",
@@ -775,6 +1115,112 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "calendar_mail_events": {
+      "name": "calendar_mail_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mailbox_id": {
+          "name": "mailbox_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "start": {
+          "name": "start",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "end": {
+          "name": "end",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch() * 1000)"
+        }
+      },
+      "indexes": {
+        "calendar_mail_events_message_idx": {
+          "name": "calendar_mail_events_message_idx",
+          "columns": [
+            "mailbox_id",
+            "message_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "calendar_preferences": {
       "name": "calendar_preferences",
       "columns": {
@@ -816,30 +1262,31 @@
           "notNull": false,
           "autoincrement": false
         },
-        "handle": {
-          "name": "handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "booking_secret": {
           "name": "booking_secret",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "booking_started": {
+          "name": "booking_started",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "mail_events": {
+          "name": "mail_events",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
         }
       },
-      "indexes": {
-        "calendar_preferences_handle_unique": {
-          "name": "calendar_preferences_handle_unique",
-          "columns": [
-            "handle"
-          ],
-          "isUnique": true
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "calendar_preferences_user_id_users_id_fk": {
           "name": "calendar_preferences_user_id_users_id_fk",
@@ -871,6 +1318,113 @@
         },
         "sent_until": {
           "name": "sent_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "calendar_removals": {
+      "name": "calendar_removals",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "uid": {
+          "name": "uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rows": {
+          "name": "rows",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch() * 1000)"
+        }
+      },
+      "indexes": {
+        "calendar_removals_uid_idx": {
+          "name": "calendar_removals_uid_idx",
+          "columns": [
+            "user_id",
+            "uid"
+          ],
+          "isUnique": false
+        },
+        "calendar_removals_due_idx": {
+          "name": "calendar_removals_due_idx",
+          "columns": [
+            "due_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "calendar_removals_user_id_users_id_fk": {
+          "name": "calendar_removals_user_id_users_id_fk",
+          "tableFrom": "calendar_removals",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "calendar_sync_floor": {
+      "name": "calendar_sync_floor",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "change_id": {
+          "name": "change_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

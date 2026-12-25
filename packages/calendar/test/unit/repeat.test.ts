@@ -1,6 +1,35 @@
 import { expect, test } from "bun:test";
 
-import { describeRule } from "../../app/repeat.ts";
+import { describeRule } from "../../shared/rule-text.ts";
+
+test("a day's place in its month", () => {
+  const cases: [string, string][] = [
+    ["FREQ=MONTHLY;BYDAY=-1FR", "Every month on the last Friday"],
+    [
+      "FREQ=MONTHLY;BYDAY=1MO,3WE",
+      "Every month on the first Monday and the third Wednesday",
+    ],
+    ["FREQ=WEEKLY;BYDAY=MO,WE", "Every week on Monday and Wednesday"],
+    [
+      "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+      "Every month on the last weekday",
+    ],
+    [
+      "FREQ=MONTHLY;BYDAY=SA,SU;BYSETPOS=1",
+      "Every month on the first weekend day",
+    ],
+    [
+      "FREQ=MONTHLY;BYDAY=TU,TH;BYSETPOS=2,-2",
+      "Every month on the second Tuesday or Thursday and the second last Tuesday or Thursday",
+    ],
+  ];
+
+  for (const [rrule, expected] of cases) {
+    expect(describeRule({ rrule, allDay: false, timeZone: "UTC" })).toBe(
+      expected
+    );
+  }
+});
 
 test("a rule's last day is the event's own, wherever it is read", () => {
   const cases: [string, boolean, string, string][] = [

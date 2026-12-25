@@ -65,6 +65,8 @@ export { preloadedLazy } from "./ui/preloaded-lazy.ts";
 
 export { keepLoaded } from "./ui/keep-loaded.ts";
 
+export { FailedLoad } from "./ui/failed-load.ts";
+
 export { RefetchQuery } from "./ui/refetch-query.ts";
 
 export { ActionFailed } from "./ui/action-failed.ts";
@@ -82,6 +84,8 @@ export { D1Bookmark } from "./services/d1-bookmark.ts";
 export { ModuleSeeds } from "./services/module-seeds.ts";
 
 export { FormDialog } from "./ui/form-dialog.ts";
+
+export { discardQuestion, GuardedDialog } from "./ui/guarded-dialog.ts";
 
 export { dialogOf, StepDialog, StepSearch } from "./ui/dialog-route.ts";
 

@@ -1,17 +1,11 @@
-/** Every zone the browser knows. */
-const zones = (() => {
-  try {
-    return Intl.supportedValuesOf("timeZone");
-  } catch {
-    return ["UTC"];
-  }
-})();
+import { allZones, currentZone, zoneText } from "../shared/zone-names";
 
-/** A zone's name as people read it: "America/New York". */
-export const zoneText = (zone: string) => zone.replaceAll("_", " ");
+export { zoneText };
 
 /** A time zone field's choices, the current one among them. */
 export const zoneOptions = (current: string) =>
-  (zones.includes(current) ? zones : [current, ...zones]).map(
-    (zone) => [zone, zoneText(zone)] as const
-  );
+  // Under the name it's kept by, which the field's value has to match.
+  (allZones.includes(currentZone(current))
+    ? allZones.map((zone) => (zone === currentZone(current) ? current : zone))
+    : [current, ...allZones]
+  ).map((zone) => [zone, zoneText(zone)] as const);

@@ -1,17 +1,21 @@
-import { createId } from "@open-workspace/core/module";
+import { createId, inJsonList } from "@open-workspace/core/module";
 import type { Database } from "@open-workspace/core/module";
+import { teamMembership, teams } from "@open-workspace/core/schema";
 import {
   and,
   asc,
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 
 import {
   calendarColors,
@@ -30,15 +34,27 @@ import {
 import { answerOf, attends, removalNews } from "./hearing.ts";
 import { clippedText } from "./ics.ts";
 import type { IcsEvent } from "./ics.ts";
-import { bookings, calendars, events, preferences } from "./schema.ts";
+import {
+  bookings,
+  calendars,
+  events,
+  hiddenCalendars,
+  preferences,
+} from "./schema.ts";
 import type { CalendarRow, EventRow, StoredAttendee } from "./schema.ts";
 import { expand, lastEnd } from "./series.ts";
 import type { Expanded } from "./series.ts";
 
 /**
- * The calendar's data: a person's calendars, their events, and the
+ * The calendar's data: the calendars a person has, their events, and the
  * occurrences a series makes in a range. HTTP, MCP, the booking pages and
  * the invitations mail brings all change events through here.
+ *
+ * A person has calendars of their own and those of the teams they're on.
+ * Everyone on a team sees and changes its calendar's events
+ * (`calendarFor`, `eventFor`). What is about the person stays on their own
+ * (`ownCalendar`): invitations they got, bookings of their own pages, what
+ * new events go on.
  */
 
 export class CalendarError extends Error {
@@ -121,6 +137,86 @@ export async function setUp(db: Database, userId: string) {
   return saved;
 }
 
+/** The calendars a person may use: their own, and the ones of their teams. */
+export const usableBy = (db: Database, userId: string) =>
+  or(
+    eq(calendars.ownerUserId, userId),
+    inArray(
+      calendars.teamId,
+      db
+        .select({ id: teamMembership.teamId })
+        .from(teamMembership)
+        .where(eq(teamMembership.userId, userId))
+    )
+  );
+
+/** A calendar as one person has it: named, and hidden or not. */
+export type UsableCalendar = Omit<CalendarRow, "name"> & {
+  readonly name: string;
+  readonly hidden: boolean;
+};
+
+/** The calendars a person may use, their own first, then their teams' by name. */
+export async function calendarsOf(
+  db: Database,
+  userId: string,
+  condition?: SQL
+) {
+  const rows = await db
+    .select({
+      row: calendars,
+      team: teams.name,
+      hiddenBy: hiddenCalendars.userId,
+    })
+    .from(calendars)
+    .leftJoin(teams, eq(teams.id, calendars.teamId))
+    .leftJoin(
+      hiddenCalendars,
+      and(
+        eq(hiddenCalendars.calendarId, calendars.id),
+        eq(hiddenCalendars.userId, userId)
+      )
+    )
+    .where(and(usableBy(db, userId), condition))
+    .orderBy(
+      isNotNull(calendars.teamId),
+      asc(calendars.position),
+      asc(teams.name),
+      asc(calendars.createdAt)
+    );
+
+  return rows.map(
+    ({ row, team, hiddenBy }) =>
+      ({
+        ...row,
+        name: row.name ?? team ?? "",
+        hidden: hiddenBy !== null,
+      }) satisfies UsableCalendar
+  );
+}
+
+/** Shows or hides a calendar for one person. */
+export async function hideCalendar(
+  db: Database,
+  userId: string,
+  calendarId: string,
+  hidden: boolean
+) {
+  await (hidden
+    ? db
+        .insert(hiddenCalendars)
+        .values({ userId, calendarId })
+        .onConflictDoNothing()
+    : db
+        .delete(hiddenCalendars)
+        .where(
+          and(
+            eq(hiddenCalendars.userId, userId),
+            eq(hiddenCalendars.calendarId, calendarId)
+          )
+        ));
+}
+
 export async function listCalendars(
   db: Database,
   userId: string,
@@ -140,41 +236,52 @@ export async function listCalendars(
     prefs = saved ?? prefs;
   }
 
-  const rows = await db
-    .select()
-    .from(calendars)
-    .where(eq(calendars.ownerUserId, userId))
-    .orderBy(asc(calendars.position), asc(calendars.createdAt));
-
-  return { prefs, rows };
+  return { prefs, rows: await calendarsOf(db, userId) };
 }
 
-export function publicCalendar(row: CalendarRow, defaultId: string | null) {
+/** Only the API's colors are saved; an unknown one shows as the first. */
+export const colorOf = (value: string) =>
+  calendarColors.find((color) => color === value) ?? "c1";
+
+export function publicCalendar(row: UsableCalendar, defaultId: string | null) {
   return {
     id: row.id,
     name: row.name,
-    // Only the API's colors are saved; an unknown one shows as the first.
-    color: calendarColors.find((color) => color === row.color) ?? "c1",
+    color: colorOf(row.color),
     hidden: row.hidden,
     isDefault: row.id === defaultId,
+    teamId: row.teamId,
     feed: row.feedTokenHash !== null,
   };
 }
 
-/** One of the person's calendars, or NOT_FOUND. */
+/** A calendar the person may add events to and change them on: theirs or their team's; or NOT_FOUND. */
+export async function calendarFor(
+  db: Database,
+  userId: string,
+  calendarId: string
+) {
+  const [row] = await calendarsOf(db, userId, eq(calendars.id, calendarId));
+
+  if (!row) throw new CalendarError("NOT_FOUND", "Calendar not found");
+
+  return row;
+}
+
+/** One of the person's own calendars, or NOT_FOUND; a team's is FORBIDDEN: it's not theirs to set up. */
 export async function ownCalendar(
   db: Database,
   userId: string,
   calendarId: string
 ) {
-  const [row] = await db
-    .select()
-    .from(calendars)
-    .where(
-      and(eq(calendars.id, calendarId), eq(calendars.ownerUserId, userId))
-    );
+  const row = await calendarFor(db, userId, calendarId);
 
-  if (!row) throw new CalendarError("NOT_FOUND", "Calendar not found");
+  if (row.teamId !== null) {
+    throw new CalendarError(
+      "FORBIDDEN",
+      `“${row.name}” is a team's calendar. Pick one of your own.`
+    );
+  }
 
   return row;
 }
@@ -184,7 +291,8 @@ export async function createCalendar(
   userId: string,
   input: { name: string; color: CalendarColor; davName?: string }
 ) {
-  const { rows } = await listCalendars(db, userId);
+  await setUp(db, userId);
+  const rows = await calendarsOf(db, userId, isNull(calendars.teamId));
 
   if (rows.length >= MAX_CALENDARS) {
     throw new CalendarError(
@@ -207,16 +315,16 @@ export async function createCalendar(
 
   if (!row) throw new Error("The calendar insert returns its row");
 
-  return row;
+  return { ...row, name: input.name, hidden: false } satisfies UsableCalendar;
 }
 
-/** An event of the person's (through one of their calendars), or NOT_FOUND. */
-export async function ownEvent(db: Database, userId: string, eventId: string) {
+/** An event on a calendar the person may use, and the team whose calendar that is; or NOT_FOUND. */
+export async function eventFor(db: Database, userId: string, eventId: string) {
   const [row] = await db
-    .select({ event: events, calendar: calendars })
+    .select({ event: events, teamId: calendars.teamId })
     .from(events)
     .innerJoin(calendars, eq(calendars.id, events.calendarId))
-    .where(and(eq(events.id, eventId), eq(calendars.ownerUserId, userId)));
+    .where(and(eq(events.id, eventId), usableBy(db, userId)));
 
   if (!row) throw new CalendarError("NOT_FOUND", "Event not found");
 
@@ -227,10 +335,24 @@ export async function ownEvent(db: Database, userId: string, eventId: string) {
 const MAX_LENGTH_DAYS = 366;
 
 /**
- * The rows of the person's calendars that `expand` needs for `[from, to)`:
- * those that may have an occurrence there, and changed occurrences moved
- * out of it, whose series would otherwise show them where they were.
+ * That `expand` needs a row for `[from, to)`: it may have an occurrence
+ * there, or it's a changed occurrence moved out of it, whose series would
+ * otherwise show it where it was.
  */
+const within = (from: number, to: number) =>
+  or(
+    and(
+      lte(events.startAt, to),
+      or(isNull(events.lastEndAt), gte(events.lastEndAt, from))
+    ),
+    and(
+      ne(events.recurrenceId, 0),
+      lte(events.recurrenceId, to),
+      gte(events.recurrenceId, from - MAX_LENGTH_DAYS * DAY_MS)
+    )
+  );
+
+/** The rows of some calendars that `expand` needs for `[from, to)`. */
 export function rowsInRange(
   db: Database,
   calendarIds: readonly string[],
@@ -242,22 +364,7 @@ export function rowsInRange(
   return db
     .select()
     .from(events)
-    .where(
-      and(
-        inArray(events.calendarId, [...calendarIds]),
-        or(
-          and(
-            lte(events.startAt, to),
-            or(isNull(events.lastEndAt), gte(events.lastEndAt, from))
-          ),
-          and(
-            ne(events.recurrenceId, 0),
-            lte(events.recurrenceId, to),
-            gte(events.recurrenceId, from - MAX_LENGTH_DAYS * DAY_MS)
-          )
-        )
-      )
-    );
+    .where(and(inJsonList(events.calendarId, calendarIds), within(from, to)));
 }
 
 export type BookingLink = { id: string; guestName: string; guestEmail: string };
@@ -292,6 +399,7 @@ export function publicOccurrence(
     organizer: row.organizer ?? null,
     attendees: row.attendees,
     answer: answerOf(row),
+    apart: series !== undefined,
     booking,
     removal: removalNews(row, item.end, series),
   };
@@ -450,25 +558,135 @@ export function icsRowValues(event: IcsEvent) {
   return { ...values, exdates: [...event.exdates].slice(0, MAX_EXDATES) };
 }
 
-/** The zone the person's days run in. */
-async function zoneOf(db: Database, userId: string) {
-  const [prefs] = await db
-    .select({ timeZone: preferences.timeZone })
-    .from(preferences)
-    .where(eq(preferences.userId, userId));
-
-  return prefs?.timeZone ?? "UTC";
-}
-
 /** An all-day event's day, kept as midnight UTC, as the instant it begins in a zone. */
 export const dayStart = (ms: number, timeZone: string) =>
   zonedToUtc(fromWallClockMs(ms), timeZone);
 
+/** That a booking is with any of some people, as its host or one of its hosts. */
+export function hostedBy(userIds: readonly string[]) {
+  const people = sql`(SELECT value FROM json_each(${JSON.stringify(userIds)}))`;
+
+  return sql`(${bookings.hostUserId} IN ${people} OR EXISTS (
+    SELECT 1 FROM json_each(${bookings.coHostIds}) AS host WHERE host.value IN ${people}
+  ))`;
+}
+
+/** Everyone who hosts a booking. */
+export const hostIdsOf = (
+  booking: Pick<typeof bookings.$inferSelect, "hostUserId" | "coHostIds">
+) => [booking.hostUserId, ...booking.coHostIds];
+
+/** The meetings booked with some people together, on teams' calendars, and their hosts. */
+async function hostedRows(
+  db: Database,
+  userIds: readonly string[],
+  from: number,
+  to: number
+) {
+  const booked = alias(events, "booked");
+
+  // By the event that's booked: one a host made repeat has more rows.
+  const rows = await db
+    .select({
+      event: events,
+      hostUserId: bookings.hostUserId,
+      coHostIds: bookings.coHostIds,
+    })
+    .from(bookings)
+    .innerJoin(booked, eq(booked.id, bookings.eventId))
+    .innerJoin(
+      calendars,
+      and(eq(calendars.id, booked.calendarId), isNotNull(calendars.teamId))
+    )
+    .innerJoin(
+      events,
+      and(eq(events.calendarId, booked.calendarId), eq(events.uid, booked.uid))
+    )
+    .where(
+      and(hostedBy(userIds), eq(bookings.status, "confirmed"), within(from, to))
+    );
+
+  return rows.map(({ event, ...booking }) => ({
+    event,
+    hosts: hostIdsOf(booking),
+  }));
+}
+
 /**
- * The other events of the person's that overlap a time and make them busy,
- * at the instants they take: an all-day event from midnight to midnight
- * where the person is.
+ * What makes each of some people busy between two times, at the instants it
+ * takes: an all-day event from midnight to midnight where the person is.
+ * What's on their own calendars, and the meetings booked with them as hosts
+ * of a team's page. Not the rest of a team's calendar: "Dana's holiday"
+ * doesn't make everyone on it busy.
  */
+export async function busyWith(
+  db: Database,
+  userIds: readonly string[],
+  start: number,
+  end: number
+) {
+  // All-day events are kept in UTC, up to a day off the person's.
+  const from = start - DAY_MS;
+  const to = end + DAY_MS;
+
+  const own = await db
+    .select({
+      id: calendars.id,
+      userId: calendars.ownerUserId,
+      timeZone: preferences.timeZone,
+    })
+    .from(calendars)
+    .leftJoin(preferences, eq(preferences.userId, calendars.ownerUserId))
+    .where(inJsonList(calendars.ownerUserId, userIds));
+
+  const [rows, hosted] = await Promise.all([
+    rowsInRange(
+      db,
+      own.map((row) => row.id),
+      from,
+      to
+    ),
+    hostedRows(db, userIds, from, to),
+  ]);
+
+  return new Map(
+    userIds.map((userId) => {
+      const theirs = own.filter((calendar) => calendar.userId === userId);
+      const timeZone = theirs[0]?.timeZone ?? "UTC";
+      const ids = new Set(theirs.map((calendar) => calendar.id));
+
+      const mine = [
+        ...rows.filter((row) => ids.has(row.calendarId)),
+        ...hosted.flatMap(({ event, hosts }) =>
+          hosts.includes(userId) ? [event] : []
+        ),
+      ];
+
+      const items = expand(mine, from, to).map((item) =>
+        item.row.allDay
+          ? {
+              ...item,
+              start: dayStart(item.start, timeZone),
+              end: dayStart(item.end, timeZone),
+            }
+          : item
+      );
+
+      return [
+        userId,
+        items.filter(
+          (item) =>
+            item.row.busy &&
+            attends(item.row) &&
+            item.start < end &&
+            item.end > start
+        ),
+      ] as const;
+    })
+  );
+}
+
+/** What else makes the person busy at a time (`busyWith`). */
 export async function conflicts(
   db: Database,
   userId: string,
@@ -476,40 +694,10 @@ export async function conflicts(
   end: number,
   except: { uid: string } | null = null
 ) {
-  const own = await db
-    .select({ id: calendars.id })
-    .from(calendars)
-    .where(eq(calendars.ownerUserId, userId));
+  const busy = await busyWith(db, [userId], start, end);
 
-  const timeZone = await zoneOf(db, userId);
-  // All-day events are kept in UTC, up to a day off the person's.
-  const from = start - DAY_MS;
-  const to = end + DAY_MS;
-
-  const rows = await rowsInRange(
-    db,
-    own.map((row) => row.id),
-    from,
-    to
-  );
-
-  const items = expand(rows, from, to).map((item) =>
-    item.row.allDay
-      ? {
-          ...item,
-          start: dayStart(item.start, timeZone),
-          end: dayStart(item.end, timeZone),
-        }
-      : item
-  );
-
-  return items.filter(
-    (item) =>
-      item.row.busy &&
-      attends(item.row) &&
-      item.start < end &&
-      item.end > start &&
-      (except === null || item.row.uid !== except.uid)
+  return (busy.get(userId) ?? []).filter(
+    (item) => except === null || item.row.uid !== except.uid
   );
 }
 

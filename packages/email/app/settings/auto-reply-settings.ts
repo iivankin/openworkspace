@@ -1,7 +1,7 @@
 import {
   EmptyState,
   keepLoaded,
-  LoadFailed,
+  FailedLoad,
   LoadingRows,
   PageHeader,
 } from "@open-workspace/core/ui";
@@ -14,6 +14,11 @@ import { Plane } from "lucide";
 import { MailClient } from "../mail/api.ts";
 import { AutoReplyCard } from "./auto-reply-card.ts";
 import { GetAutoReplyMailboxes } from "./queries.ts";
+
+const AutoReplyMailboxesFailed = FailedLoad(
+  "mail/AutoReplyMailboxesFailed",
+  GetAutoReplyMailboxes
+);
 
 /** Settings → Auto-reply: the person's own mailboxes, not team inboxes. */
 export const AutoReplySettingsNoDeps = Html.component({
@@ -35,7 +40,11 @@ export const AutoReplySettingsNoDeps = Html.component({
       ),
       AsyncResult.match(keepLoaded(h.queries.mailboxes), {
         onInitial: () => LoadingRows(h, 2),
-        onFailure: () => LoadFailed(h, "your mailboxes"),
+        onFailure: () =>
+          AutoReplyMailboxesFailed(h, {
+            key: "failed",
+            props: { what: "your mailboxes" },
+          }),
         onSuccess: ({ value }) =>
           value.mailboxes.length === 0
             ? EmptyState(h, {

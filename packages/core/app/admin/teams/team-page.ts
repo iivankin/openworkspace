@@ -20,6 +20,7 @@ import type {
 } from "../../../shared/api/groups/admin-people.ts";
 import type { TeamChange } from "../../../shared/api/groups/admin-teams.ts";
 import { avatarPath } from "../../../shared/avatar.ts";
+import { userTargetRefusalReason } from "../../../shared/workspace.ts";
 import { Avatar } from "../../components/avatar.ts";
 import { Icon } from "../../components/icon.ts";
 import { clientModules } from "../../modules/registry.ts";
@@ -31,19 +32,21 @@ import {
   Chip,
   EmptyState,
   Facts,
-  LoadFailed,
   LoadingRows,
   PageHeader,
 } from "../../ui/blocks.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { dialogOf, StepDialog } from "../../ui/dialog-route.ts";
+import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AdminContext, failureMessage } from "../context.ts";
-import { teamFields, TeamValidation } from "./team-form.ts";
+import { isHandleRefusal, teamFields, TeamValidation } from "./team-form.ts";
 import { memberCount } from "./teams-section.ts";
+
+const TeamFailed = FailedLoad("admin/TeamFailed", GetAdminState);
 
 /** PATCH /api/admin/teams/:id: only what this administrator changed, so another's change meanwhile stays. */
 export class UpdateTeam extends UiHttpApi.CommandService<UpdateTeam>()(
@@ -340,10 +343,19 @@ export const TeamPageNoDeps = Html.component({
         ? saved.run(StepDialog.make({ dialog: null }))
         : saved;
     },
-    FailedUpdateTeam: ($, { message }) =>
-      editing($.props)
-        ? $.evolve({ saving: false, editError: message })
-        : $.evolve({ saving: false, error: message }),
+    FailedUpdateTeam: ($, { message }) => {
+      const failed = $.evolve({ saving: false });
+
+      if (!editing($.props)) return failed.evolve({ error: message });
+
+      return isHandleRefusal(message)
+        ? failed
+            .evolve({
+              form: (form) => TeamValidation.reject(form, { slug: [message] }),
+            })
+            .run(FormFocusInvalid.make({ ref: EditForm }))
+        : failed.evolve({ editError: message });
+    },
     ClickedDelete: ($) => $.evolve({ deleting: true }),
     RequestedCloseDeleteDialog: ($) =>
       $.model.saving ? $.model : $.evolve({ deleting: false }),
@@ -382,14 +394,16 @@ export const TeamPageNoDeps = Html.component({
       onFailure: (failure) =>
         h.div.class("section-body").children(
           backLink(h),
-          LoadFailed(
-            h,
-            "this team",
-            Option.match(AsyncResult.error(failure), {
-              onNone: () => undefined,
-              onSome: failureMessage,
-            })
-          )
+          TeamFailed(h, {
+            key: "failed",
+            props: {
+              what: "this team",
+              message: Option.match(AsyncResult.error(failure), {
+                onNone: () => undefined,
+                onSome: failureMessage,
+              }),
+            },
+          })
         ),
       onSuccess: ({ value: state }) => {
         const team = state.teams.find(
@@ -479,7 +493,7 @@ function teamView(
               "People join when they're activated and leave when they're disabled."
             )
           )
-      : membersCard(h, model, state, team, busy),
+      : membersCard(h, model, state, team, context.user, busy),
     clientModules.flatMap((module) =>
       (module.team ?? []).map((panel) =>
         h.section
@@ -542,8 +556,13 @@ function membersCard(
   model: Model,
   state: AdminState,
   team: AdminTeam,
+  actor: AdminContext["user"],
   busy: boolean
 ) {
+  /** The server refuses the rest: people with more than this person may do. */
+  const manageable = (user: AdminUser) =>
+    userTargetRefusalReason(actor, user) === null;
+
   const byId = new Map(state.users.map((user) => [user.id, user]));
 
   const members = team.members
@@ -560,6 +579,7 @@ function membersCard(
     .filter(
       (user) =>
         user.status !== "disabled" &&
+        manageable(user) &&
         !team.members.some((member) => member.userId === user.id)
     )
     .map((user) => ({ value: user.id, label: `${user.name} (${user.email})` }));
@@ -586,7 +606,9 @@ function membersCard(
             value: null,
             inputValue: model.pickerText,
             items: candidates,
-            disabled: busy,
+            // Enter adds the first match. Not disabled while one is added:
+            // it would lose focus, and the next name typed with it.
+            autoHighlight: true,
           },
           onEmit: {
             RequestedOpen: () => TeamMessage.RequestedOpenPeoplePicker(),
@@ -666,22 +688,24 @@ function membersCard(
                             user,
                             member.permissions,
                             permission,
+                            manageable(user),
                             busy
                           )
                         )
                       ),
-                    h.button
-                      .class("link link-danger")
-                      .attrs({
-                        type: "button",
-                        "aria-label": `Remove ${user.name}`,
-                      })
-                      .disabled(busy)
-                      .on(
-                        "click",
-                        TeamMessage.ClickedRemoveMember({ userId: user.id })
-                      )
-                      .children("Remove")
+                    manageable(user) &&
+                      h.button
+                        .class("link link-danger")
+                        .attrs({
+                          type: "button",
+                          "aria-label": `Remove ${user.name}`,
+                        })
+                        .disabled(busy)
+                        .on(
+                          "click",
+                          TeamMessage.ClickedRemoveMember({ userId: user.id })
+                        )
+                        .children("Remove")
                   )
               )
             )
@@ -693,10 +717,16 @@ function memberPermission(
   user: AdminUser,
   held: readonly string[],
   permission: AdminTeamPermission,
+  manageable: boolean,
   busy: boolean
 ) {
   return Switch(h, {
-    props: { checked: held.includes(permission.id), disabled: busy },
+    // Read-only while it saves, not disabled: it would lose focus.
+    props: {
+      checked: held.includes(permission.id),
+      readOnly: busy,
+      disabled: !manageable,
+    },
     onToggle: ({ checked }) =>
       TeamMessage.ToggledMemberPermission({
         userId: user.id,

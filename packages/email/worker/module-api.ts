@@ -8,11 +8,12 @@
 import { createDb, createId } from "@open-workspace/core/module";
 import type { ModuleEvent } from "@open-workspace/core/module";
 import { users } from "@open-workspace/core/schema";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { MAX_COMPOSER_ATTACHMENT_COUNT } from "../shared/mail";
 import { EMAIL_RECEIVED_EVENT, EMAIL_SENT_EVENT } from "../shared/webhooks";
+import { mailboxes } from "./db/schema";
 import { getMailboxAccess, listAccessibleMailboxes } from "./mail/access";
 import { messageIdForRequest } from "./mail/outbound";
 import { submitOutgoing } from "./mail/outbound-service";
@@ -281,6 +282,21 @@ export async function sendingMailboxes(env: Env, userId: string) {
     }));
 }
 
+/** A team's shared inboxes, by address: what a module sends from for the team, as someone on it who may. */
+export async function teamMailboxes(env: Env, teamId: string) {
+  const rows = await createDb(env.DB)
+    .select()
+    .from(mailboxes)
+    .where(and(eq(mailboxes.teamId, teamId), eq(mailboxes.delivery, "inbox")))
+    .orderBy(asc(mailboxes.localPart), asc(mailboxes.domain));
+
+  return rows.map((row) => ({
+    mailboxId: row.id,
+    address: `${row.localPart}@${row.domain}`,
+    name: row.displayName,
+  }));
+}
+
 /**
  * What other modules use of mail when it's installed, as core's
  * `moduleServices("email")`: a module that can do without mail, such as the
@@ -291,6 +307,7 @@ export async function sendingMailboxes(env: Env, userId: string) {
 export const mailServices = {
   sendMail,
   sendingMailboxes,
+  teamMailboxes,
   mailboxAccessOf,
   readReceivedMessage,
   mailEventData,

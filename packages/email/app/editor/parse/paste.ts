@@ -225,6 +225,51 @@ export function pasteTransaction(state: EditorState, blocks: Fragment) {
   return tr.setMeta("uiEvent", "paste").setMeta("scrollIntoView", true);
 }
 
+/** The index of the first of `blocks` in the text, where it holds them all in a row; -1 when it doesn't. */
+function indexOfBlocks({ doc }: EditorState, blocks: Fragment) {
+  for (let from = 0; from + blocks.childCount <= doc.childCount; from += 1) {
+    if (blocks.content.every((block, i) => block.eq(doc.child(from + i)))) {
+      return from;
+    }
+  }
+
+  return -1;
+}
+
+/** Puts blocks (a signature) below the text, on lines of their own; null when the text holds them already. */
+export const appendOnceTransaction = (state: EditorState, blocks: Fragment) =>
+  indexOfBlocks(state, blocks) === -1
+    ? state.tr
+        .insert(state.doc.content.size, blocks)
+        .setMeta("uiEvent", "insert")
+    : null;
+
+/**
+ * Puts `now` (another mailbox's signature, or nothing) where the text has
+ * `was`; below the text when there was none. Null when it was edited or
+ * taken out: what the person made of it stays.
+ */
+export function swapBlocksTransaction(
+  state: EditorState,
+  was: Fragment,
+  now: Fragment
+) {
+  if (was.childCount === 0) {
+    return now.childCount === 0 ? null : appendOnceTransaction(state, now);
+  }
+
+  const index = indexOfBlocks(state, was);
+
+  if (index === -1) return null;
+  let from = 0;
+
+  for (let i = 0; i < index; i += 1) from += state.doc.child(i).nodeSize;
+
+  return state.tr
+    .replaceWith(from, from + was.size, now)
+    .setMeta("uiEvent", "insert");
+}
+
 /** Pasting a URL over selected text: link the selection. */
 export function linkSelectionTransaction(state: EditorState, href: string) {
   const { from, to } = state.selection;
@@ -270,5 +315,8 @@ export function copySelection(state: EditorState, assets: SentAssets | null) {
   // The marker tells a paste back into an editor to read it with the load rules.
   const html = `<div ${OWN_SLICE_ATTR}="">${serializeFragment(doc.content)}</div>`;
 
-  return { html, text: plainText(doc, sentAtomText(assets, true)) };
+  return {
+    html,
+    text: plainText(doc, sentAtomText(assets, true), { markers: false }),
+  };
 }

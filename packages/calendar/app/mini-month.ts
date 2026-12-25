@@ -1,4 +1,5 @@
 import { Icon } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { DateTime, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -49,6 +50,7 @@ export const MiniMonth = Html.component({
 
     return Calendar(h, {
       props: {
+        locale: dateLocale,
         value: day,
         month: browsed?.from === props.day ? browsed.month : day,
         today: DateTime.makeUnsafe(props.today),

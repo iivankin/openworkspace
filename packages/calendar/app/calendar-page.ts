@@ -23,18 +23,21 @@ import {
   Settings,
 } from "lucide";
 
-import type { Calendar, Occurrence, Preferences } from "../shared/api";
+import { Occurrence } from "../shared/api";
+import type { Calendar, Preferences } from "../shared/api";
 import { CALENDAR_PATH } from "../shared/module";
 import { DAY_MS } from "../shared/time";
 import {
   CalendarClient,
   failureMessage,
   GetCalendars,
+  ownOf,
   calendarsArgs,
   GetEvents,
   UpdateCalendar,
 } from "./api";
 import {
+  AGENDA_DAYS,
   carriedText,
   dayFromSearch,
   dayNames,
@@ -50,9 +53,11 @@ import {
   formatWeekday,
   HOUR_PX,
   inAllDayRow,
+  inTwoLines,
   isoDay,
   onDay,
   placeDay,
+  stackWeek,
   rangeOf,
   step,
   timesOn,
@@ -73,20 +78,47 @@ const RetryCalendars = RefetchQuery("calendar/RetryCalendars", GetCalendars);
 
 const RetryEvents = RefetchQuery("calendar/RetryEvents", GetEvents);
 
-/** Goes to another day or view of the calendar, in place of this one. */
+/** Goes to another day or view of the calendar, in place of this one or as a page of its own, which Back leaves. */
 export class NavigateCalendar extends Command.Service<NavigateCalendar>()(
   "calendar/NavigateCalendar",
-  { args: { href: Schema.String } }
+  { args: { href: Schema.String, replace: Schema.Boolean } }
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const router = yield* Router.Router;
 
-      return ({ href }) =>
-        router.navigate(href, { replace: true }).pipe(Effect.asVoid);
+      return ({ href, replace }) =>
+        router.navigate(href, { replace }).pipe(Effect.asVoid);
     })
   );
 }
+
+/**
+ * Focus back on the event whose form or question closed: what opened that
+ * was in its details, gone by now, so the dialog itself has nowhere to return it.
+ */
+const RefocusEvent = Command.make(
+  "calendar/RefocusEvent",
+  { args: { key: Schema.String } },
+  ({ key }) =>
+    Effect.gen(function* () {
+      yield* Effect.sleep("100 millis");
+
+      if (document.activeElement !== document.body) return Component.noop;
+
+      const event = CSS.escape(key);
+      // Moved to another time, it has another key, of the same event.
+      const moved = CSS.escape(key.slice(0, key.lastIndexOf(":") + 1));
+
+      (
+        document.querySelector<HTMLElement>(`[data-event="${event}"]`) ??
+        document.querySelector<HTMLElement>(`[data-event^="${moved}"]`) ??
+        document.querySelector<HTMLElement>(".cal-new")
+      )?.focus({ preventScroll: true });
+
+      return Component.noop;
+    })
+);
 
 /**
  * The hours grid opens scrolled to the working day, or to now when that is
@@ -124,6 +156,8 @@ const viewLabels: Record<CalendarView, string> = {
 
 export const CalendarPageMessage = UiSchema.TaggedEnum({
   ChangedViewport: { phone: Schema.Boolean },
+  ChangedNarrow: { narrow: Schema.Boolean },
+  ChangedTight: { tight: Schema.Boolean },
   ClickedStep: { by: Schema.Literals([1, -1]) },
   ClickedToday: {},
   PickedView: { view: Schema.Literals(views) },
@@ -143,6 +177,8 @@ export const CalendarPageMessage = UiSchema.TaggedEnum({
   Notified: { message: Schema.String, failed: Schema.Boolean },
   /** A dialog finished (saved, deleted): it closes and says so. */
   Finished: { message: Schema.String },
+  /** An event was saved: the same, and its calendar shows if it was hidden. */
+  Saved: { message: Schema.String, calendarId: Schema.String },
 });
 
 type Msg = typeof CalendarPageMessage.Type;
@@ -228,19 +264,49 @@ function dialogOf(value: string | null) {
   return null;
 }
 
+/** Hides a calendar's events from the screen, or shows them. */
+const hideCalendar = (id: string, hidden: boolean) =>
+  UpdateCalendar.make({ params: { id }, payload: { hidden } }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: (error) =>
+        CalendarPageMessage.FailedToggleCalendar({
+          message: failureMessage(error),
+        }),
+    })
+  );
+
 const defaults: Preferences = {
   timeZone: "UTC",
   weekStart: "monday",
   defaultCalendarId: null,
-  handle: null,
   mailEvents: true,
+};
+
+/** The dialog closes, and focus goes back to the event it was about. */
+const closing = (props: Props) => {
+  const open = dialogOf(props.dialog);
+
+  return [
+    StepDialog.make({ dialog: null }).pipe(Command.asNoop),
+    ...(open?.kind === "edit" || open?.kind === "delete"
+      ? [RefocusEvent.make({ key: open.key })]
+      : []),
+  ];
 };
 
 /** The screen at /calendar: a day, week, month or agenda of the person's calendars. */
 export const CalendarPageNoDeps = Html.component({
   name: "CalendarPage",
   props: CalendarPageProps,
-  model: Schema.Struct({ phone: Schema.Boolean }),
+  model: Schema.Struct({
+    phone: Schema.Boolean,
+    /** A day of the week has room for three events side by side; `tight`, for two; else four. */
+    narrow: Schema.Boolean,
+    tight: Schema.Boolean,
+    /** The event Edit opened on: its editor stays, with what was typed, once it's deleted elsewhere. */
+    editing: Schema.NullOr(Occurrence),
+  }),
   message: CalendarPageMessage,
   queries: {
     calendars: { query: GetCalendars, args: () => calendarsArgs },
@@ -264,9 +330,11 @@ export const CalendarPageNoDeps = Html.component({
   },
   restore: false,
 }).make({
-  init: () => ({ phone: false }),
+  init: () => ({ phone: false, narrow: false, tight: false, editing: null }),
   update: {
     ChangedViewport: ($, { phone }) => $.evolve({ phone }),
+    ChangedNarrow: ($, { narrow }) => $.evolve({ narrow }),
+    ChangedTight: ($, { tight }) => $.evolve({ tight }),
     ClickedStep: ($, { by }) => {
       const place = placeOf(
         $.props,
@@ -281,6 +349,7 @@ export const CalendarPageNoDeps = Html.component({
             step(place.view, place.day, by),
             place.today
           ),
+          replace: true,
         }).pipe(Command.asNoop)
       );
     },
@@ -294,6 +363,7 @@ export const CalendarPageNoDeps = Html.component({
       return $.run(
         NavigateCalendar.make({
           href: hrefOf(place.view, place.today, place.today),
+          replace: true,
         }).pipe(Command.asNoop)
       );
     },
@@ -307,6 +377,7 @@ export const CalendarPageNoDeps = Html.component({
       return $.run(
         NavigateCalendar.make({
           href: hrefOf(view, place.day, place.today),
+          replace: true,
         }).pipe(Command.asNoop)
       );
     },
@@ -318,9 +389,10 @@ export const CalendarPageNoDeps = Html.component({
       );
 
       return $.run(
-        NavigateCalendar.make({ href: hrefOf("day", day, place.today) }).pipe(
-          Command.asNoop
-        )
+        NavigateCalendar.make({
+          href: hrefOf("day", day, place.today),
+          replace: place.view === "day",
+        }).pipe(Command.asNoop)
       );
     },
     PickedDay: ($, { day }) => {
@@ -333,9 +405,10 @@ export const CalendarPageNoDeps = Html.component({
       const view = place.view === "month" ? "day" : place.view;
 
       return $.run(
-        NavigateCalendar.make({ href: hrefOf(view, day, place.today) }).pipe(
-          Command.asNoop
-        )
+        NavigateCalendar.make({
+          href: hrefOf(view, day, place.today),
+          replace: view === place.view,
+        }).pipe(Command.asNoop)
       );
     },
     ClickedSlot: ($, { wall, allDay }) =>
@@ -350,25 +423,21 @@ export const CalendarPageNoDeps = Html.component({
       $.run(StepDialog.make({ dialog: "new" }).pipe(Command.asNoop)),
     ClickedEvent: ($, { key }) =>
       $.run(StepDialog.make({ dialog: `event:${key}` }).pipe(Command.asNoop)),
-    ToggledCalendar: ($, { id, hidden }) =>
-      $.run(
-        UpdateCalendar.make({ params: { id }, payload: { hidden } }).pipe(
-          Command.match({
-            onSuccess: () => Component.noop,
-            onFailure: (error) =>
-              CalendarPageMessage.FailedToggleCalendar({
-                message: failureMessage(error),
-              }),
-          })
-        )
-      ),
+    ToggledCalendar: ($, { id, hidden }) => $.run(hideCalendar(id, hidden)),
     FailedToggleCalendar: ($, { message }) =>
       $.send(ToastProvider, addToast("calendar-toggle", message, "error")),
     RequestedEdit: ($) => {
       const open = dialogOf($.props.dialog);
 
       return open !== null && open.kind === "event"
-        ? $.run(
+        ? $.evolve({
+            editing: AsyncResult.value(keepLoaded($.queries.events)).pipe(
+              Option.flatMapNullishOr(({ occurrences }) =>
+                occurrences.find(({ key }) => key === open.key)
+              ),
+              Option.getOrNull
+            ),
+          }).run(
             StepDialog.make({ dialog: `edit:${open.key}` }).pipe(Command.asNoop)
           )
         : $.model;
@@ -384,8 +453,7 @@ export const CalendarPageNoDeps = Html.component({
           )
         : $.model;
     },
-    RequestedCloseDialog: ($) =>
-      $.run(StepDialog.make({ dialog: null }).pipe(Command.asNoop)),
+    RequestedCloseDialog: ($) => $.run(...closing($.props)),
     Notified: ($, { message, failed }) =>
       $.send(
         ToastProvider,
@@ -393,12 +461,31 @@ export const CalendarPageNoDeps = Html.component({
       ),
     Finished: ($, { message }) =>
       $.send(ToastProvider, addToast("calendar", message)).run(
-        StepDialog.make({ dialog: null }).pipe(Command.asNoop)
+        ...closing($.props)
       ),
+    Saved: ($, { message, calendarId }) => {
+      const hidden = Option.exists(
+        AsyncResult.value($.queries.calendars),
+        ({ calendars }) =>
+          calendars.some((item) => item.id === calendarId && item.hidden)
+      );
+
+      const finished = $.send(ToastProvider, addToast("calendar", message)).run(
+        ...closing($.props)
+      );
+
+      return hidden ? finished.run(hideCalendar(calendarId, false)) : finished;
+    },
   },
   subscriptions: () => [
     HtmlSubscription.onMediaQuery("(max-width: 760px)", (phone) =>
       CalendarPageMessage.ChangedViewport({ phone })
+    ),
+    HtmlSubscription.onMediaQuery("(max-width: 1600px)", (narrow) =>
+      CalendarPageMessage.ChangedNarrow({ narrow })
+    ),
+    HtmlSubscription.onMediaQuery("(max-width: 1280px)", (tight) =>
+      CalendarPageMessage.ChangedTight({ tight })
     ),
   ],
   view: (h, model) => {
@@ -446,6 +533,7 @@ export const CalendarPageNoDeps = Html.component({
           today: place.today,
           days,
           phone: model.phone,
+          room: model.tight ? 2 : model.narrow ? 3 : 4,
           next: days.includes(place.today)
             ? upNext(occurrences ?? [], props.now, preferences.timeZone)
             : new Set(),
@@ -459,7 +547,7 @@ export const CalendarPageNoDeps = Html.component({
               header(
                 h,
                 place.view,
-                titleOf(place.view, days, place.day),
+                titleOf(place.view, days, place),
                 place.day === place.today
               ),
               model.phone &&
@@ -479,6 +567,13 @@ export const CalendarPageNoDeps = Html.component({
                   AsyncResult.isWaiting(h.queries.events) ? "true" : "false"
                 )
                 .children(
+                  occurrences === null &&
+                    place.view !== "agenda" &&
+                    !AsyncResult.isFailure(events) &&
+                    h.p
+                      .class("cal-loading-note")
+                      .attr("role", "status")
+                      .children("Loading events…"),
                   AsyncResult.isFailure(events)
                     ? h.div
                         .class("cal-failed")
@@ -500,7 +595,7 @@ export const CalendarPageNoDeps = Html.component({
                 )
             ),
           place.page === null &&
-            dialogs(h, props, calendars, preferences, occurrences, place.day)
+            dialogs(h, props, value, occurrences, place.day, model.editing)
         );
       },
     });
@@ -635,6 +730,9 @@ function sidebar(
   calendars: readonly Calendar[],
   preferences: Preferences
 ) {
+  const own = ownOf(calendars);
+  const teams = calendars.filter((calendar) => calendar.teamId !== null);
+
   return h.aside
     .class("cal-side")
     .attr("aria-label", "Calendars")
@@ -661,44 +759,52 @@ function sidebar(
           })
           .children(Icon(h, Settings))
       ),
-      h.ul.class("cal-list").children(
-        calendars.map((calendar) =>
-          h.li.key(calendar.id).children(
-            h.label.class("cal-check").children(
-              h.input
-                .attrs({
-                  type: "checkbox",
-                  "aria-label": `Show ${calendar.name}`,
-                })
-                .checked(!calendar.hidden)
-                .on("change", ({ checked }) =>
-                  CalendarPageMessage.ToggledCalendar({
-                    id: calendar.id,
-                    hidden: !checked,
-                  })
-                ),
-              h.i.class("cal-swatch", calendar.color),
-              h.span.children(calendar.name)
-            )
-          )
-        )
-      ),
+      calendarList(h, "Your calendars", own),
+      teams.length > 0 && [
+        h.div.class("cal-side-head").children(h.h2.children("Teams")),
+        calendarList(h, "Teams' calendars", teams),
+      ],
       h.a
         .class("cal-side-head cal-side-link")
         .attrs({
           href: hrefOf(place.view, place.day, today, "booking"),
           "aria-current": place.page === "booking" ? "page" : undefined,
         })
-        .children(
-          h.span(
-            preferences.handle === null
-              ? "Set up a booking page"
-              : "Booking pages"
-          ),
-          Icon(h, ChevronRight)
-        )
+        .children(h.span("Booking pages"), Icon(h, ChevronRight))
     );
 }
+
+/** Calendars to show or hide. */
+const calendarList = (
+  h: Html.H<Msg>,
+  label: string,
+  calendars: readonly Calendar[]
+) =>
+  h.ul
+    .class("cal-list")
+    .attr("aria-label", label)
+    .children(
+      calendars.map((calendar) =>
+        h.li.key(calendar.id).children(
+          h.label.class("cal-check").children(
+            h.input
+              .attrs({
+                type: "checkbox",
+                "aria-label": `Show ${calendar.name}`,
+              })
+              .checked(!calendar.hidden)
+              .on("change", ({ checked }) =>
+                CalendarPageMessage.ToggledCalendar({
+                  id: calendar.id,
+                  hidden: !checked,
+                })
+              ),
+            h.i.class("cal-swatch", calendar.color),
+            h.span.children(calendar.name)
+          )
+        )
+      )
+    );
 
 type ViewContext = {
   readonly h: Html.H<Msg>;
@@ -709,6 +815,8 @@ type ViewContext = {
   readonly today: number;
   readonly days: readonly number[];
   readonly phone: boolean;
+  /** How many overlapping events fit side by side in a day of the week. */
+  readonly room: number;
   /** What's on now or starts next (`upNext`): filled in. */
   readonly next: ReadonlySet<string>;
 };
@@ -737,6 +845,9 @@ const chipLabel = (occurrence: Occurrence, when: string) =>
   ]
     .filter(Boolean)
     .join(", ");
+
+/** The room "+3" takes beside overlapping events. */
+const FOLD_PX = 22;
 
 function timeGrid(context: ViewContext, view: CalendarView) {
   const { h, days, timeZone } = context;
@@ -769,7 +880,8 @@ function timeGrid(context: ViewContext, view: CalendarView) {
   const showsToday = days.includes(context.today);
   const dayColumns = `repeat(${days.length}, minmax(0, 1fr))`;
   const columns = `var(--gutter) ${dayColumns}`;
-  const nowTop = `${((nowWall - context.today) / 3_600_000) * HOUR_PX}px`;
+  const nowHour = (nowWall - context.today) / 3_600_000;
+  const nowTop = `${nowHour * HOUR_PX}px`;
 
   const grid = h.div
     .class("cal-grid", `cal-${view}`)
@@ -845,6 +957,7 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                   })
                   .attrs({
                     type: "button",
+                    "data-event": occurrence.key,
                     "aria-label": chipLabel(
                       occurrence,
                       occurrence.allDay
@@ -864,7 +977,7 @@ function timeGrid(context: ViewContext, view: CalendarView) {
       .class("cal-scroll")
       .onMount(
         ScrollToHours({
-          now: showsToday ? (nowWall - context.today) / 3_600_000 : null,
+          now: showsToday ? nowHour : null,
         })
       )
       .children(
@@ -877,17 +990,32 @@ function timeGrid(context: ViewContext, view: CalendarView) {
               .attr("aria-hidden", "true")
               .children(
                 Array.from({ length: 24 }, (_, hour) =>
-                  h.span
-                    .key(`h${hour}`)
-                    .children(hour === 0 ? "" : formatHour(hour))
+                  h.span.key(`h${hour}`).children(
+                    // The clock takes the place of the hour it's over.
+                    hour === 0 ||
+                      (showsToday && Math.abs(nowHour - hour) * HOUR_PX < 18)
+                      ? ""
+                      : formatHour(hour)
+                  )
                 ),
                 showsToday &&
                   h.time.class("cal-clock").children(formatClock(nowWall))
               ),
             showsToday &&
               h.div.class("cal-now-week").attr("aria-hidden", "true"),
-            days.map((day) =>
-              h.div
+            days.map((day) => {
+              const { placed, folded } = placeDay(
+                timed
+                  .filter(({ wall }) => onDay(wall, day))
+                  .map(({ occurrence, wall }) => ({
+                    item: occurrence,
+                    ...wall,
+                  })),
+                day,
+                view === "week" ? context.room : Infinity
+              );
+
+              return h.div
                 .key(`col-${day}`)
                 .class("cal-col", day === context.today && "cal-today")
                 .children(
@@ -904,42 +1032,37 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                         })
                       )
                   ),
-                  placeDay(
-                    timed
-                      .filter(({ wall }) => onDay(wall, day))
-                      .map(({ occurrence, wall }) => ({
-                        item: occurrence,
-                        ...wall,
-                      })),
-                    day
-                  ).map((placed) => {
-                    const occurrence = placed.item;
+                  placed.map((place) => {
+                    const occurrence = place.item;
                     const wall = wallOf(occurrence, timeZone);
                     const when = formatTimes(wall);
-                    const width = 100 / placed.columns;
-                    const height = placed.height - 2;
-                    const short = placed.height < 40;
+                    const short = place.height < 40;
+                    const carried = carriedText(occurrence, wall, day);
+                    const column = `(100% - ${place.folded ? FOLD_PX : 0}px) / ${place.columns}`;
 
                     return h.button
                       .key(occurrence.key)
                       .class(
                         "cal-event",
                         ...chipClass(context, occurrence),
-                        short && "cal-short"
+                        short && "cal-short",
+                        place.height < 18 && "cal-tiny",
+                        (place.columns > 1 || place.folded) && "cal-beside"
                       )
                       .attrs({
                         type: "button",
+                        "data-event": occurrence.key,
                         "aria-label": chipLabel(occurrence, when),
                       })
                       .style({
-                        top: `${placed.top}px`,
-                        height: `${height}px`,
+                        top: `${place.top}px`,
+                        height: `${place.height - 2}px`,
+                        left: `calc(${place.column} * ${column} + 2px)`,
+                        width: `calc(${column} - 4px)`,
                         // The title's lines: what's left over the time's.
                         "--lines": String(
-                          Math.max(1, Math.floor((height - 22) / 16))
+                          Math.max(1, Math.floor((place.height - 24) / 16))
                         ),
-                        left: `calc(${placed.column * width}% + 2px)`,
-                        width: `calc(${width}% - 4px)`,
                       })
                       .on(
                         "click",
@@ -949,16 +1072,35 @@ function timeGrid(context: ViewContext, view: CalendarView) {
                       )
                       .children(
                         h.b(occurrence.title),
-                        h.small(short ? formatStart(wall.start) : when),
-                        placed.height > 72 &&
+                        h.small(
+                          short ? (carried ?? formatStart(wall.start)) : when
+                        ),
+                        place.height > 72 &&
                           occurrence.location !== "" &&
                           h.small(occurrence.location)
                       );
                   }),
+                  folded.map((fold) =>
+                    h.button
+                      .key(`more-${fold.top}`)
+                      .class("cal-event cal-fold")
+                      .attrs({
+                        type: "button",
+                        "aria-label": `${fold.count} more events on ${formatLongDay(day)}`,
+                      })
+                      .style({
+                        top: `${fold.top}px`,
+                        height: `${fold.height - 2}px`,
+                        right: "2px",
+                        width: `${FOLD_PX - 2}px`,
+                      })
+                      .on("click", CalendarPageMessage.ClickedDay({ day }))
+                      .children(`+${fold.count}`)
+                  ),
                   day === context.today &&
                     h.div.class("cal-now").attr("aria-hidden", "true")
-                )
-            )
+                );
+            })
           )
       )
   );
@@ -968,30 +1110,49 @@ function monthView(context: ViewContext, current: number) {
   const { h, days, timeZone } = context;
   const month = new Date(current).getUTCMonth();
 
-  const walls = context.occurrences
-    .map((occurrence) => ({ occurrence, wall: wallOf(occurrence, timeZone) }))
-    .sort(
-      (a, b) =>
-        Number(b.occurrence.allDay) - Number(a.occurrence.allDay) ||
-        a.wall.start - b.wall.start
-    );
+  const walls = context.occurrences.map((occurrence) => {
+    const wall = wallOf(occurrence, timeZone);
+
+    const bar = inAllDayRow(occurrence, wall);
+
+    return { item: { occurrence, wall, bar }, ...wall, bar };
+  });
 
   const limit = context.phone ? 2 : 3;
 
-  const cells = days.map((day) => {
-    const items = walls.filter(({ wall }) => onDay(wall, day));
+  const cells = Array.from({ length: days.length / 7 }, (_, week) => {
+    const row = days.slice(week * 7, week * 7 + 7);
 
+    return stackWeek(row, walls);
+  })
+    .flat()
     // "1 more" takes the room of the one it hides.
-    const shown = items.slice(0, items.length > limit + 1 ? limit : limit + 1);
+    .map((rows) => {
+      const shown = rows.slice(0, rows.length > limit + 1 ? limit : limit + 1);
 
-    return { day, shown, more: items.length - shown.length };
-  });
+      return {
+        shown,
+        more: rows.slice(shown.length).filter((item) => item !== null).length,
+      };
+    });
 
-  /** Whether the bar goes on level from the day before, in the same week: that one has the title. */
-  const goesOn = (index: number, row: number, { key, allDay }: Occurrence) =>
-    allDay &&
-    index % 7 > 0 &&
-    cells[index - 1]?.shown[row]?.occurrence.key === key;
+  const isAt = (index: number, row: number, { key }: Occurrence) => {
+    const item = cells[index]?.shown[row];
+
+    return item?.bar === true && item.occurrence.key === key;
+  };
+
+  /** How many days the bar goes on level from here in this week, for its title; 0 where an earlier day has that. */
+  const titleDays = (index: number, row: number, occurrence: Occurrence) => {
+    if (index % 7 > 0 && isAt(index - 1, row, occurrence)) return 0;
+    let count = 1;
+
+    while ((index + count) % 7 > 0 && isAt(index + count, row, occurrence)) {
+      count += 1;
+    }
+
+    return count;
+  };
 
   return h.div.class("cal-month").children(
     h.div
@@ -1003,8 +1164,10 @@ function monthView(context: ViewContext, current: number) {
           .map((day) => h.span.key(`w${day}`).children(formatWeekday(day)))
       ),
     h.div.class("cal-month-grid").children(
-      cells.map(({ day, shown, more }, index) =>
-        h.div
+      days.map((day, index) => {
+        const { shown, more } = cells[index] ?? { shown: [], more: 0 };
+
+        return h.div
           .key(`m${day}`)
           .class(
             "cal-cell",
@@ -1028,18 +1191,30 @@ function monthView(context: ViewContext, current: number) {
               })
               .on("click", CalendarPageMessage.ClickedDay({ day }))
               .children(String(new Date(day).getUTCDate())),
-            shown.map(({ occurrence, wall }, row) =>
-              h.button
+            shown.map((item, row) => {
+              if (item === null) {
+                return h.span
+                  .key(`gap${row}`)
+                  .class("cal-chip-gap")
+                  .attr("aria-hidden", "true");
+              }
+
+              const { occurrence, wall, bar } = item;
+              const titled = titleDays(index, row, occurrence);
+
+              return h.button
                 .key(occurrence.key)
                 .class(
                   "cal-chip",
                   ...chipClass(context, occurrence),
-                  !occurrence.allDay && "cal-chip-timed",
-                  occurrence.allDay && wall.start < day && "cal-from-before",
-                  occurrence.allDay && wall.end > day + DAY_MS && "cal-goes-on"
+                  titled > 1 && "cal-chip-across",
+                  !bar && "cal-chip-timed",
+                  bar && wall.start < day && "cal-from-before",
+                  bar && wall.end > day + DAY_MS && "cal-goes-on"
                 )
                 .attrs({
                   type: "button",
+                  "data-event": occurrence.key,
                   "aria-label": chipLabel(
                     occurrence,
                     carriedText(occurrence, wall, day) ?? formatTime(wall.start)
@@ -1050,20 +1225,24 @@ function monthView(context: ViewContext, current: number) {
                   CalendarPageMessage.ClickedEvent({ key: occurrence.key })
                 )
                 .children(
-                  !goesOn(index, row, occurrence) && h.span(occurrence.title),
+                  titled > 0 &&
+                    h.span
+                      .style({ "--days": String(titled) })
+                      .children(occurrence.title),
                   // On the days after its first, a time would read as that day's.
-                  carriedText(occurrence, wall, day) === null &&
+                  !bar &&
+                    carriedText(occurrence, wall, day) === null &&
                     h.time.children(formatStart(wall.start))
-                )
-            ),
+                );
+            }),
             more > 0 &&
               h.button
                 .class("cal-more")
                 .attr("type", "button")
                 .on("click", CalendarPageMessage.ClickedDay({ day }))
                 .children(`${more} more`)
-          )
-      )
+          );
+      })
     )
   );
 }
@@ -1087,8 +1266,7 @@ function agendaView(context: ViewContext) {
       EmptyState(h, {
         icon: CalendarDays,
         title: "Nothing planned",
-        detail:
-          "No events in the next 30 days. Add one, or share a booking page so people can pick a time.",
+        detail: `No events in ${days[0] === context.today ? "the next" : "these"} ${AGENDA_DAYS} days. Add one, or share a booking page so people can pick a time.`,
       })
     );
   }
@@ -1111,13 +1289,13 @@ function agendaView(context: ViewContext) {
               h.li.key(occurrence.key).children(
                 h.button
                   .class("cal-agenda-row", ...chipClass(context, occurrence))
-                  .attr("type", "button")
+                  .attrs({ type: "button", "data-event": occurrence.key })
                   .on(
                     "click",
                     CalendarPageMessage.ClickedEvent({ key: occurrence.key })
                   )
                   .children(
-                    h.time.children(timesOn(occurrence, wall, day)),
+                    h.time.children(inTwoLines(timesOn(occurrence, wall, day))),
                     h.span
                       .class("grow")
                       .children(
@@ -1151,10 +1329,13 @@ function agendaView(context: ViewContext) {
 function dialogs(
   h: Html.H<Msg>,
   props: Props,
-  calendars: readonly Calendar[],
-  preferences: Preferences,
+  {
+    calendars,
+    preferences,
+  }: { calendars: readonly Calendar[]; preferences: Preferences },
   occurrences: readonly Occurrence[] | null,
-  day: number
+  day: number,
+  editing: Occurrence | null
 ) {
   const open = dialogOf(props.dialog);
 
@@ -1163,6 +1344,9 @@ function dialogs(
       ? (occurrences?.find((occurrence) => occurrence.key === open.key) ?? null)
       : null;
 
+  const edited =
+    open?.kind === "edit" ? (found ?? keyed(editing, open.key)) : null;
+
   const close = () => CalendarPageMessage.RequestedCloseDialog();
 
   const notice = ({ message, failed }: { message: string; failed: boolean }) =>
@@ -1170,6 +1354,9 @@ function dialogs(
 
   const finished = ({ message }: { message: string }) =>
     CalendarPageMessage.Finished({ message });
+
+  const saved = (event: { message: string; calendarId: string }) =>
+    CalendarPageMessage.Saved(event);
 
   return h.div.class("cal-dialogs").children(
     open?.kind === "event" &&
@@ -1190,21 +1377,21 @@ function dialogs(
         },
       }),
     open?.kind === "edit" &&
-      found !== null &&
+      edited !== null &&
       EventEditor(h, {
         key: `edit-${open.key}`,
         props: {
           open: true,
-          occurrence: found,
+          occurrence: edited,
           start: 0,
-          allDay: found.allDay,
+          allDay: edited.allDay,
           timeZone: preferences.timeZone,
           calendars,
           defaultCalendarId: preferences.defaultCalendarId,
           weekStart: preferences.weekStart,
         },
         onEmit: {
-          Saved: finished,
+          Saved: saved,
           RequestedClose: close,
         },
       }),
@@ -1222,7 +1409,7 @@ function dialogs(
           weekStart: preferences.weekStart,
         },
         onEmit: {
-          Saved: finished,
+          Saved: saved,
           RequestedClose: close,
         },
       }),
@@ -1238,6 +1425,10 @@ function dialogs(
       })
   );
 }
+
+/** The event, if it's the one `key` names. */
+const keyed = (occurrence: Occurrence | null, key: string) =>
+  occurrence?.key === key ? occurrence : null;
 
 /** A new event's start: the next whole hour today, or 9:00 on another day shown. */
 function nextHour(now: number, timeZone: string, day: number) {

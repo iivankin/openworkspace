@@ -17,6 +17,7 @@ import { House, RotateCw } from "lucide";
 import { AccessArea } from "./access/access-area.ts";
 import { SetupPage } from "./access/setup-page.ts";
 import { AdminArea } from "./admin/admin-area.ts";
+import { managesWorkspace } from "./admin/sections.ts";
 import { Finder } from "./components/finder.ts";
 import { Icon } from "./components/icon.ts";
 import { IslandLayout } from "./components/island-layout.ts";
@@ -62,6 +63,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RefusedRequest: {},
   /** The minute changed: views that show the time or relative dates follow. */
   TickedClock: { now: Schema.Number },
+  ChangedVisibility: { visible: Schema.Boolean },
   /** A module's unread count changed (its `background`'s `onUnread`). */
   CountedUnread: { module: Schema.String, count: Schema.Number },
   /** The lazy screens' code loaded (or failed to): the signed-in app shows. */
@@ -85,6 +87,14 @@ const publicRoutes = new Set<AppRoute["_tag"]>([
   "OidcLogin",
   "SamlLogin",
 ]);
+
+const MINUTE_MS = 60_000;
+
+/** A select or a menu has focus: letters look for its items. */
+const inList = () =>
+  globalThis.document?.activeElement?.closest(
+    "[role=listbox], [role=menu], [role=combobox]"
+  ) != null;
 
 /**
  * What the entry gives the root, read once when it mounts: the route, the
@@ -221,6 +231,8 @@ const AppDef = Html.component({
     entry: AppEntry,
     /** The time, to the minute (epoch milliseconds). */
     now: Schema.Number,
+    /** Whether the page is on screen: the clock runs only then. */
+    visible: Schema.Boolean,
     /** Each module's unread count, by module name. */
     unread: Schema.Record(Schema.String, Schema.Number),
     /**
@@ -310,6 +322,7 @@ export const AppNoDeps = AppDef.make({
     route: $.props.route,
     entry: { path: pathOf($.props.route), search: searchOf($.props.route) },
     now: $.props.now,
+    visible: true,
     unread: {},
     codeLoaded: false,
   }),
@@ -329,6 +342,7 @@ export const AppNoDeps = AppDef.make({
     ClickedRetrySession: ($) => $.run(RecheckSession.make({})),
     RefusedRequest: ($) => $.run(RecheckSession.make({})),
     TickedClock: ($, { now }) => $.evolve({ now }),
+    ChangedVisibility: ($, { visible }) => $.evolve({ visible }),
     LoadedCode: ($) => $.evolve({ codeLoaded: true }),
     CountedUnread: ($, { module, count }) =>
       $.model.unread[module] === count
@@ -375,12 +389,26 @@ export const AppNoDeps = AppDef.make({
             Effect.map(EndedSession, (ended) => ended.refusals)
           ).pipe(Stream.map(() => AppMessage.RefusedRequest()))
         ),
-      Subscription.make("clock", null, () =>
-        Stream.tick("1 minute").pipe(
-          Stream.mapEffect(() => Clock.currentTimeMillis),
-          Stream.map((now) => AppMessage.TickedClock({ now }))
-        )
+      HtmlSubscription.onVisibility((visible) =>
+        AppMessage.ChangedVisibility({ visible })
       ),
+      // At once, then as each minute starts, so a clock on screen agrees with
+      // the device's. Started again when the page comes back: a phone stops
+      // the timers of a page in the background.
+      model.visible &&
+        Subscription.make("clock", null, () =>
+          Stream.concat(
+            Stream.fromEffect(Clock.currentTimeMillis),
+            Stream.fromEffectRepeat(
+              Clock.currentTimeMillis.pipe(
+                Effect.flatMap((now) =>
+                  Effect.sleep(MINUTE_MS - (now % MINUTE_MS))
+                ),
+                Effect.andThen(Clock.currentTimeMillis)
+              )
+            )
+          ).pipe(Stream.map((now) => AppMessage.TickedClock({ now })))
+        ),
       ...unreadIndicator(
         unreadOf(model, bootstrap),
         AsyncResult.isSuccess(bootstrap) &&
@@ -400,8 +428,8 @@ export const AppNoDeps = AppDef.make({
         Subscription.make("home-empty", firstApp.path, () =>
           Stream.make(AppMessage.FoundHomeEmpty({ path: firstApp.path }))
         ),
-      // Signed in: "/" or typing a letter or digit anywhere but a field opens
-      // the finder; not over a dialog, whose Back would then reopen it.
+      // Signed in: "/", ⌘K or Ctrl K, or typing a letter or digit anywhere but
+      // a field opens the finder; not over a dialog, whose Back would then reopen it.
       findOf(model.route) === undefined &&
         model.route.search.dialog === undefined &&
         AsyncResult.isSuccess(bootstrap) &&
@@ -409,13 +437,19 @@ export const AppNoDeps = AppDef.make({
         HtmlSubscription.onDocument(
           "keydown",
           ({ key, ctrl, meta, alt, editable, composing, modal }) =>
-            editable || composing || modal || ctrl || meta || alt
+            editable || composing || modal || alt
               ? undefined
-              : key === "/"
-                ? AppMessage.PressedSearchKey({ seed: "" })
-                : /^[\p{L}\p{N}]$/u.test(key)
-                  ? AppMessage.PressedSearchKey({ seed: key })
-                  : undefined,
+              : ctrl || meta
+                ? key.toLowerCase() === "k"
+                  ? AppMessage.PressedSearchKey({ seed: "" })
+                  : undefined
+                : inList()
+                  ? undefined
+                  : key === "/"
+                    ? AppMessage.PressedSearchKey({ seed: "" })
+                    : /^[\p{L}\p{N}]$/u.test(key)
+                      ? AppMessage.PressedSearchKey({ seed: key })
+                      : undefined,
           { preventDefault: true }
         ),
     ];
@@ -479,7 +513,7 @@ export const AppNoDeps = AppDef.make({
           entry: model.entry,
           workspaceName: boot.workspaceName,
           logoUrl: boot.workspaceLogoUrl,
-          signedIn: boot.user !== null,
+          userName: boot.user?.name ?? null,
         };
 
         if (publicRoutes.has(route._tag)) {
@@ -552,7 +586,7 @@ function signedIn(
       entry: model.entry,
       workspaceName: boot.workspaceName,
       logoUrl: boot.workspaceLogoUrl,
-      signedIn: true,
+      userName: user.name,
     });
   }
 
@@ -602,10 +636,10 @@ function signedIn(
   return h.div.class("signed-in").children(
     IslandLayout(h, {
       active: railActive(route),
-      path: pathOf(route),
+      page: `${pathOf(route)}?${new URLSearchParams(searchOf(route)).get("q") ?? ""}`,
       user,
       logoUrl: boot.workspaceLogoUrl,
-      admin: user.role === "admin" || user.permissions.length > 0,
+      admin: managesWorkspace(user),
       home:
         homeShown || firstApp === undefined
           ? { shown: true, href: "/" }

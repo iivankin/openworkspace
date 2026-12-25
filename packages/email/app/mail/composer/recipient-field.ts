@@ -115,6 +115,11 @@ const Input = Html.ref("RecipientInput", "input");
 
 const focusInput = HtmlCommand.focus(Input, () => Component.noop);
 
+/** The chips scroll in a box of their own: the last one, and the caret, stay in sight. */
+const showInput = HtmlCommand.scrollIntoView(Input, () => Component.noop, {
+  block: "nearest",
+});
+
 /**
  * The paste's place in the text: the input's selection, which the cancelled
  * paste left as it was, else the end.
@@ -155,6 +160,8 @@ export const RecipientField = Html.component({
      * else (the New message button) has focus.
      */
     autofocus: Schema.Boolean,
+    /** Its button just opened it: it takes focus as it mounts. */
+    focusOnMount: Schema.Boolean,
   }),
   model: Schema.Struct({
     focused: Schema.Boolean,
@@ -193,7 +200,9 @@ export const RecipientField = Html.component({
       focusPending: $.props.autofocus && $.props.disabled,
     };
 
-    return model;
+    return $.props.focusOnMount && !$.props.disabled
+      ? $.set(model).run(Command.skipOnRestore(focusInput))
+      : model;
   },
   onPropsChange: (props, previous) =>
     previous.disabled && !props.disabled
@@ -226,10 +235,12 @@ export const RecipientField = Html.component({
         return [normalized];
       });
 
-      return emit(
+      const added = emit(
         { recipients: [...value.recipients, ...next], input: "" },
         { ...model, invalid: false, highlighted: -1 }
       );
+
+      return model.focused ? added.run(showInput) : added;
     };
 
     const commit = () => {
@@ -433,7 +444,7 @@ export const RecipientField = Html.component({
           h.input
             .ref(Input)
             .id(`${id}-input`)
-            .class("cx-input")
+            .class("cx-input", value.input === "" && "is-empty")
             .attrs({
               type: "text",
               role: "combobox",

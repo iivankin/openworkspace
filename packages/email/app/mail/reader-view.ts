@@ -42,6 +42,7 @@ import type {
   MessageAttachment,
   MessageDetail,
 } from "../../shared/api/mail-schemas.ts";
+import { attachmentPreview } from "../../shared/attachment-preview.ts";
 import { baseSubject } from "../../shared/mail.ts";
 import type {} from "../slots.ts";
 import { MESSAGE_PAGE_SIZE } from "./api.ts";
@@ -53,9 +54,9 @@ import { DeliveryStatus } from "./delivery-status.ts";
 import { MailDialog } from "./dialog.ts";
 import { entryLabel } from "./extensions.ts";
 import {
+  fileKind,
   formatBytes,
   fullDate,
-  initials,
   listFormat,
   messageTime,
   orderedFolders,
@@ -72,6 +73,7 @@ import type {
   ReaderPropsType,
   TranslationEntry,
 } from "./reader-schema.ts";
+import { senderFace } from "./sender-face.ts";
 import { senderSafetyEntries, senderSafetyPanel } from "./sender-safety.ts";
 import {
   BROWSER_LANGUAGE,
@@ -395,7 +397,13 @@ function messageCards(h: H, mailboxId: string, message: MessageDetail) {
       h.div
         .key(`every-card-${card.id}`)
         .class("mx-card")
-        .children(card.view(h, target))
+        .children(
+          card.view(h, {
+            ...target,
+            receivedAt:
+              message.direction === "incoming" ? message.timelineAt : null,
+          })
+        )
     ),
   ];
 }
@@ -613,7 +621,7 @@ export function LoadingView(
           .class("mx-face")
           .style({ background: tint.background, color: tint.color })
           .attr("aria-hidden", "true")
-          .children(initials(name)),
+          .children(...senderFace(h, name, row.senderLogoUrl)),
         // Laid out as the loaded header is, so nothing moves when it comes.
         h.div.class("mx-msg-who").children(
           h.span.class("mx-who-line").children(
@@ -654,6 +662,7 @@ export function LoadingView(
         row
           ? h.h1
               .class("mx-subject")
+              .attr("dir", "auto")
               .children(baseSubject(row.subject) || "(no subject)")
           : h.div.class("mx-skel mx-skel-title"),
         Array.from({ length: older }, (_, index) =>
@@ -669,7 +678,7 @@ export function LoadingView(
  * that sent it for the sender's domain, mail from outside the organization,
  * and a first message from an address (unless a warning says more).
  */
-function SenderBadges(h: H, message: MessageDetail) {
+function SenderBadges(h: H, message: MessageDetail, shared: boolean) {
   const { security } = message;
   const own = message.direction === "outgoing";
 
@@ -680,7 +689,8 @@ function SenderBadges(h: H, message: MessageDetail) {
       .children(text);
 
   return [
-    own && badge("You", null, "is-own"),
+    // A shared mailbox's mail is from it: anyone who may send could have written it.
+    own && !shared && badge("You", null, "is-own"),
     security?.via &&
       badge(
         `via ${security.via}`,
@@ -872,7 +882,7 @@ export function MessageView(
     .class("mx-face")
     .style({ background: tint.background, color: tint.color })
     .attr("aria-hidden", "true")
-    .children(initials(name));
+    .children(...senderFace(h, name, message.senderLogoUrl));
 
   const files = message.attachments.filter(
     (file) =>
@@ -896,7 +906,10 @@ export function MessageView(
           .children(
             face,
             h.b(name),
-            h.span.class("mx-peek-text").children(message.preview),
+            h.span
+              .class("mx-peek-text")
+              .attr("dir", "auto")
+              .children(message.preview),
             files.length > 0 &&
               h.span
                 .class("mx-clip")
@@ -912,13 +925,16 @@ export function MessageView(
   const quoteText = message.quotedText;
   const { body } = options;
 
-  // The quote is part of the HTML document: the toggle folds it in place.
-  const quoteInBody = Boolean(
-    quoteText &&
-    !message.hasSeparateHtmlQuote &&
-    body?.format === "document" &&
-    body.hasHtmlQuote
-  );
+  // The HTML document holds the quote already. Where it's marked, the toggle
+  // folds it in place; otherwise, and in a forward, it stays in sight.
+  const quoteInBody =
+    body?.format === "document" && !message.hasSeparateHtmlQuote;
+
+  const quoteFolds =
+    quoteText !== null &&
+    quoteInBody &&
+    body.hasHtmlQuote &&
+    !/^\s*(?:fwd?|wg)\s*:/iu.test(message.subject);
 
   const showing = options.translation?.shown === true;
   const picking = options.menu === `language:${message.id}`;
@@ -983,7 +999,7 @@ export function MessageView(
                   : null
               )
             ),
-          SenderBadges(h, message)
+          SenderBadges(h, message, options.shared)
         ),
         h.button
           .class("mx-who-to")
@@ -1152,18 +1168,20 @@ export function MessageView(
             .onMount(
               ShowMessageHtml({
                 srcDoc: shownText ?? body.value,
-                hideQuote: quoteInBody && !options.quoteShown,
-                focusQuote: quoteInBody && options.focusQuote,
+                hideQuote: quoteFolds && !options.quoteShown,
+                focusQuote: quoteFolds && options.focusQuote,
               })
             )
         : h.div
             .class("mx-text")
+            .attr("dir", "auto")
             .attr(
               "lang",
               shownText === null ? undefined : options.translation?.language
             )
             .children(...linkedText(h, shownText ?? body.value)),
     quoteText &&
+      (quoteFolds || (body !== null && !quoteInBody)) &&
       h.button
         .class("mx-quote-toggle")
         .attrs({
@@ -1180,6 +1198,7 @@ export function MessageView(
       !quoteInBody &&
       h.blockquote
         .class("mx-text mx-quoted")
+        .attr("dir", "auto")
         .children(...linkedText(h, quoteText)),
     files.length > 0 &&
       h.ul
@@ -1191,13 +1210,7 @@ export function MessageView(
               .key(file.id)
               .class("mx-file")
               .children(
-                h.span
-                  .class("mx-file-kind")
-                  .children(
-                    (file.filename.split(".").pop() ?? "file")
-                      .slice(0, 4)
-                      .toUpperCase()
-                  ),
+                h.span.class("mx-file-kind").children(fileKind(file.filename)),
                 h.a
                   .class("mx-file-name")
                   .attrs({
@@ -1208,20 +1221,21 @@ export function MessageView(
                     h.b(file.filename),
                     h.small(formatBytes(file.size))
                   ),
-                h.button
-                  .class("mx-file-preview")
-                  .attrs({
-                    type: "button",
-                    "aria-label": `Preview ${file.filename}`,
-                  })
-                  .on(
-                    "click",
-                    ReaderMessage.ClickedPreviewAttachment({
-                      id: message.id,
-                      attachmentId: file.id,
+                attachmentPreview(file) !== null &&
+                  h.button
+                    .class("mx-file-preview")
+                    .attrs({
+                      type: "button",
+                      "aria-label": `Preview ${file.filename}`,
                     })
-                  )
-                  .children("Preview"),
+                    .on(
+                      "click",
+                      ReaderMessage.ClickedPreviewAttachment({
+                        id: message.id,
+                        attachmentId: file.id,
+                      })
+                    )
+                    .children("Preview"),
                 attachmentActions.length > 0 &&
                   ActionMenu(h, {
                     key: `attachment-${message.id}-${file.id}`,

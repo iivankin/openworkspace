@@ -4,9 +4,11 @@
  * `\n\n` before every block that isn't first (container blocks count, so a
  * list item gives `\n\n\n\n`), `\n` per hard break, links as
  * `label (href)` unless the label is the href, tables as tab-separated rows.
+ * Tiptap left out what list items start with; here they have "- " or "1. ".
  */
 import { Mark } from "../model/node.ts";
 import type { Fragment, Node, TextNode } from "../model/node.ts";
+import { isListName } from "../model/schema.ts";
 import type { SentAssets } from "./html.ts";
 
 export const LINKED_ATTACHMENT_TEXT_PREFIX = "openworkspace-attachment:";
@@ -45,15 +47,39 @@ export function sentAtomText(assets: SentAssets | null, clipboard = false) {
   }) satisfies AtomText;
 }
 
-export function plainText(doc: Node, atomText: AtomText) {
+/** `markers`: list items start with "- " or "1. ". */
+export function plainText(
+  doc: Node,
+  atomText: AtomText,
+  { markers = true }: { readonly markers?: boolean } = {}
+) {
   let label = "";
 
   const getText = (content: Fragment): string => {
     let text = "";
+    /** What a list item starts with, until its first words are written. */
+    let marker = "";
 
-    const walk = (fragment: Fragment, base: number) => {
+    const write = (value: string) => {
+      if (value === "") return;
+      text += marker + value;
+      marker = "";
+    };
+
+    const walk = (
+      fragment: Fragment,
+      base: number,
+      list?: { readonly node: Node; readonly indent: string }
+    ) => {
       fragment.forEach((node, offset, index) => {
         const pos = base + offset;
+
+        if (markers && node.type === "listItem" && list) {
+          marker =
+            list.node.type === "orderedList"
+              ? `${list.indent}${Number(list.node.attr("start") ?? 1) + index}. `
+              : `${list.indent}- `;
+        }
 
         if (node.isBlock && pos > 0) text += "\n\n";
 
@@ -76,7 +102,7 @@ export function plainText(doc: Node, atomText: AtomText) {
         }
 
         if (node.type === "composerAsset" || node.type === "storedImage") {
-          text += atomText(node);
+          write(atomText(node));
 
           return;
         }
@@ -87,7 +113,7 @@ export function plainText(doc: Node, atomText: AtomText) {
           const link = Mark.find(node.marks, "link");
 
           if (!link) {
-            text += value;
+            write(value);
 
             return;
           }
@@ -97,19 +123,28 @@ export function plainText(doc: Node, atomText: AtomText) {
           const next = fragment.maybeChild(index + 1);
 
           if (next?.isText && link.isInSet(next.marks)) {
-            text += value;
+            write(value);
 
             return;
           }
 
-          text +=
-            value + linkTargetSuffix(label, String(link.attrs.href ?? ""));
+          write(value + linkTargetSuffix(label, String(link.attrs.href ?? "")));
           label = "";
 
           return;
         }
 
-        walk(node.content, pos + 1);
+        if (isListName(node.type)) {
+          walk(node.content, pos + 1, {
+            node,
+            indent: list ? `${list.indent}  ` : "",
+          });
+          marker = "";
+
+          return;
+        }
+
+        walk(node.content, pos + 1, list);
       });
     };
 

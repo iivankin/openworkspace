@@ -385,7 +385,6 @@
 @media (max-width: 760px) {
   .signin {
     padding: 16px 12px;
-    align-items: start;
   }
   .signin-card {
     padding: 28px 20px 24px;

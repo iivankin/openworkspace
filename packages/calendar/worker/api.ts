@@ -1,4 +1,5 @@
 import {
+  AppPasswordError,
   can,
   createDb,
   deferWebhookTask,
@@ -13,29 +14,33 @@ import {
 import type { MountedApi } from "@open-workspace/core/module";
 import { users } from "@open-workspace/core/schema";
 import { apiFailure, CurrentUser } from "@open-workspace/core/shared/api";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { CalendarApi } from "../shared/api.ts";
 import {
+  CALENDAR_WRITE_SCOPE,
   EVENT_CREATED_EVENT,
   MANAGE_CALENDARS,
   MAX_RANGE_DAYS,
 } from "../shared/module.ts";
 import { isTimeZone } from "../shared/time.ts";
-import { calendarPeople, eraseCalendarData } from "./admin.ts";
+import { calendarPerson, eraseCalendarData } from "./admin.ts";
 import {
-  cancelBooking,
   bookingBase,
+  deleteType,
   listTypes,
+  ownHandle,
   publicType,
-  saveHandle,
+  saveTeamType,
   saveType,
   startBookingPages,
-  upcomingBookings,
-} from "./booking.ts";
+  teamBooking,
+  teamPagesOf,
+} from "./booking-types.ts";
+import { cancelBooking, upcomingBookings } from "./booking.ts";
 import {
   answerEvent,
   changeEvent,
@@ -44,26 +49,46 @@ import {
   removeEvent,
 } from "./events.ts";
 import type { Actor } from "./events.ts";
-import { exportCalendar, importIcs, startFeed, stopFeed } from "./feeds.ts";
-import { answerInvitation, invitationCard } from "./invitations.ts";
+import {
+  bringIcs,
+  exportCalendar,
+  importIcs,
+  startFeed,
+  stopFeed,
+} from "./feeds.ts";
+import {
+  answerInvitation,
+  invitationCard,
+  justArrived,
+} from "./invitations.ts";
 import { addMailEvent, mailEventCard } from "./mail-events.ts";
 import { mailInstalled, sendingMailboxes } from "./mail.ts";
-import { bookings, bookingTypes, calendars, preferences } from "./schema.ts";
+import { startProfile } from "./profile.ts";
+import { bookings, calendars, preferences } from "./schema.ts";
 import { expand } from "./series.ts";
 import {
   bookingLinks,
   busyBlocks,
   CalendarError,
+  calendarFor,
+  calendarsOf,
   createCalendar,
+  eventFor,
+  hideCalendar,
+  hostedBy,
   listCalendars,
   ownCalendar,
-  ownEvent,
   publicCalendar,
   publicOccurrence,
   seriesRows,
   rowsInRange,
   setUp,
 } from "./store.ts";
+import {
+  deleteTeamCalendar,
+  saveTeamCalendar,
+  teamCalendar,
+} from "./team-calendars.ts";
 
 /**
  * The calendar's handlers: thin, over store.ts, events.ts, booking.ts and
@@ -73,7 +98,7 @@ import {
 
 // The calendar's refusals, answered as `{ ok: false, error }` by `run`.
 translateErrors((error) =>
-  error instanceof CalendarError
+  error instanceof CalendarError || error instanceof AppPasswordError
     ? apiFailure(error.code, error.message)
     : undefined
 );
@@ -100,9 +125,71 @@ const publicPreferences = (prefs: typeof preferences.$inferSelect) => ({
   timeZone: prefs.timeZone,
   weekStart: prefs.weekStart,
   defaultCalendarId: prefs.defaultCalendarId,
-  handle: prefs.handle,
   mailEvents: mailInstalled() ? prefs.mailEvents : null,
 });
+
+/** Only for those given "Manage calendars". */
+const requireManageCalendars = Effect.gen(function* () {
+  const c = yield* WorkerRequest;
+
+  if (!can(c, MANAGE_CALENDARS)) {
+    return yield* fail(
+      "FORBIDDEN",
+      "You do not have permission to manage this"
+    );
+  }
+
+  return { env: c.env, db: createDb(c.env.DB) };
+});
+
+/** The same, for a person the caller may act on (an administrator only by one). */
+const requireManagePerson = (userId: string) =>
+  Effect.gen(function* () {
+    const admin = yield* requireManageCalendars;
+    const c = yield* WorkerRequest;
+
+    const refusal = yield* run(() => userTargetRefusal(c, admin.db, [userId]));
+
+    if (refusal) return yield* fail(refusal.code, refusal.message);
+
+    return admin;
+  });
+
+/** Whom a request may import for: the caller, or with "Manage calendars" anyone. */
+const importsTo = (actor: Actor, address: string | undefined) =>
+  Effect.gen(function* () {
+    const c = yield* WorkerRequest;
+    const wanted = address?.trim().toLowerCase();
+
+    const own = wanted === undefined || wanted === actor.email.toLowerCase();
+
+    const writes =
+      c.get("authKind") !== "oauth" ||
+      c.get("oauthScopes").includes(CALENDAR_WRITE_SCOPE);
+
+    if (own && writes) return actor.id;
+    const { db } = yield* requireManageCalendars;
+
+    const [person] = own
+      ? [actor]
+      : yield* run(() =>
+          db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(sql`lower(${users.email})`, wanted))
+        );
+
+    if (!person) {
+      return yield* fail(
+        "NOT_FOUND",
+        `${address ?? ""} isn't in the workspace`
+      );
+    }
+
+    yield* requireManagePerson(person.id);
+
+    return person.id;
+  });
 
 const CalendarsHandlers = HttpApiBuilder.group(
   CalendarApi,
@@ -145,26 +232,25 @@ const CalendarsHandlers = HttpApiBuilder.group(
           const { db, actor } = yield* context;
 
           const row = yield* run(async () => {
-            const owned = await ownCalendar(db, actor.id, params.id);
-            // Drizzle leaves out the fields that are undefined (not sent).
+            const { hidden, ...changes } = payload;
 
-            const changes = {
-              name: payload.name,
-              color: payload.color,
-              hidden: payload.hidden,
-            };
+            if (Object.values(changes).some((value) => value !== undefined)) {
+              await ownCalendar(db, actor.id, params.id);
 
-            if (Object.values(changes).every((value) => value === undefined)) {
-              return owned;
+              // Drizzle leaves out the fields that are undefined (not sent).
+              await db
+                .update(calendars)
+                .set(changes)
+                .where(eq(calendars.id, params.id));
             }
 
-            const [saved] = await db
-              .update(calendars)
-              .set(changes)
-              .where(eq(calendars.id, params.id))
-              .returning();
+            // Hiding is the person's own, also of a team's calendar.
+            if (hidden !== undefined) {
+              await calendarFor(db, actor.id, params.id);
+              await hideCalendar(db, actor.id, params.id, hidden);
+            }
 
-            return saved ?? owned;
+            return calendarFor(db, actor.id, params.id);
           });
 
           const prefs = yield* run(() => setUp(db, actor.id));
@@ -188,6 +274,14 @@ const CalendarsHandlers = HttpApiBuilder.group(
           const { env, actor } = yield* context;
 
           const url = yield* run(() => startFeed(env, actor.id, params.id));
+
+          return { ok: true as const, url };
+        })
+      )
+      .handle("startProfile", () =>
+        Effect.gen(function* () {
+          const { env, actor } = yield* context;
+          const url = yield* run(() => startProfile(env, actor.id));
 
           return { ok: true as const, url };
         })
@@ -228,6 +322,18 @@ const CalendarsHandlers = HttpApiBuilder.group(
           return { ok: true as const, ...result };
         })
       )
+      .handle("bring", ({ payload }) =>
+        Effect.gen(function* () {
+          const { db, actor } = yield* context;
+          const userId = yield* importsTo(actor, payload.person);
+
+          const result = yield* run(() =>
+            bringIcs(db, userId, payload.calendar, payload.ics)
+          );
+
+          return { ok: true as const, ...result };
+        })
+      )
       .handle("preferences", ({ payload }) =>
         Effect.gen(function* () {
           const { db, actor } = yield* context;
@@ -249,14 +355,6 @@ const CalendarsHandlers = HttpApiBuilder.group(
               await ownCalendar(db, actor.id, payload.defaultCalendarId);
             }
 
-            if (payload.handle !== undefined) {
-              await saveHandle(
-                db,
-                actor.id,
-                payload.handle === "" ? null : payload.handle
-              );
-            }
-
             // Drizzle leaves out the fields that are undefined (not sent).
             const changes = {
               timeZone: payload.timeZone,
@@ -266,7 +364,7 @@ const CalendarsHandlers = HttpApiBuilder.group(
               mailEvents: payload.mailEvents,
             };
 
-            // Only the handle (saved above), or nothing: no row update to make.
+            // Nothing sent: no row update to make.
             const [saved] = Object.values(changes).every(
               (value) => value === undefined
             )
@@ -308,7 +406,7 @@ const checkRange = (from: number, to: number) =>
     ? fail("BAD_REQUEST", `A range can be at most ${MAX_RANGE_DAYS} days`)
     : Effect.void;
 
-/** The person's events in a range, of their shown calendars. */
+/** The events in a range on the calendars the person shows. */
 async function occurrencesIn(
   db: ReturnType<typeof createDb>,
   userId: string,
@@ -318,14 +416,11 @@ async function occurrencesIn(
 ) {
   await setUp(db, userId);
 
-  const own = await db
-    .select({ id: calendars.id })
-    .from(calendars)
-    .where(and(eq(calendars.ownerUserId, userId), eq(calendars.hidden, false)));
+  const usable = await calendarsOf(db, userId);
 
   const rows = await rowsInRange(
     db,
-    own.map((row) => row.id),
+    usable.filter((row) => !row.hidden).map((row) => row.id),
     from,
     to
   );
@@ -373,7 +468,7 @@ const EventsHandlers = HttpApiBuilder.group(CalendarApi, "events", (handlers) =>
         const { db, actor } = yield* context;
 
         const event = yield* run(async () => {
-          const { event: row } = await ownEvent(db, actor.id, params.id);
+          const { event: row } = await eventFor(db, actor.id, params.id);
           const links = await bookingLinks(db, [row.id]);
 
           // A changed occurrence: keyed and ruled as its series has it.
@@ -562,7 +657,14 @@ const MailEventsHandlers = HttpApiBuilder.group(
 
           const event = yield* run(() => mailEventCard(env, actor, query));
 
-          return { ok: true as const, event };
+          return {
+            ok: true as const,
+            event,
+            arriving:
+              event === null &&
+              query.receivedAt !== undefined &&
+              justArrived(Date.parse(query.receivedAt)),
+          };
         })
       )
       .handle("add", ({ payload }) =>
@@ -578,74 +680,92 @@ const MailEventsHandlers = HttpApiBuilder.group(
       )
 );
 
-/** "Manage calendars", and, for one person, a person the caller may act on (an administrator only by one). */
-const requireManageCalendars = (userId: string | null) =>
-  Effect.gen(function* () {
-    const c = yield* WorkerRequest;
-
-    if (!can(c, MANAGE_CALENDARS)) {
-      return yield* fail(
-        "FORBIDDEN",
-        "You do not have permission to manage this"
-      );
-    }
-
-    if (userId === null) return;
-
-    const refusal = yield* run(() =>
-      userTargetRefusal(c, createDb(c.env.DB), [userId])
-    );
-
-    if (refusal) return yield* fail(refusal.code, refusal.message);
-  });
-
 const CalendarAdminHandlers = HttpApiBuilder.group(
   CalendarApi,
   "calendarAdmin",
   (handlers) =>
     handlers
-      .handle("people", () =>
+      .handle("team", ({ params }) =>
         Effect.gen(function* () {
-          yield* requireManageCalendars(null);
-          const c = yield* WorkerRequest;
-          const people = yield* run(() => calendarPeople(createDb(c.env.DB)));
+          const { db } = yield* requireManageCalendars;
+          const calendar = yield* run(() => teamCalendar(db, params.teamId));
 
-          return { ok: true as const, people };
+          return { ok: true as const, calendar };
         })
       )
-      .handle("handle", ({ params, payload }) =>
+      .handle("saveTeam", ({ params, payload }) =>
         Effect.gen(function* () {
-          yield* requireManageCalendars(params.userId);
-          const c = yield* WorkerRequest;
-          const db = createDb(c.env.DB);
-          const handle = payload.handle === "" ? null : payload.handle;
+          const { db } = yield* requireManageCalendars;
 
-          yield* run(async () => {
-            const [known] = await db
-              .select({ userId: preferences.userId })
-              .from(preferences)
-              .where(eq(preferences.userId, params.userId));
+          const calendar = yield* run(() =>
+            saveTeamCalendar(db, params.teamId, payload.color)
+          );
 
-            if (!known) {
-              throw new CalendarError(
-                "NOT_FOUND",
-                "This person hasn't opened the calendar"
-              );
-            }
+          return { ok: true as const, calendar };
+        })
+      )
+      .handle("deleteTeam", ({ params }) =>
+        Effect.gen(function* () {
+          const { db } = yield* requireManageCalendars;
+          yield* run(() => deleteTeamCalendar(db, params.teamId));
 
-            await saveHandle(db, params.userId, handle);
-          });
+          return { ok: true as const };
+        })
+      )
+      .handle("teamBooking", ({ params: { teamId } }) =>
+        Effect.gen(function* () {
+          const { env, db } = yield* requireManageCalendars;
+          const booking = yield* run(() => teamBooking(env, db, teamId));
 
-          return { ok: true as const, handle };
+          return { ok: true as const, ...booking };
+        })
+      )
+      .handle("createTeamType", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const { env } = yield* requireManageCalendars;
+
+          const type = yield* run(() =>
+            saveTeamType(env, params.teamId, null, payload)
+          );
+
+          return { ok: true as const, type };
+        })
+      )
+      .handle("updateTeamType", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const { env } = yield* requireManageCalendars;
+
+          const type = yield* run(() =>
+            saveTeamType(env, params.teamId, params.id, payload)
+          );
+
+          return { ok: true as const, type };
+        })
+      )
+      .handle("deleteTeamType", ({ params }) =>
+        Effect.gen(function* () {
+          const { db } = yield* requireManageCalendars;
+          yield* run(() =>
+            deleteType(db, { teamId: params.teamId }, params.id)
+          );
+
+          return { ok: true as const };
+        })
+      )
+      .handle("person", ({ params }) =>
+        Effect.gen(function* () {
+          const { db } = yield* requireManagePerson(params.userId);
+          const person = yield* run(() => calendarPerson(db, params.userId));
+
+          return { ok: true as const, person };
         })
       )
       .handle("erase", ({ params }) =>
         Effect.gen(function* () {
-          yield* requireManageCalendars(params.userId);
-          const c = yield* WorkerRequest;
+          const { env } = yield* requireManagePerson(params.userId);
 
           const cancelled = yield* run(() =>
-            eraseCalendarData(c.env, params.userId)
+            eraseCalendarData(env, params.userId)
           );
 
           return { ok: true as const, cancelled };
@@ -662,10 +782,14 @@ const BookingHandlers = HttpApiBuilder.group(
         Effect.gen(function* () {
           const { env, db, actor } = yield* context;
 
-          const { rows, handle } = yield* run(async () => {
-            await startBookingPages(db, actor, query.zone);
+          const { rows, teams, handle } = yield* run(async () => {
+            await startBookingPages(db, actor.id, query.zone);
 
-            return listTypes(db, actor.id);
+            return {
+              rows: await listTypes(db, { userId: actor.id }),
+              teams: await teamPagesOf(env, db, actor.id),
+              handle: await ownHandle(db, actor),
+            };
           });
 
           return {
@@ -673,6 +797,7 @@ const BookingHandlers = HttpApiBuilder.group(
             handle,
             base: bookingBase(env),
             types: rows.map((row) => publicType(row, bookingBase(env), handle)),
+            teams,
           };
         })
       )
@@ -682,7 +807,7 @@ const BookingHandlers = HttpApiBuilder.group(
 
           const row = yield* run(() => saveType(env, actor.id, null, payload));
 
-          const { handle } = yield* run(() => listTypes(db, actor.id));
+          const handle = yield* run(() => ownHandle(db, actor));
 
           return {
             ok: true as const,
@@ -698,7 +823,7 @@ const BookingHandlers = HttpApiBuilder.group(
             saveType(env, actor.id, params.id, payload)
           );
 
-          const { handle } = yield* run(() => listTypes(db, actor.id));
+          const handle = yield* run(() => ownHandle(db, actor));
 
           return {
             ok: true as const,
@@ -710,44 +835,7 @@ const BookingHandlers = HttpApiBuilder.group(
         Effect.gen(function* () {
           const { db, actor } = yield* context;
 
-          // Its bookings go with it, and their guests' links with them.
-          const [upcoming] = yield* run(() =>
-            db
-              .select({ id: bookings.id })
-              .from(bookings)
-              .where(
-                and(
-                  eq(bookings.typeId, params.id),
-                  eq(bookings.hostUserId, actor.id),
-                  eq(bookings.status, "confirmed"),
-                  gt(bookings.endAt, Date.now())
-                )
-              )
-              .limit(1)
-          );
-
-          if (upcoming) {
-            return yield* fail(
-              "CONFLICT",
-              "Guests have booked times on this page that haven't happened yet. Cancel or move them first, or turn the page off."
-            );
-          }
-
-          const deleted = yield* run(() =>
-            db
-              .delete(bookingTypes)
-              .where(
-                and(
-                  eq(bookingTypes.id, params.id),
-                  eq(bookingTypes.userId, actor.id)
-                )
-              )
-              .returning({ id: bookingTypes.id })
-          );
-
-          if (deleted.length === 0) {
-            return yield* fail("NOT_FOUND", "Booking page not found");
-          }
+          yield* run(() => deleteType(db, { userId: actor.id }, params.id));
 
           return { ok: true as const };
         })
@@ -779,15 +867,10 @@ const BookingHandlers = HttpApiBuilder.group(
             const [row] = await db
               .select({ id: bookings.id })
               .from(bookings)
-              .where(
-                and(
-                  eq(bookings.id, params.id),
-                  eq(bookings.hostUserId, actor.id)
-                )
-              );
+              .where(and(eq(bookings.id, params.id), hostedBy([actor.id])));
 
             if (!row) throw new CalendarError("NOT_FOUND", "Booking not found");
-            await cancelBooking(env, row.id, "host");
+            await cancelBooking(env, row.id, { host: actor.id });
           });
 
           return { ok: true as const };

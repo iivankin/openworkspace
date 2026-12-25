@@ -342,7 +342,7 @@
   padding: 4px 18px 18px;
   background: var(--tint);
 }
-.address-detail .facts {
+.address-detail > .facts {
   padding: 14px 0 0;
 }
 .address-detail .card3 {

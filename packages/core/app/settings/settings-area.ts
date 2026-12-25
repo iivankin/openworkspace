@@ -10,6 +10,7 @@ import {
 
 import "../styles/settings.css";
 
+import { managesWorkspace } from "../admin/sections.ts";
 import type { AreaContext, AreaView } from "../modules/area.ts";
 import type { ScreenContext } from "../modules/contract.ts";
 import { clientModules } from "../modules/registry.ts";
@@ -67,8 +68,7 @@ const coreLinks = [
 function settingsGroups(context: AreaContext) {
   const workspace = context.workspaceName ?? "Workspace";
 
-  const manages =
-    context.user.role === "admin" || context.user.permissions.length > 0;
+  const manages = managesWorkspace(context.user);
 
   const groups: readonly SectionGroup[] = [
     {

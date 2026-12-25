@@ -1,4 +1,5 @@
 import { Icon, linkedText } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -15,7 +16,8 @@ import {
   GetCalendars,
   GetMailEvent,
 } from "./api";
-import { dayOf, isoDay, toWall, whenText } from "./dates";
+import { dayOf, isoDay, setElsewhere, toWall, whenText } from "./dates";
+import { zoneText } from "./zones";
 
 const MailEventCardMessage = UiSchema.TaggedEnum({
   ClickedAdd: {},
@@ -25,7 +27,7 @@ const MailEventCardMessage = UiSchema.TaggedEnum({
 
 type Msg = typeof MailEventCardMessage.Type;
 
-const monthFormat = new Intl.DateTimeFormat(undefined, {
+const monthFormat = new Intl.DateTimeFormat(dateLocale, {
   timeZone: "UTC",
   month: "short",
 });
@@ -37,7 +39,11 @@ const monthFormat = new Intl.DateTimeFormat(undefined, {
  */
 export const MailEventCardNoDeps = Html.component({
   name: "MailEventCard",
-  props: Schema.Struct({ mailboxId: Schema.String, messageId: Schema.String }),
+  props: Schema.Struct({
+    mailboxId: Schema.String,
+    messageId: Schema.String,
+    receivedAt: Schema.NullOr(Schema.String),
+  }),
   model: Schema.Struct({
     adding: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
@@ -51,6 +57,7 @@ export const MailEventCardNoDeps = Html.component({
           mailboxId: props.mailboxId,
           messageId: props.messageId,
           zone: calendarsArgs.query.zone,
+          receivedAt: props.receivedAt ?? undefined,
         },
       }),
     },
@@ -135,12 +142,12 @@ function card(
         h.b.class("cal-invite-title").children(event.title),
         h.span.children(
           whenText(wall, event.allDay),
-          !event.allDay &&
-            timeZone !== event.timeZone &&
-            event.timeZone !== "UTC"
+          setElsewhere(event, timeZone)
             ? h.small
                 .class("cal-muted")
-                .children(` (your time; ${event.timeZone})`)
+                .children(
+                  ` (your time; set in ${zoneText(event.timeZone)} time)`
+                )
             : null
         ),
         event.location !== "" &&

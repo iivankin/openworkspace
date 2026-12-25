@@ -1,4 +1,5 @@
 import { Icon, linkedText } from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -7,6 +8,7 @@ import { AlertTriangle, CalendarDays, MapPin, Repeat, Users } from "lucide";
 
 import type { Invitation } from "../shared/api";
 import { CALENDAR_PATH } from "../shared/module";
+import { describeRule } from "../shared/rule-text";
 import {
   AnswerInvitation,
   CalendarClient,
@@ -15,8 +17,15 @@ import {
   calendarsArgs,
   GetInvitation,
 } from "./api";
-import { dayOf, formatTime, isoDay, toWall, whenText } from "./dates";
-import { describeRule } from "./repeat";
+import {
+  dayOf,
+  formatTime,
+  isoDay,
+  setElsewhere,
+  toWall,
+  whenText,
+} from "./dates";
+import { zoneText } from "./zones";
 
 const replyText = {
   ACCEPTED: "is going",
@@ -41,7 +50,7 @@ const InviteCardMessage = UiSchema.TaggedEnum({
 
 type Msg = typeof InviteCardMessage.Type;
 
-const monthFormat = new Intl.DateTimeFormat(undefined, {
+const monthFormat = new Intl.DateTimeFormat(dateLocale, {
   timeZone: "UTC",
   month: "short",
 });
@@ -135,11 +144,13 @@ function card(
       };
 
   const reply = invitation.method === "REPLY";
+  const proposal = invitation.method === "COUNTER";
 
   const from =
     invitation.organizer?.name ?? invitation.organizer?.address ?? null;
 
   const replier = invitation.attendees[0];
+  const guest = replier?.name ?? replier?.address ?? "A guest";
   const others = invitation.attendees.length;
 
   const href =
@@ -152,7 +163,10 @@ function card(
       "cal-invite",
       invitation.state === "cancelled" && "cal-invite-cancelled"
     )
-    .attr("aria-label", reply ? "Reply to an invitation" : "Invitation")
+    .attr(
+      "aria-label",
+      reply || proposal ? "Reply to an invitation" : "Invitation"
+    )
     .children(
       h.div
         .class("cal-invite-date")
@@ -165,12 +179,12 @@ function card(
         h.b.class("cal-invite-title").children(invitation.title),
         h.span.children(
           whenText(wall, invitation.allDay),
-          !invitation.allDay &&
-            timeZone !== invitation.timeZone &&
-            invitation.timeZone !== "UTC"
+          setElsewhere(invitation, timeZone)
             ? h.small
                 .class("cal-muted")
-                .children(` (your time; ${invitation.timeZone})`)
+                .children(
+                  ` (your time; set in ${zoneText(invitation.timeZone)} time)`
+                )
             : null
         ),
         invitation.rrule !== null &&
@@ -178,7 +192,10 @@ function card(
             .class("cal-invite-line")
             .children(
               Icon(h, Repeat),
-              describeRule({ ...invitation, rrule: invitation.rrule })
+              describeRule(
+                { ...invitation, rrule: invitation.rrule },
+                dateLocale
+              )
             ),
         invitation.location !== "" &&
           h.span
@@ -192,10 +209,12 @@ function card(
           .children(
             Icon(h, Users),
             reply
-              ? `${replier?.name ?? replier?.address ?? "A guest"} ${replyText[invitation.answer ?? "NEEDS-ACTION"]}`
-              : from === null
-                ? `${others} ${others === 1 ? "guest" : "guests"}`
-                : `From ${from}${others > 1 ? `, with ${others - 1} ${others === 2 ? "other" : "others"}` : ""}`
+              ? `${guest} ${replyText[invitation.answer ?? "NEEDS-ACTION"]}`
+              : proposal
+                ? `${guest} proposes this time`
+                : from === null
+                  ? `${others} ${others === 1 ? "guest" : "guests"}`
+                  : `From ${from}${others > 1 ? `, with ${others - 1} ${others === 2 ? "other" : "others"}` : ""}`
           ),
         invitation.conflicts.length > 0 &&
           h.span.class("cal-invite-line cal-invite-warn").children(
@@ -204,7 +223,7 @@ function card(
               .slice(0, 2)
               .map(
                 (item) =>
-                  `${item.title} (${formatTime(toWall(item.start, timeZone))})`
+                  `${item.title} (${item.allDay ? "all day" : formatTime(toWall(item.start, timeZone))})`
               )
               .join(
                 " and "
@@ -248,17 +267,23 @@ const notices: Record<
   Partial<Record<Invitation["state"], string>>
 > = {
   REQUEST: {
+    arriving: "It just came. Checking it against your calendar…",
     cancelled: "The organizer cancelled this event.",
     outdated: "A newer invitation replaced this one. Answer that one instead.",
   },
   CANCEL: {
-    cancelled: "The organizer cancelled this event. It's off your calendar.",
+    arriving: "Says the event is cancelled. Checking it against your calendar…",
+    cancelled: "The organizer cancelled this event.",
     outdated:
       "The organizer cancelled this event, then invited you again. Answer the newer invitation.",
     unverified:
       "Says the event is cancelled, but the sender couldn't be verified as its organizer, so your calendar keeps it.",
   },
+  COUNTER: {
+    open: "Your event hasn't moved. If the new time suits you, change it in your calendar, and its guests will be told.",
+  },
   REPLY: {
+    arriving: "It just came. Checking it against your calendar…",
     outdated:
       "This answer wasn't counted: it's to an older version of the event, or from someone who isn't a guest of it.",
     unverified:
@@ -266,8 +291,10 @@ const notices: Record<
   },
 };
 
-function notice(h: Html.H<Msg>, { method, state }: Invitation) {
-  const text = notices[method][state];
+function notice(h: Html.H<Msg>, { method, state, over }: Invitation) {
+  const text =
+    notices[method][state] ??
+    (method === "REQUEST" && over ? "This event is over." : undefined);
 
   return text === undefined
     ? null

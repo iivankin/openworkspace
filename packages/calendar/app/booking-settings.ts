@@ -1,10 +1,10 @@
 import {
   addToast,
   CopyButton,
-  DashedPrompt,
   EmptyState,
   Icon,
   keepLoaded,
+  FailedLoad,
   LoadFailed,
   LoadingRows,
   PageHeader,
@@ -15,23 +15,26 @@ import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Switch, ToastProvider } from "effect/ui/kit";
+import { ToastProvider } from "effect/ui/kit";
 import { CalendarClock, ExternalLink, Plus } from "lucide";
 
-import type { Booking, BookingType } from "../shared/api";
+import type { Booking, BookingType, SharedBookingType } from "../shared/api";
 import {
   CalendarClient,
   failureMessage,
   GetBookings,
   GetBookingTypes,
   GetCalendars,
+  ownOf,
   calendarsArgs,
   GetSenders,
   UpdateBookingType,
 } from "./api";
-import { BookingDialog, hoursText } from "./booking-dialogs";
-import { durationText, toWall, whenText } from "./dates";
-import { zoneText } from "./zones";
+import { BookingDialog } from "./booking-dialogs";
+import { bookingRows, pageFacts } from "./booking-rows";
+import { toWall, whenText } from "./dates";
+
+const BookingsFailed = FailedLoad("calendar/BookingsFailed", GetBookings);
 
 const RetryBookingPages = RefetchQuery(
   "calendar/RetryBookingPages",
@@ -134,12 +137,8 @@ export const BookingSettingsNoDeps = Html.component({
 
           return [
             linkCard(h, value.handle, value.base),
-            typesList(
-              h,
-              value.types,
-              value.handle !== null,
-              calendars?.preferences.timeZone ?? null
-            ),
+            typesList(h, value.types, calendars?.preferences.timeZone ?? null),
+            teamsList(h, value.teams, calendars?.preferences.timeZone ?? null),
             bookingsList(h, h.queries.bookings, timeZone, props.now),
             props.dialog !== null &&
               calendars !== null &&
@@ -148,17 +147,21 @@ export const BookingSettingsNoDeps = Html.component({
                 key: props.dialog,
                 props: {
                   dialog: props.dialog,
-                  types: value.types,
+                  owner: {
+                    kind: "person",
+                    types: value.types,
+                    calendars: ownOf(calendars.calendars),
+                    defaultCalendarId: calendars.preferences.defaultCalendarId,
+                    bookings: AsyncResult.isSuccess(h.queries.bookings)
+                      ? h.queries.bookings.value.bookings
+                      : [],
+                  },
                   handle: value.handle,
                   base: value.base,
-                  calendars: calendars.calendars,
-                  preferences: calendars.preferences,
+                  timeZone,
                   senders: AsyncResult.isSuccess(h.queries.senders)
                     ? h.queries.senders.value.senders
                     : null,
-                  bookings: AsyncResult.isSuccess(h.queries.bookings)
-                    ? h.queries.bookings.value.bookings
-                    : [],
                 },
               }),
           ];
@@ -168,20 +171,7 @@ export const BookingSettingsNoDeps = Html.component({
   },
 });
 
-function linkCard(h: Html.H<Msg>, handle: string | null, base: string) {
-  if (handle === null) {
-    return DashedPrompt(h, {
-      title: "Choose your link. ",
-      detail:
-        "People book you at an address with your name in it, which you can share anywhere.",
-      action: h.button
-        .class("btn btn-primary btn-sm")
-        .attr("type", "button")
-        .on("click", BookingSettingsMessage.ClickedOpen({ dialog: "handle" }))
-        .children("Choose a link"),
-    });
-  }
-
+function linkCard(h: Html.H<Msg>, handle: string, base: string) {
   const url = `${base}/${handle}`;
 
   return h.section.class("card3 cal-link-card").children(
@@ -199,12 +189,7 @@ function linkCard(h: Html.H<Msg>, handle: string | null, base: string) {
           rel: "noopener",
           "aria-label": "Open your booking page",
         })
-        .children(Icon(h, ExternalLink)),
-      h.button
-        .class("link")
-        .attr("type", "button")
-        .on("click", BookingSettingsMessage.ClickedOpen({ dialog: "handle" }))
-        .children("Change")
+        .children(Icon(h, ExternalLink))
     )
   );
 }
@@ -212,7 +197,6 @@ function linkCard(h: Html.H<Msg>, handle: string | null, base: string) {
 function typesList(
   h: Html.H<Msg>,
   types: readonly BookingType[],
-  hasHandle: boolean,
   /** The calendar's, once it's known. */
   timeZone: string | null
 ) {
@@ -234,86 +218,34 @@ function typesList(
               "Add one, such as a 30-minute intro call on weekdays from 9 to 5. Guests see only the times you're free.",
           })
         )
-      : h.ul
-          .class("group cal-rows")
-          .attr("aria-label", "Meetings people can book")
-          .children(
-            types.map((type) =>
-              h.li
-                .key(type.id)
-                .class("row")
-                .children(
-                  h.div.class("grow").children(
-                    h.b(type.title),
-                    h.small(
-                      [
-                        durationText(type.duration),
-                        // Hours of another zone than the calendar's say whose they are.
-                        timeZone === null || type.timeZone === timeZone
-                          ? hoursText(type.weekly)
-                          : `${hoursText(type.weekly)} (${zoneText(type.timeZone)})`,
-                        ...(type.enabled ? [] : ["Off"]),
-                      ].join(" · ")
-                    )
-                  ),
-                  h.div.class("row-trail").children(
-                    hasHandle &&
-                      type.url !== null &&
-                      CopyButton(h, {
-                        key: `copy-${type.id}`,
-                        props: {
-                          text: type.url,
-                          label: `Copy link to ${type.title}`,
-                        },
-                      }),
-                    h.button
-                      .class("link")
-                      .attrs({
-                        type: "button",
-                        "aria-label": `Edit ${type.title}`,
-                      })
-                      .on(
-                        "click",
-                        BookingSettingsMessage.ClickedOpen({
-                          dialog: `type:${type.id}`,
-                        })
-                      )
-                      .children("Edit"),
-                    h.button
-                      .class("link link-danger")
-                      .attrs({
-                        type: "button",
-                        "aria-label": `Delete ${type.title}`,
-                      })
-                      .on(
-                        "click",
-                        BookingSettingsMessage.ClickedOpen({
-                          dialog: `delete-type:${type.id}`,
-                        })
-                      )
-                      .children("Delete"),
-                    Switch(h, {
-                      props: { checked: type.enabled, disabled: false },
-                      onToggle: ({ checked }) =>
-                        BookingSettingsMessage.ToggledEnabled({
-                          id: type.id,
-                          enabled: checked,
-                        }),
-                      view: (parts) =>
-                        parts
-                          .root(
-                            h.button
-                              .class("switch switch-sm")
-                              .attr("aria-label", `Bookable: ${type.title}`)
-                          )
-                          .children(parts.thumb(h.span.class("thumb"))),
-                    })
-                  )
-                )
-            )
-          )
+      : bookingRows(h, {
+          label: "Meetings people can book",
+          types,
+          detail: (type) => pageFacts(type, timeZone),
+          actions: {
+            open: (dialog) => BookingSettingsMessage.ClickedOpen({ dialog }),
+            toggle: (id, enabled) =>
+              BookingSettingsMessage.ToggledEnabled({ id, enabled }),
+          },
+        })
   );
 }
+
+/** Their teams' pages, to share the links of. */
+const teamsList = (
+  h: Html.H<Msg>,
+  types: readonly SharedBookingType[],
+  timeZone: string | null
+) =>
+  types.length > 0 &&
+  h.div.children(
+    h.h2.class("subhead").children("Your teams' pages"),
+    bookingRows(h, {
+      label: "Your teams' pages",
+      types,
+      detail: (type) => [type.team, ...pageFacts(type, timeZone)],
+    })
+  );
 
 function bookingsList(
   h: Html.H<Msg>,
@@ -328,7 +260,11 @@ function bookingsList(
     h.h2.class("subhead").children("Coming up"),
     AsyncResult.match(result, {
       onInitial: () => LoadingRows(h, 2),
-      onFailure: () => LoadFailed(h, "what was booked"),
+      onFailure: () =>
+        BookingsFailed(h, {
+          key: "failed",
+          props: { what: "what was booked" },
+        }),
       onSuccess: ({ value }) => {
         const upcoming = value.bookings.filter((booking) => booking.end > now);
 

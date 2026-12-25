@@ -80,7 +80,9 @@ test("administrators see connected apps and can cut them off", () => {
       );
 
       yield* play.expect(people).toHaveText(/Sam Brooks/u);
-      yield* play.expect(inside(people, text("people.read"))).toExist();
+      yield* play
+        .expect(inside(people, text(scopes["people.read"].label)))
+        .toExist();
 
       const confirm = (name: string) =>
         play.click(inside(role("alertdialog"), role("button", { name })));

@@ -101,15 +101,6 @@ describe("the calendar without mail", () => {
   });
 
   it("takes bookings that email no one, and refuses a page that would", async () => {
-    expect(
-      (
-        await call(cookie, "/api/calendar/preferences", {
-          method: "PUT",
-          body: { handle: "admin" },
-        })
-      ).status
-    ).toBe(200);
-
     const mailed = await call(cookie, "/api/calendar/booking-types", {
       method: "POST",
       body: bookingType("mbx_nowhere"),

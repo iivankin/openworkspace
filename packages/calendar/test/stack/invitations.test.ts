@@ -100,12 +100,14 @@ const invitationRow = z.object({
 
 /**
  * Mail with a calendar file, as Email Routing hands it over, from `from`
- * with its DMARC verdict; the invitation the calendar kept from it.
+ * with its DMARC verdict.
  */
-async function deliver(
+async function send(
   from: string,
   calendar: string,
-  dmarc: "pass" | "fail" = "pass"
+  dmarc: "pass" | "fail" = "pass",
+  arrived = Date.UTC(2027, 2, 1, 10),
+  subject = "Invitation: Quarterly review"
 ) {
   const domain = required(from.split("@")[1], "an address has a domain");
   const id = `${crypto.randomUUID()}@${domain}`;
@@ -121,11 +123,11 @@ async function deliver(
     raw: [
       `Received: from mail.${domain} (192.0.2.10)`,
       `        by cloudflare-email.net (cloudflare) id ${crypto.randomUUID().slice(0, 12)}`,
-      `        for <${mailbox.address}>; Mon, 01 Mar 2027 10:00:00 +0000`,
+      `        for <${mailbox.address}>; ${new Date(arrived).toUTCString()}`,
       `Authentication-Results: mx.cloudflare.net; dmarc=${dmarc} header.from=${domain} policy.dmarc=reject; spf=${dmarc} smtp.mailfrom=${from}`,
       `From: <${from}>`,
       `To: ${mailbox.address}`,
-      "Subject: Invitation: Quarterly review",
+      `Subject: ${subject}`,
       `Message-ID: <${id}>`,
       "MIME-Version: 1.0",
       'Content-Type: multipart/mixed; boundary="b1"',
@@ -145,6 +147,11 @@ async function deliver(
   });
 
   expect(rejection).toBeUndefined();
+}
+
+/** `send`, and the invitation the calendar kept from it. */
+async function deliver(...[from, calendar, ...rest]: Parameters<typeof send>) {
+  await send(from, calendar, ...rest);
 
   const uid = required(
     /UID:(.+)/u.exec(calendar)?.[1],
@@ -197,8 +204,9 @@ type Card = {
   answer: string | null;
   eventId: string | null;
   canAnswer: boolean;
-  state: "open" | "outdated" | "cancelled" | "unverified";
-  conflicts: { title: string; start: number; end: number }[];
+  state: "arriving" | "open" | "outdated" | "cancelled" | "unverified";
+  over: boolean;
+  conflicts: { title: string; start: number; end: number; allDay: boolean }[];
 };
 
 const card = async (message: { mailboxId: string; messageId: string }) => {
@@ -221,6 +229,167 @@ beforeAll(async () => {
   cookie = await signIn();
   calendarId = await defaultCalendar(cookie);
   mailbox = await ownMailbox(cookie);
+});
+
+describe("a message the calendar hasn't taken in", () => {
+  const organizer = "dave@partner.example";
+
+  /** A cancellation, and an invitation, as they are before their event ran. */
+  const unread = async (arrived?: number) => {
+    const messages = [];
+
+    for (const method of ["CANCEL", "REQUEST"] as const) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one message after another
+      const message = await deliver(
+        organizer,
+        ics({
+          method,
+          uid: `${crypto.randomUUID()}@partner.example`,
+          organizer,
+          attendees: [{ address: mailbox.address }],
+        }),
+        "pass",
+        arrived
+      );
+
+      // oxlint-disable-next-line eslint/no-await-in-loop -- as above
+      await env.DB.prepare(
+        "DELETE FROM calendar_invitations WHERE message_id = ?"
+      )
+        .bind(message.messageId)
+        .run();
+
+      messages.push(message);
+    }
+
+    return Promise.all(messages.map(card));
+  };
+
+  it("says so while it has only just come", async () => {
+    expect(await unread(Date.now())).toMatchObject([
+      { method: "CANCEL", state: "arriving", canAnswer: false },
+      { method: "REQUEST", state: "arriving", canAnswer: false },
+    ]);
+  });
+
+  it("can be answered when it never will, as with imported mail", async () => {
+    expect(await unread()).toMatchObject([
+      { method: "CANCEL", state: "unverified", canAnswer: false },
+      { method: "REQUEST", state: "open", canAnswer: true },
+    ]);
+  });
+});
+
+describe("a file that isn't an invitation to answer", () => {
+  /** The card of a message the calendar keeps no invitation from, by its subject. */
+  const cardOf = async (subject: string) => {
+    const messageId = await eventually(async () => {
+      const { body } = await call<{
+        conversations: { subject: string; id: string }[];
+      }>(
+        cookie,
+        `/api/mail/conversations?mailboxId=${encodeURIComponent(mailbox.mailboxId)}&folder=inbox`
+      );
+
+      return body.conversations.find((item) => item.subject === subject)?.id;
+    }, `no message “${subject}”`);
+
+    const query = `mailboxId=${mailbox.mailboxId}&messageId=${messageId}`;
+
+    return {
+      invitation: await call<{ invitation: Card | null }>(
+        cookie,
+        `/api/calendar/invitations?${query}`
+      ),
+      appointment: await call<{ event: unknown }>(
+        cookie,
+        `/api/calendar/mail-events?${query}`
+      ),
+    };
+  };
+
+  const file = (method: string, ...lines: string[]) =>
+    [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      `METHOD:${method}`,
+      "BEGIN:VEVENT",
+      `UID:${crypto.randomUUID()}@partner.example`,
+      ...lines,
+      "SUMMARY:Contract talk",
+      `ORGANIZER:mailto:${mailbox.address}`,
+      "END:VEVENT",
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n");
+
+  it("says who proposes which time, and offers nothing to add", async () => {
+    await send(
+      "otto@partner.example",
+      file(
+        "COUNTER",
+        `DTSTART:${stamp(START)}`,
+        `DTEND:${stamp(START + HOUR)}`,
+        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:ina@partner.example",
+        "ATTENDEE;PARTSTAT=TENTATIVE;CN=Otto:mailto:otto@partner.example"
+      ),
+      "pass",
+      undefined,
+      "New Time Proposed: Contract talk"
+    );
+
+    const { invitation, appointment } = await cardOf(
+      "New Time Proposed: Contract talk"
+    );
+
+    expect(invitation.body.invitation).toMatchObject({
+      method: "COUNTER",
+      start: START,
+      canAnswer: false,
+      attendees: [{ name: "Otto" }, { address: "ina@partner.example" }],
+    });
+    expect(appointment.body.event).toBeNull();
+  });
+
+  it("says when an invitation can't be read", async () => {
+    await send(
+      "otto@partner.example",
+      file("REQUEST", "DTSTART;TZID=Mars/Olympus:20270310T100000"),
+      "pass",
+      undefined,
+      "Invitation from Mars"
+    );
+
+    const { invitation } = await cardOf("Invitation from Mars");
+    expect(invitation.status).toBe(400);
+  });
+});
+
+it("an invitation to an event that is over has nothing to answer", async () => {
+  const organizer = "erin@partner.example";
+
+  const past = (fields: Partial<Vevent>) =>
+    deliver(
+      organizer,
+      ics({
+        method: "REQUEST",
+        uid: `${crypto.randomUUID()}@partner.example`,
+        organizer,
+        start: Date.UTC(2025, 0, 6, 10),
+        attendees: [{ address: mailbox.address }],
+        ...fields,
+      })
+    );
+
+  expect(await card(await past({}))).toMatchObject({
+    over: true,
+    canAnswer: false,
+  });
+  // A series that began then goes on.
+  expect(await card(await past({ rrule: "FREQ=WEEKLY" }))).toMatchObject({
+    over: false,
+    canAnswer: true,
+  });
 });
 
 describe("an invitation someone sends", () => {
@@ -289,6 +458,9 @@ describe("an invitation someone sends", () => {
 
     expect(forged.applied).toBe(false);
     expect((await onCalendar()).map((event) => event.start)).toEqual([START]);
+    // The answer on the calendar is to the time it has there, not to this one.
+    expect(await card(forged)).toMatchObject({ answer: null, state: "open" });
+    expect(await card(request)).toMatchObject({ answer: "ACCEPTED" });
   });
 
   it("isn't cancelled by a forged cancellation, or by someone else's", async () => {
@@ -911,7 +1083,7 @@ describe("a series someone invites to", () => {
     const { conflicts } = await card(request);
 
     expect(conflicts).toEqual([
-      expect.objectContaining({ title: "Dentist", start: at }),
+      expect.objectContaining({ title: "Dentist", start: at, allDay: false }),
     ]);
   });
 

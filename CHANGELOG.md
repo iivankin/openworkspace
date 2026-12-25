@@ -15,6 +15,8 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   - guests invited by mail;
   - today's events on Home;
   - reminders as notifications.
+- Teams' calendars: turn one on from the team's page in Administration →
+  Teams, and everyone on the team sees it and can add and change its events.
 - Invitations in mail show a card above the message with Accept, Maybe and
   Decline, and the clashes with your day. A reply or cancellation changes
   an event only if the sender's domain passed DMARC and the sender is the
@@ -23,7 +25,9 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   - working hours, a break after each meeting, notice, horizon and a daily
     cap;
   - a guest can cancel or move a booking from their email;
-  - a time is booked once, even when two guests ask at the same moment.
+  - a time is booked once, even when two guests ask at the same moment;
+  - teams have their own at `/book/<team>`: each meeting goes to whoever is
+    free, shared out evenly, or takes everyone together.
 - Subscription links for phones and other calendars (without guests'
   addresses; they end when the person is disabled), `.ics` import checked
   as the app checks an event, and the calendar in the daily backup.
@@ -31,6 +35,9 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   Calendar, DAVx⁵, Thunderbird and other calendar apps. They sign in with an
   app password or with OAuth. If you change your answer to an invitation in
   the app, the answer goes to the organizer.
+  - Settings → Calendar makes a profile that adds the calendars to an
+    iPhone, iPad or Mac without typing a server or a password: scan the QR
+    code, or download it on the device.
   - Apps sync only what changed (sync tokens), including changes made in
     the web app or by mail.
   - Guests of events saved in an app are invited, updated and cancelled by
@@ -47,16 +54,22 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   app passwords on their page in People, and can revoke one.
 - `bun create @open-workspace` asks which modules to install: Mail and
   Calendar, both checked (`--modules email,calendar`, `email`, `calendar` or
-  `none`). Without Mail it skips the mail domains' checks and AI.
+  `none`). Without Mail it skips the mail domains' checks and AI. With the
+  calendar and an AI provider, it also asks whether the model may look for
+  appointments in incoming mail (`calendar.mail_events`; off with
+  `--no-mail-events`). `bun run update` updates the calendar too.
+- `bunx @open-workspace/create import calendar` brings calendars from `.ics`
+  files and Google Takeout, or everyone's from a Google Workspace (a service
+  account) or Microsoft 365 (an Entra app). Guests aren't emailed. Running it
+  again brings what changed there, and keeps what changed here since.
+  "Manage calendars" lets someone import for others. The setup wizard offers it
+  after a deploy.
 - The calendar works without mail (`modules: [Calendar()]`): events,
   reminders, booking pages, subscription links and CalDAV, without guests or
   booking emails. Modules use another module's Worker functions when it's
   installed through `moduleServices` (mail offers its own as
   `moduleServices("email")`), and a handler for an uninstalled module's
-  events no longer fails the deploy. With the calendar
-  and an AI provider, it also asks whether the model may look for
-  appointments in incoming mail (`calendar.mail_events`; off with
-  `--no-mail-events`). `bun run update` updates the calendar too.
+  events no longer fails the deploy.
 - A module whose AI feature name `ai.features` can't take fails the deploy
   with its name, instead of offering a feature no one can turn on.
 - Modules can put a card above every message (`email.everyMessageCards`),
@@ -80,6 +93,146 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
   conversation of its own, as a private answer to a group does.
 - On a phone, fields for addresses, links and handles no longer capitalize or
   "correct" what you type, and show the keyboard with `@`.
+- A sorting rule that can't be saved yet takes you to the field to fix. On a
+  phone it could be above the screen, and the button seemed to do nothing.
+- On a phone, the tab bar no longer covers a page's form while you type.
+- After Back and a reload, mail stopped showing new messages until the next
+  reload.
+- A reply opened from the top of a long conversation comes into view, and
+  typing in it brings its text back. Cc, Bcc and Reply-to take focus as they
+  open; a forward starts in To.
+- On a phone, a new message to many people keeps room for its text.
+- "Insert signature" puts it on a line of its own, and only once.
+- Another folder's list starts at its top, and the mouse wheel scrolls the
+  folder strip.
+- Back closes Block, Unsubscribe, "Filter messages like this" and
+  Administration → Blocked senders' dialog.
+- Escape while renaming a folder cancels the rename, not the whole dialog.
+- Dialogs open on their first field, not on the close button, and long titles
+  wrap.
+- Forms in Administration name the field to fix: a team's taken handle, an
+  app's redirect URLs and origins, an address that can't be created, and
+  forwards the server would refuse.
+- A date or time that can't be read is asked for again. The old one used to be
+  saved instead.
+- "/" typed in an open list no longer opens search.
+- Escape, a click outside or × no longer drop what you wrote in an auto-reply,
+  a signature, a rule made from a message, an event or a booking page: they
+  ask first. Cancel still closes at once.
+- A single sign-on app's Edit dialog changes only its own fields; it used to
+  drop or save what you had changed under Access or Advanced. Saving with a
+  mistake on another tab opens that tab.
+- Settings → Connected apps also lists the apps an administrator added.
+- Signing in from an app that is unknown or turned off shows a page saying so,
+  not raw text.
+- A logo that isn't square shows whole, not stretched.
+- On an iPhone, a short settings page no longer scrolls away into an empty
+  screen, and mail search results open at their top.
+- The time and "today" are right as soon as the app comes back from the
+  background. They could stay hours behind for up to a minute.
+- A message whose sending fails after you left it stays in Drafts. After a
+  failed send, the composer keeps the error and the focus, and ⌘/Ctrl + Enter
+  sends again.
+- A file dropped on a message's text is attached once, not twice.
+- Mail you archived doesn't come back when the list fails to refresh, a failed
+  bulk action keeps your selection, and the previous folder's mail can't be
+  opened or deleted while another folder loads.
+- A conversation that couldn't be opened has a "Try again" button.
+- A quote from Outlook folds like others, instead of showing twice.
+- Previews of HTML-only mail read as text: no capitals, no link addresses.
+  Hebrew and Arabic mail reads from the right.
+- Lists pasted from Word stay lists.
+- Someone with several mailboxes of their own sees their addresses, not "Me"
+  twice.
+- People managers see an administrator's addresses without buttons the server
+  refuses.
+- Back on "Discard this draft?" closes only the question.
+- A time typed with a dot ("9.15") is read.
+- Senders' logos (BIMI) show again in the list and in messages. The rewritten
+  mail app had lost them.
+- Dates and times follow the device's language settings for the week's first
+  day and the 24-hour clock. "5/6/27", "5/6" and "May 6" typed into a date
+  are read.
+- Returning to a reply right after leaving it opens what you typed last. It
+  could open an older copy that then couldn't be saved or sent.
+- Changing a message's sender changes its signature too, unless you edited
+  it. The sender can be changed again after you remove an attached file.
+- A shared inbox no longer marks a colleague's answer "You".
+- With the keyboard, focus stays in the reading pane after Next, Previous,
+  sending a reply and Undo, and on Save buttons in Administration.
+- The PDF preview no longer turns the app's fields dark on a computer in dark
+  mode.
+- A single sign-on app you have no team for shows a page saying so, not raw
+  text.
+- A recovery link works in a browser that is still signed in, and says whom it
+  signs out. An invitation opened there says it's for a new account.
+- Some screens' own layout was lost to the app's base styles: a permission
+  request, sign-in on a phone, and lists in Administration.
+- Losing a shared mailbox while you read or write in it says so. It used to
+  switch to another mailbox without a word.
+- Everything in Settings and Administration that couldn't be loaded has a
+  Retry button.
+- "New webhook" and "New team" ask before dropping what you typed.
+- Search results show the words that matched, and Sent shows whom you wrote to
+  with their colour.
+- Enter in a message's subject moves to its text.
+- Minimized messages fit side by side, and notices no longer cover the
+  composer.
+- Tables sent from the composer keep their borders in other mail apps.
+- Initials no longer show half of an emoji.
+- A phone held sideways shows the top of a dialog, and a field at its end stays
+  above the keyboard.
+- Someone whose only extra permission is "Import mail" no longer sees an
+  Administration icon that leads to Home.
+- On a tablet, dialogs, search and the composer stay above the keyboard, and a
+  reply's text stays in view.
+- Sent mail keeps its blank lines and repeated spaces in other mail apps, and
+  Hebrew and Arabic paragraphs read from the right.
+- Removing a file from a message returns focus to its text, and forwarding
+  more than 10 files says at once how many to remove.
+- Selected mail that has left the list is no longer counted or acted on.
+- A conversation stays open in Inbox when its folder is deleted.
+- A message without text says so, and the unnamed files of a delivery report
+  get names that open.
+- Team managers are offered only the people they may manage.
+- Settings → Sessions lists this device first, and its question names the
+  session you revoke.
+- A team's handle made from an accented name keeps its letters.
+- A phone held sideways has room to write: the composer's fields were a thin
+  strip above the keyboard, and the side icons scrolled the whole page.
+- The list names the people in a conversation after you reply to them, not
+  only you.
+- "Add attachments" opens the file picker at once when files can come only
+  from your device.
+- Times in the calendar's Agenda no longer break in the middle on a phone.
+- Turning on notifications says so when the browser's notification service
+  doesn't answer. It used to wait forever.
+- An all-day event given a time keeps it in your time zone. It was kept in
+  UTC, so a repeating one moved by an hour when clocks changed.
+- Invitations from Outlook show their card in every Windows time zone, and with
+  a custom one. An invitation that can't be read says so.
+- Events that repeat on the last weekday of the month can be accepted and
+  imported.
+- When a guest proposes another time, the message says who and which. It
+  offered to add a second event.
+- Descriptions from Google and Outlook show as text, not as HTML, and an
+  event's web address is kept.
+- Time zones are found by their current names, such as Kyiv and Kolkata, and a
+  new event names the calendar's zone when your device is in another.
+- Mail about an event in another year gives the year.
+- A cancelled booking offers another time.
+- A reply stays in view while you write it when a new message comes in above.
+- Forwarded newsletters leave out text their sender had hidden, and tables keep
+  their lines.
+- Lists keep their numbers and bullets in a message's plain-text version, and
+  automatic replies lose the gaps in theirs.
+- Pictures you send are no wider than the message.
+- Minimized messages no longer cover the account button or "New message".
+- A single sign-on link opened twice or too late shows a page that says so.
+- App passwords go on working when an administrator changes a person's primary
+  address.
+- The field you type in has a blue border again.
+- Ctrl K and ⌘K open search.
 
 ## 0.10.4 — 2026-12-19
 

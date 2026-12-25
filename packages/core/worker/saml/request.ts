@@ -9,7 +9,7 @@ import {
 } from "../../shared/saml";
 import { isValidXmlCharacters } from "../../shared/sso-fields";
 import { SAML_CLOCK_SKEW_MS } from "./constants";
-import { SamlError, SamlStatusError } from "./errors";
+import { SamlAddressMismatch, SamlError, SamlStatusError } from "./errors";
 import { childElements, parseXmlDocument } from "./xml";
 import type { XmlElement } from "./xml";
 
@@ -396,7 +396,7 @@ export function validateAuthnRequestForApplication(
   }
 
   if (request.acsUrl && request.acsUrl !== application.acsUrl) {
-    throw new SamlError(
+    throw new SamlAddressMismatch(
       "AuthnRequest ACS URL is not registered for this application"
     );
   }

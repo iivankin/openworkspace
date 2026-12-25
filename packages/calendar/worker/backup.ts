@@ -3,8 +3,8 @@ import type {
   BackupSnapshot,
   Database,
 } from "@open-workspace/core/module";
-import { createDb } from "@open-workspace/core/module";
-import { users } from "@open-workspace/core/schema";
+import { createDb, inJsonList } from "@open-workspace/core/module";
+import { teams, users } from "@open-workspace/core/schema";
 import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -16,19 +16,25 @@ import {
   MAX_LOCATION,
   MAX_TITLE,
 } from "../shared/module.ts";
+import { isTimeZone } from "../shared/time.ts";
+import type { PageOwner } from "./booking-types.ts";
 import {
+  bookingHandles,
   bookings,
   bookingTypes,
   calendars,
   events,
+  hiddenCalendars,
+  hostings,
   preferences,
 } from "./schema.ts";
 
 /**
- * The calendar in the daily backup: each person's preferences, calendars,
- * events, booking pages and bookings, a folder each. Lines name their
- * person by email, which core's restore brings back first, so they land
- * with whoever has that address here. The folders sort in the order they
+ * The calendar in the daily backup: each person's and each team's
+ * calendars, events, booking pages, bookings and booking links, and each
+ * person's preferences and what they hid, a folder each. Lines name their person by email and their team
+ * by handle, which core's restore brings back first, so they land with
+ * whoever has them here. The folders sort in the order they
  * restore in: a calendar before its events, a booking page before its
  * bookings. What mail sends (invitations) and the reminders' bookkeeping
  * aren't kept: they're made again.
@@ -42,6 +48,8 @@ const stages = [
   "2-events",
   "3-booking-types",
   "4-bookings",
+  "5-hidden",
+  "6-booking-links",
 ] as const;
 
 type Stage = (typeof stages)[number];
@@ -84,18 +92,19 @@ async function exportPreferences(db: Database, after: string) {
 
 async function exportCalendars(db: Database, after: string) {
   const rows = await db
-    .select({ row: calendars, email: users.email })
+    .select({ row: calendars, email: users.email, team: teams.slug })
     .from(calendars)
-    .innerJoin(users, eq(users.id, calendars.ownerUserId))
+    .leftJoin(users, eq(users.id, calendars.ownerUserId))
+    .leftJoin(teams, eq(teams.id, calendars.teamId))
     .where(gt(calendars.id, after))
     .orderBy(asc(calendars.id))
     .limit(BATCH);
 
   return {
-    lines: rows.map(({ row, email }) => {
-      const { ownerUserId: _owner, ...rest } = row;
+    lines: rows.map(({ row, email, team }) => {
+      const { ownerUserId: _owner, teamId: _team, ...rest } = row;
 
-      return { ...rest, email };
+      return { ...rest, email, team };
     }),
     ids: rows.map(({ row }) => row),
   };
@@ -112,20 +121,43 @@ async function exportEvents(db: Database, after: string) {
   return { lines: rows, ids: rows };
 }
 
+/** People's emails, for rows that list several people by id. */
+async function emailsOf(db: Database, userIds: readonly string[]) {
+  if (userIds.length === 0) return new Map<string, string>();
+
+  const rows = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(inJsonList(users.id, userIds));
+
+  return new Map(rows.map((row) => [row.id, row.email]));
+}
+
 async function exportTypes(db: Database, after: string) {
   const rows = await db
-    .select({ row: bookingTypes, email: users.email })
+    .select({ row: bookingTypes, email: users.email, team: teams.slug })
     .from(bookingTypes)
-    .innerJoin(users, eq(users.id, bookingTypes.userId))
+    .leftJoin(users, eq(users.id, bookingTypes.userId))
+    .leftJoin(teams, eq(teams.id, bookingTypes.teamId))
     .where(gt(bookingTypes.id, after))
     .orderBy(asc(bookingTypes.id))
     .limit(BATCH);
 
-  return {
-    lines: rows.map(({ row, email }) => {
-      const { userId: _userId, ...rest } = row;
+  const emails = await emailsOf(
+    db,
+    rows.flatMap(({ row }) => row.hostIds ?? [])
+  );
 
-      return { ...rest, email };
+  return {
+    lines: rows.map(({ row, email, team }) => {
+      const { userId: _userId, teamId: _teamId, hostIds, ...rest } = row;
+
+      return {
+        ...rest,
+        email,
+        team,
+        hosts: hostIds && hostIds.flatMap((host) => emails.get(host) ?? []),
+      };
     }),
     ids: rows.map(({ row }) => row),
   };
@@ -140,13 +172,64 @@ async function exportBookings(db: Database, after: string) {
     .orderBy(asc(bookings.id))
     .limit(BATCH);
 
+  const emails = await emailsOf(
+    db,
+    rows.flatMap(({ row }) => row.coHostIds)
+  );
+
   return {
     lines: rows.map(({ row, email }) => {
-      const { hostUserId: _host, ...rest } = row;
+      const { hostUserId: _host, coHostIds, ...rest } = row;
 
-      return { ...rest, email };
+      return {
+        ...rest,
+        email,
+        coHosts: coHostIds.flatMap((host) => emails.get(host) ?? []),
+      };
     }),
     ids: rows.map(({ row }) => row),
+  };
+}
+
+async function exportHidden(db: Database, after: string) {
+  // One place in the order for a row of two ids.
+  const place = sql<string>`${hiddenCalendars.userId} || ':' || ${hiddenCalendars.calendarId}`;
+
+  const rows = await db
+    .select({
+      id: place,
+      calendarId: hiddenCalendars.calendarId,
+      email: users.email,
+    })
+    .from(hiddenCalendars)
+    .innerJoin(users, eq(users.id, hiddenCalendars.userId))
+    .where(gt(place, after))
+    .orderBy(asc(place))
+    .limit(BATCH);
+
+  return {
+    lines: rows.map(({ calendarId, email }) => ({ calendarId, email })),
+    ids: rows,
+  };
+}
+
+async function exportLinks(db: Database, after: string) {
+  const rows = await db
+    .select({
+      id: bookingHandles.handle,
+      email: users.email,
+      team: teams.slug,
+    })
+    .from(bookingHandles)
+    .leftJoin(users, eq(users.id, bookingHandles.userId))
+    .leftJoin(teams, eq(teams.id, bookingHandles.teamId))
+    .where(gt(bookingHandles.handle, after))
+    .orderBy(asc(bookingHandles.handle))
+    .limit(BATCH);
+
+  return {
+    lines: rows.map(({ id: handle, email, team }) => ({ handle, email, team })),
+    ids: rows,
   };
 }
 
@@ -156,6 +239,8 @@ const exporters = {
   "2-events": exportEvents,
   "3-booking-types": exportTypes,
   "4-bookings": exportBookings,
+  "5-hidden": exportHidden,
+  "6-booking-links": exportLinks,
 } satisfies Record<
   Stage,
   (
@@ -191,7 +276,13 @@ const personFields = z.object({
   name: z.string().max(200).nullable(),
 });
 
-/** Each folder's lines, as the export writes them: the row, with its person's email for their id. */
+/** Whose a line is: a person's, or a team's by its handle. */
+const whose = {
+  email: email.nullable(),
+  team: z.string().min(1).max(200).nullable(),
+};
+
+/** Each folder's lines, as the export writes them: the row, with its person's email (or team's handle) for their id. */
 const lines = {
   "0-preferences": z.object({
     email,
@@ -199,7 +290,6 @@ const lines = {
     timeZoneSet: z.boolean(),
     weekStart: z.enum(["monday", "sunday"]),
     defaultCalendarId: id.nullable(),
-    handle: z.string().max(40).nullable(),
     bookingSecret: z.string().max(200).nullable(),
     // Not in backups made before messages offered their appointments.
     mailEvents: z.boolean().default(true),
@@ -208,15 +298,13 @@ const lines = {
     bookingStarted: z.boolean().default(true),
   }),
   "1-calendars": z.object({
-    email,
+    ...whose,
     id,
-    name: z.string().max(80),
+    name: z.string().max(80).nullable(),
     color: z.string().max(10),
-    hidden: z.boolean(),
     position: int,
     feedTokenHash: z.string().max(200).nullable(),
-    // Not in backups made before CalDAV apps could make calendars.
-    davName: z.string().max(100).nullable().default(null),
+    davName: z.string().max(100).nullable(),
     createdAt: int,
   }),
   "2-events": z.object({
@@ -250,7 +338,10 @@ const lines = {
     updatedAt: int,
   }),
   "3-booking-types": z.object({
-    email,
+    ...whose,
+    hosting: z.enum(hostings).nullable(),
+    /** A team's chosen hosts, by email; null for everyone on it. */
+    hosts: z.array(email).nullable(),
     id,
     slug: z.string().min(1).max(40),
     title: z.string().max(MAX_TITLE),
@@ -266,24 +357,31 @@ const lines = {
     weekly: z.array(hours),
     overrides: z.record(z.string(), hours),
     timeZone: z.string().max(100),
-    calendarId: id,
+    calendarId: id.nullable(),
     mailboxId: id.nullable(),
     enabled: z.boolean(),
     createdAt: int,
   }),
   "4-bookings": z.object({
     email,
+    coHosts: z.array(email),
     id,
     typeId: id,
     eventId: id.nullable(),
     guestName: z.string().max(120),
     guestEmail: z.string().max(320),
+    guestTimeZone: z.string().refine(isTimeZone).nullable().default(null),
     notes: z.string().max(2000),
     startAt: int,
     endAt: int,
     status: z.enum(["confirmed", "cancelled"]),
     moves: int.default(0),
     createdAt: int,
+  }),
+  "5-hidden": z.object({ email, calendarId: id }),
+  "6-booking-links": z.object({
+    ...whose,
+    handle: z.string().min(1).max(40),
   }),
 } satisfies Record<Stage, z.ZodType>;
 
@@ -298,6 +396,36 @@ async function personOf(db: Database, address: string) {
   return person?.id ?? null;
 }
 
+/** The person or team a line names; null when they aren't here. */
+async function ownerFor(
+  db: Database,
+  line: { email: string | null; team: string | null }
+) {
+  if (line.team !== null) {
+    const [team] = await db
+      .select({ id: teams.id })
+      .from(teams)
+      .where(eq(teams.slug, line.team));
+
+    const owner: PageOwner | null = team ? { teamId: team.id } : null;
+
+    return owner;
+  }
+
+  const userId = line.email === null ? null : await personOf(db, line.email);
+
+  const owner: PageOwner | null = userId === null ? null : { userId };
+
+  return owner;
+}
+
+/** The people of some emails who are here. */
+async function peopleOf(db: Database, emails: readonly string[]) {
+  const found = await Promise.all(emails.map((item) => personOf(db, item)));
+
+  return found.filter((person) => person !== null);
+}
+
 const skipped = (reason: string) => ({ status: "skipped", reason }) as const;
 
 const outcome = (added: readonly unknown[]) =>
@@ -305,27 +433,15 @@ const outcome = (added: readonly unknown[]) =>
 
 const noPerson = skipped("no such person here");
 
+const noOwner = skipped("no such person or team here");
+
 async function restorePreferences(db: Database, line: LineOf<"0-preferences">) {
   const { email: address, ...row } = line;
   const userId = await personOf(db, address);
 
   if (userId === null) return noPerson;
 
-  // A handle someone else took here since stays theirs.
-  const [taken] =
-    row.handle === null
-      ? []
-      : await db
-          .select({ userId: preferences.userId })
-          .from(preferences)
-          .where(
-            and(
-              eq(preferences.handle, row.handle),
-              ne(preferences.userId, userId)
-            )
-          );
-
-  const values = { ...row, handle: taken ? null : row.handle, userId };
+  const values = { ...row, userId };
 
   const [existing] = await db
     .select()
@@ -343,8 +459,7 @@ async function restorePreferences(db: Database, line: LineOf<"0-preferences">) {
   }
 
   // Made when the person opened the calendar before the restore: what
-  // they haven't set comes back, so their booking links and manage links
-  // work again, and a default calendar with nothing on it gives way.
+  // they haven't set comes back, so their guests' links work again, and a default calendar with nothing on it gives way.
   const [used] =
     existing.defaultCalendarId === null
       ? []
@@ -355,7 +470,6 @@ async function restorePreferences(db: Database, line: LineOf<"0-preferences">) {
           .limit(1);
 
   const changes = {
-    handle: existing.handle ?? values.handle,
     bookingSecret: existing.bookingSecret ?? values.bookingSecret,
     timeZone: existing.timeZoneSet ? existing.timeZone : values.timeZone,
     timeZoneSet: existing.timeZoneSet || values.timeZoneSet,
@@ -365,7 +479,6 @@ async function restorePreferences(db: Database, line: LineOf<"0-preferences">) {
   };
 
   const same =
-    changes.handle === existing.handle &&
     changes.bookingSecret === existing.bookingSecret &&
     changes.timeZone === existing.timeZone &&
     changes.timeZoneSet === existing.timeZoneSet &&
@@ -381,15 +494,43 @@ async function restorePreferences(db: Database, line: LineOf<"0-preferences">) {
 }
 
 async function restoreCalendar(db: Database, line: LineOf<"1-calendars">) {
-  const { email: address, ...row } = line;
-  const userId = await personOf(db, address);
+  const { email: _email, team: _team, ...row } = line;
+  const owner = await ownerFor(db, line);
 
-  if (userId === null) return noPerson;
+  if (owner === null) return noOwner;
+
+  if ("teamId" in owner) return restoreTeamCalendar(db, owner.teamId, row);
 
   return outcome(
     await db
       .insert(calendars)
-      .values({ ...row, ownerUserId: userId })
+      .values({ ...row, ownerUserId: owner.userId })
+      .onConflictDoNothing()
+      .returning({ id: calendars.id })
+  );
+}
+
+async function restoreTeamCalendar(
+  db: Database,
+  teamId: string,
+  row: Omit<LineOf<"1-calendars">, "email" | "team">
+) {
+  // Turned on here before the restore, with nothing on it: the one the
+  // backup's events are on takes its place.
+  await db
+    .delete(calendars)
+    .where(
+      and(
+        eq(calendars.teamId, teamId),
+        ne(calendars.id, row.id),
+        sql`NOT EXISTS (SELECT 1 FROM ${events} WHERE ${events.calendarId} = ${calendars.id})`
+      )
+    );
+
+  return outcome(
+    await db
+      .insert(calendars)
+      .values({ ...row, teamId })
       .onConflictDoNothing()
       .returning({ id: calendars.id })
   );
@@ -413,31 +554,42 @@ async function restoreEvent(db: Database, line: LineOf<"2-events">) {
 }
 
 async function restoreType(db: Database, line: LineOf<"3-booking-types">) {
-  const { email: address, ...row } = line;
-  const userId = await personOf(db, address);
+  const { email: _email, team: _team, hosts, ...row } = line;
+  const owner = await ownerFor(db, line);
 
-  if (userId === null) return noPerson;
+  if (owner === null) return noOwner;
 
-  const [calendar] = await db
-    .select({ id: calendars.id })
-    .from(calendars)
-    .where(
-      and(eq(calendars.id, row.calendarId), eq(calendars.ownerUserId, userId))
-    );
+  if (row.calendarId !== null) {
+    const [calendar] = await db
+      .select({ id: calendars.id })
+      .from(calendars)
+      .where(
+        and(
+          eq(calendars.id, row.calendarId),
+          "teamId" in owner
+            ? eq(calendars.teamId, owner.teamId)
+            : eq(calendars.ownerUserId, owner.userId)
+        )
+      );
 
-  if (!calendar) return skipped(`no calendar ${row.calendarId}`);
+    if (!calendar) return skipped(`no calendar ${row.calendarId}`);
+  }
 
   return outcome(
     await db
       .insert(bookingTypes)
-      .values({ ...row, userId })
+      .values({
+        ...row,
+        ...owner,
+        hostIds: hosts && (await peopleOf(db, hosts)),
+      })
       .onConflictDoNothing()
       .returning({ id: bookingTypes.id })
   );
 }
 
 async function restoreBooking(db: Database, line: LineOf<"4-bookings">) {
-  const { email: address, ...row } = line;
+  const { email: address, coHosts, ...row } = line;
   const userId = await personOf(db, address);
 
   if (userId === null) return noPerson;
@@ -445,9 +597,7 @@ async function restoreBooking(db: Database, line: LineOf<"4-bookings">) {
   const [type] = await db
     .select({ id: bookingTypes.id })
     .from(bookingTypes)
-    .where(
-      and(eq(bookingTypes.id, row.typeId), eq(bookingTypes.userId, userId))
-    );
+    .where(eq(bookingTypes.id, row.typeId));
 
   if (!type) return skipped(`no booking page ${row.typeId}`);
 
@@ -463,9 +613,50 @@ async function restoreBooking(db: Database, line: LineOf<"4-bookings">) {
   return outcome(
     await db
       .insert(bookings)
-      .values({ ...row, hostUserId: userId, eventId: event?.id ?? null })
+      .values({
+        ...row,
+        hostUserId: userId,
+        coHostIds: await peopleOf(db, coHosts),
+        eventId: event?.id ?? null,
+      })
       .onConflictDoNothing()
       .returning({ id: bookings.id })
+  );
+}
+
+async function restoreHidden(db: Database, line: LineOf<"5-hidden">) {
+  const userId = await personOf(db, line.email);
+
+  if (userId === null) return noPerson;
+
+  const [calendar] = await db
+    .select({ id: calendars.id })
+    .from(calendars)
+    .where(eq(calendars.id, line.calendarId));
+
+  if (!calendar) return skipped(`no calendar ${line.calendarId}`);
+
+  return outcome(
+    await db
+      .insert(hiddenCalendars)
+      .values({ userId, calendarId: calendar.id })
+      .onConflictDoNothing()
+      .returning({ id: hiddenCalendars.calendarId })
+  );
+}
+
+/** A link someone took here since stays theirs, as does one its owner got here. */
+async function restoreLink(db: Database, line: LineOf<"6-booking-links">) {
+  const owner = await ownerFor(db, line);
+
+  if (owner === null) return noOwner;
+
+  return outcome(
+    await db
+      .insert(bookingHandles)
+      .values({ handle: line.handle, ...owner })
+      .onConflictDoNothing()
+      .returning({ handle: bookingHandles.handle })
   );
 }
 
@@ -513,6 +704,22 @@ export async function restoreCalendarLine(env: Env, item: BackupRestoreItem) {
       return parsed.success
         ? await restoreBooking(db, parsed.data)
         : skipped("not a booking line");
+    }
+
+    case "5-hidden": {
+      const parsed = lines[folder].safeParse(line);
+
+      return parsed.success
+        ? await restoreHidden(db, parsed.data)
+        : skipped("not a hidden calendar line");
+    }
+
+    case "6-booking-links": {
+      const parsed = lines[folder].safeParse(line);
+
+      return parsed.success
+        ? await restoreLink(db, parsed.data)
+        : skipped("not a booking link line");
     }
 
     default: {

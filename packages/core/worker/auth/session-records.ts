@@ -21,7 +21,12 @@ export async function sessionsForUser(
     })
     .from(sessions)
     .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, new Date())))
-    .orderBy(desc(sessions.createdAt), desc(sessions.id));
+    // The one asking first.
+    .orderBy(
+      desc(eq(sessions.id, currentSessionId)),
+      desc(sessions.createdAt),
+      desc(sessions.id)
+    );
 
   return rows.map((row) => ({
     ...row,

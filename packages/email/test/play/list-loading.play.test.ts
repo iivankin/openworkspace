@@ -57,8 +57,8 @@ test("switching folders keeps the list on screen until the next one arrives", ()
   return playApp({ url: inboxUrl, api }, (play, browser) =>
     Effect.gen(function* () {
       // Mail received, so not in Sent.
-      const inboxRow = row(OFFSITE);
-      yield* play.expect(inboxRow).toExist();
+      const inboxRow = inside(list, text(OFFSITE));
+      yield* play.expect(row(OFFSITE)).toExist();
 
       const sent = hold(
         api,
@@ -75,6 +75,11 @@ test("switching folders keeps the list on screen until the next one arrives", ()
       yield* play
         .expect(inside(list, Locator.attr("aria-busy", "true")))
         .toExist();
+      // Not Sent's to open or select.
+      yield* play.expect(row(OFFSITE)).toBeAbsent();
+      yield* play
+        .expect(role("button", { name: `Select ${OFFSITE}` }))
+        .toBeAbsent();
       yield* play
         .expect(role("list", { name: "Loading conversations" }))
         .toBeAbsent();
@@ -265,6 +270,28 @@ test("the finder searches the open folder, and its scopes pick what it shows", (
       yield* play.keydown(finder, "Enter");
       expect(browser.history.current().url).toBe(`${sent}?q=kate`);
       yield* play.expect(text("Results for “kate”")).toExist();
+    })
+  );
+});
+
+test("a conversation that couldn't be opened opens on another try", () => {
+  const { api } = setup();
+
+  const down = api.intercept((sent) =>
+    sent.path === "/api/mail/conversations/conv_demo_offsite"
+      ? failure(503, "UNAVAILABLE", "Mail is unavailable")
+      : undefined
+  );
+
+  return playApp({ url: `${inboxUrl}/inbox/conv_demo_offsite`, api }, (play) =>
+    Effect.gen(function* () {
+      const refused = text("Couldn't open this conversation");
+      yield* play.expect(refused).toExist();
+
+      down();
+      yield* play.click(role("button", { name: "Try again" }));
+      yield* play.expect(refused).toBeAbsent();
+      yield* play.expect(role("heading", { name: OFFSITE })).toExist();
     })
   );
 });

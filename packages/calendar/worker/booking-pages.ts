@@ -17,17 +17,24 @@ import {
   parseIsoDate,
   zonedToUtc,
 } from "../shared/time.ts";
+import { allZones, currentZone, zoneText } from "../shared/zone-names.ts";
 import {
-  book,
   bookingBase,
   bookingHost,
+  findType,
+  handleFor,
+  ownerOf,
+} from "./booking-types.ts";
+import {
+  book,
   bookingOfToken,
   cancelBooking,
-  findType,
+  hostNames,
   moveBooking,
   slotsFor,
 } from "./booking.ts";
-import { events, preferences } from "./schema.ts";
+import { escape, linkedHtml } from "./html.ts";
+import { events } from "./schema.ts";
 import type { BookingTypeRow } from "./schema.ts";
 import { CalendarError } from "./store.ts";
 
@@ -38,14 +45,6 @@ import { CalendarError } from "./store.ts";
  * calendar holds.
  */
 
-const escape = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
 /*
  * Laid out as Cal.com's booker (days to pick on a month, times beside them),
  * in OpenWorkspace's colors: the app's canvas, cobalt and glass-edged cards.
@@ -54,7 +53,7 @@ const STYLE = `
 :root{color-scheme:light;--page:#eef1f6;--card:#fff;--ink:#161c2b;--ink-2:#5d6577;--ink-3:#6c7484;--line:#e6e8ee;--line-2:#d6dae3;--muted:#f4f6f9;--emph:#e9eefc;--brand:#355cd4;--brand-deep:#2b4bb8;--brand-ink:#fff;--danger:#b5481d;--danger-soft:#fff3eb;--ok:#2c6e45;--ok-soft:#e6f4ea;--shadow:inset 0 0 0 1px rgb(255 255 255/.9),0 0 0 1px rgb(22 28 43/.06),0 12px 30px -18px rgb(22 28 43/.35)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;min-height:100vh;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;background:radial-gradient(1200px 600px at 0 0,#f7efe6 0,transparent 60%),var(--page);background-attachment:fixed;color:var(--ink);-webkit-font-smoothing:antialiased}
+body{margin:0;min-height:100vh;min-height:100dvh;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;background:radial-gradient(1200px 600px at 0 0,#f7efe6 0,transparent 60%),var(--page);background-attachment:fixed;color:var(--ink);-webkit-font-smoothing:antialiased}
 main{max-width:620px;margin:0 auto;padding:9vh 16px 48px}
 main.wide{max-width:1060px}
 a{color:inherit}
@@ -70,7 +69,8 @@ h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-.02em}
 .host:hover{color:var(--ink)}
 .avatar{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#f6d6bd,#eab48f);color:#7a3d12;font-size:10px;font-weight:700;flex:none}
 .avatar.big{width:64px;height:64px;font-size:22px}
-.about{color:var(--ink-2);white-space:pre-line}
+.about{color:var(--ink-2);white-space:pre-line;overflow-wrap:anywhere}
+.about a{color:var(--brand)}
 .facts{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:10px;color:var(--ink);font-weight:500}
 .facts>li{display:flex;gap:8px;align-items:flex-start;min-width:0}
 .facts>li>span{min-width:0;overflow-wrap:anywhere}
@@ -129,9 +129,11 @@ a.day[aria-current]{background:var(--brand);color:var(--brand-ink)}
 .menu a{display:flex;justify-content:space-between;gap:12px;padding:7px 10px;border-radius:6px;text-decoration:none;color:var(--ink)}
 .menu a:hover,.menu a:focus-visible{background:var(--muted);outline:none}
 .menu a[aria-current]{background:var(--emph);color:var(--brand-deep);font-weight:600}
+.menu p{margin:0;padding:7px 10px;color:var(--ink-2)}
+.menu p:empty{display:none}
 .menu small{color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .form-side{padding:24px;display:flex;flex-direction:column;min-width:0}
-.form{display:grid;gap:16px;flex:1}
+.form{display:grid;gap:16px;align-content:start}
 .field{display:grid;gap:6px;font-weight:500;color:var(--ink)}
 .field b{font-weight:500}
 .field i{font-style:normal;color:var(--ink-3)}
@@ -175,11 +177,11 @@ textarea{min-height:96px;resize:vertical}
 .types a:hover{background:var(--muted)}
 .types b{font-weight:600}
 .types .about{margin-top:2px}
-.types .pill{margin:8px 0 0;display:inline-flex;align-items:center;gap:4px}
+.types .pill{margin:8px 0 0;width:max-content;display:flex;align-items:center;gap:4px}
 .types .pill .i{width:12px;height:12px}
 .foot{margin-top:24px;text-align:center;color:var(--ink-3);font-size:12px}
 @media (max-width:1000px){.booker.three{grid-template-columns:260px minmax(0,1fr)}.booker.three .times{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);padding:20px 24px}.slots{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));max-height:none;padding:0}}
-@media (max-width:700px){main{padding:16px 12px 40px}.booker,.booker.three{grid-template-columns:minmax(0,1fr)}.info{border-right:0;border-bottom:1px solid var(--line);padding:20px}.calendar,.form-side{padding:20px}.booker.three .times{padding:20px}.done{padding:32px 20px 24px}.rows{grid-template-columns:minmax(0,1fr);gap:4px 0}.rows dd{margin-bottom:12px}.menu{left:-30px}}
+@media (max-width:700px){body{background:var(--page)}main{padding:16px 12px 40px}.booker,.booker.three{grid-template-columns:minmax(0,1fr)}.info{border-right:0;border-bottom:1px solid var(--line);padding:20px}.calendar,.form-side{padding:20px}.booker.three .times{padding:20px}.done{padding:32px 20px 24px}.rows{grid-template-columns:minmax(0,1fr);gap:4px 0}.rows dd{margin-bottom:12px}.menu{left:-30px}}
 `;
 
 /** A second press while the answer is on its way does nothing: it would book, or move, again. Back brings the form back usable. */
@@ -251,7 +253,7 @@ const tooMany = () =>
   notice("Too many tries", "Wait a minute and try again.", 429);
 
 const zoneOf = (value: string | undefined | null, fallback: string) =>
-  value && isTimeZone(value) ? value : fallback;
+  currentZone(value && isTimeZone(value) ? value : fallback);
 
 /** How the guest reads times: `clock=24` for 13:00, else 1:00pm. */
 type View = { readonly timeZone: string; readonly h24: boolean };
@@ -314,28 +316,14 @@ const viewScript = (url: URL) =>
     ? ""
     : `<script>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;var c=new Intl.DateTimeFormat(undefined,{hour:"numeric"}).resolvedOptions().hourCycle;var u=new URL(location.href);if(z)u.searchParams.set("tz",z);if((c==="h23"||c==="h24")&&!u.searchParams.has("clock"))u.searchParams.set("clock","24");location.replace(u.toString());}catch(e){}})();</script>`;
 
-/** Every zone the runtime knows, UTC first. */
-const ALL_ZONES = (() => {
-  try {
-    return [
-      "UTC",
-      ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== "UTC"),
-    ];
-  } catch {
-    return ["UTC"];
-  }
-})();
-
-const zoneText = (zone: string) => zone.replaceAll("_", " ");
-
 /**
  * The zone picker: a menu of links (it works without JavaScript), searched
  * and labelled with each zone's offset in the browser.
  */
 function zonePicker(url: URL, view: View) {
-  const zones = ALL_ZONES.includes(view.timeZone)
-    ? ALL_ZONES
-    : [view.timeZone, ...ALL_ZONES];
+  const zones = allZones.includes(view.timeZone)
+    ? allZones
+    : [view.timeZone, ...allZones];
 
   const href = (zone: string) => {
     const next = new URL(url);
@@ -351,28 +339,32 @@ function zonePicker(url: URL, view: View) {
     )
     .join("");
 
-  return `<details class="dd" id="zones"><summary aria-label="Time zone: ${escape(zoneText(view.timeZone))}"><span>${escape(zoneText(view.timeZone))}</span>${icon("down", "i chev")}</summary><div class="menu"><input type="search" placeholder="Search time zones" aria-label="Search time zones" autocomplete="off"><ul>${items}</ul></div></details>`;
+  return `<details class="dd" id="zones"><summary aria-label="Time zone: ${escape(zoneText(view.timeZone))}"><span>${escape(zoneText(view.timeZone))}</span>${icon("down", "i chev")}</summary><div class="menu"><input type="search" placeholder="Search time zones" aria-label="Search time zones" autocomplete="off"><ul>${items}</ul><p role="status"></p></div></details>`;
 }
 
 /**
  * The days page without a reload: a `data-swap` link (a day, a month, the
  * clock, a zone) fetches its page and puts its card in place of this one, and
- * Back goes back the same way. Without JavaScript the links simply load. Also
- * the zone menu: search, offsets, Enter and Escape, closing on a click away.
+ * Back goes back the same way. Focus stays on the control used, or goes to a
+ * month step when the new card doesn't have it. Without JavaScript the links
+ * simply load. Also the zone menu: search, offsets, Enter and Escape, closing
+ * on a click away.
  */
 const SWAP_SCRIPT = `<script>(function(){
 var pending=null;
 function go(href,push){var card=document.querySelector(".booker");if(!card){location.href=href;return}
 if(pending)pending.abort();var c=new AbortController();pending=c;card.setAttribute("aria-busy","true");
-var was=document.activeElement&&document.activeElement.getAttribute("aria-label");
+var was=place(document.activeElement);
 fetch(href,{signal:c.signal,credentials:"same-origin"}).then(function(r){if(!r.ok)throw new Error(String(r.status));return r.text()}).then(function(html){
 var doc=new DOMParser().parseFromString(html,"text/html"),next=doc.querySelector(".booker");if(!next){location.href=href;return}
 card.replaceWith(next);document.title=doc.title;if(push)history.pushState(null,"",href);pending=null;
-var focus=was&&next.querySelector('[aria-label="'+CSS.escape(was)+'"]');if(focus)focus.focus({preventScroll:true});
+var focus=was&&(next.querySelector(was)||next.querySelector("a.step"));if(focus)focus.focus({preventScroll:true});
 var t=document.getElementById("times");if(t&&href.indexOf("#times")>=0&&t.getBoundingClientRect().top>innerHeight-120)t.scrollIntoView({behavior:"smooth",block:"start"});
 }).catch(function(e){if(e.name!=="AbortError")location.href=href})}
+function place(a){if(!a||!a.closest(".booker"))return null;if(a.closest("#zones"))return "#zones summary";if(a.closest(".toggle"))return ".toggle a[aria-current]";
+var l=a.getAttribute("aria-label");return l?'[aria-label="'+CSS.escape(l)+'"]':"a.step"}
 function zones(){return document.getElementById("zones")}
-function filter(d){var v=d.querySelector("input").value.toLowerCase().replace(/[_\\s]+/g," ");[].forEach.call(d.querySelectorAll("a[data-z]"),function(a){a.parentNode.hidden=v!==""&&a.textContent.toLowerCase().indexOf(v)<0})}
+function filter(d){var v=d.querySelector("input").value.toLowerCase().replace(/[_\\s]+/g," ");[].forEach.call(d.querySelectorAll("a[data-z]"),function(a){a.parentNode.hidden=v!==""&&a.textContent.toLowerCase().indexOf(v)<0});d.querySelector("p").textContent=d.querySelector("li:not([hidden])")?"":"No time zone has that name."}
 function offsets(d){if(d.dataset.labelled)return;d.dataset.labelled="1";var now=new Date();[].forEach.call(d.querySelectorAll("a[data-z]"),function(a){try{var p=new Intl.DateTimeFormat("en-US",{timeZone:a.dataset.z,timeZoneName:"shortOffset"}).formatToParts(now).find(function(x){return x.type==="timeZoneName"});a.querySelector("small").textContent=p?p.value:""}catch(e){}})}
 document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[data-swap]");
 if(a&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();var d=zones();if(d)d.open=false;go(a.href,true);return}
@@ -409,6 +401,8 @@ function infoPanel(props: {
   hostName: string;
   hostHref: string;
   type: BookingTypeRow;
+  /** How long a booking being moved is: the page's length may have changed since. */
+  minutes?: number | undefined;
   when?: string;
   zone: string;
 }) {
@@ -418,7 +412,7 @@ function infoPanel(props: {
     props.when
       ? `<li class="when">${icon("calendar")}<span>${props.when}</span></li>`
       : "",
-    `<li>${icon("clock")}<span>${type.duration} min</span></li>`,
+    `<li>${icon("clock")}<span>${props.minutes ?? type.duration} min</span></li>`,
     type.location
       ? `<li>${icon(isLink(type.location) ? "video" : "pin")}<span>${escape(placeLabel(type.location))}</span></li>`
       : "",
@@ -426,7 +420,9 @@ function infoPanel(props: {
   ].join("");
 
   return `<aside class="info"><a class="host" href="${props.hostHref}"><span class="avatar" aria-hidden="true">${escape(initials(props.hostName))}</span><span>${escape(props.hostName)}</span></a><h1>${escape(type.title)}</h1>${
-    type.description ? `<p class="about">${escape(type.description)}</p>` : ""
+    type.description
+      ? `<p class="about">${linkedHtml(type.description)}</p>`
+      : ""
   }<ul class="facts">${facts}</ul></aside>`;
 }
 
@@ -517,7 +513,7 @@ async function slotsPage(
   const found = await findType(db, handle, slug);
 
   if (!found?.type) return notFound();
-  const { type, host } = found;
+  const { type, name: hostName } = found;
   const base = basePath(c);
   const view = viewOf(url, type.timeZone);
   const { timeZone } = view;
@@ -536,7 +532,7 @@ async function slotsPage(
   const slot = Number(url.searchParams.get("slot"));
 
   if (Number.isFinite(slot) && slot > 0 && !moving) {
-    return formPage(c, { handle, type, hostName: host.name, slot, url, error });
+    return formPage(c, { handle, type, hostName, slot, url, error });
   }
 
   const now = Date.now();
@@ -557,7 +553,7 @@ async function slotsPage(
     type,
     midnight(month, timeZone),
     midnight(after, timeZone),
-    moving?.booking.eventId ?? null
+    moving?.booking ?? null
   );
 
   const days = new Map<string, number[]>();
@@ -631,6 +627,11 @@ async function slotsPage(
       ? `<h2>${escape(monthName ?? "")}</h2>`
       : `<h2>${escape(format({ weekday: "short" })(noonOf(picked), timeZone))} <span>${new Date(picked).getUTCDate()}</span></h2>`;
 
+  // With what's shown, for the days again if the time was just taken.
+  const moveAction = `${base}/manage/${escape(reschedule ?? "")}/move${escape(
+    `?date=${isoDate(picked ?? today)}&${viewQuery(view)}`
+  )}`;
+
   const list =
     picked === null
       ? `<p class="empty">No free times in ${escape(monthName ?? "")}.${
@@ -645,7 +646,7 @@ async function slotsPage(
               (start) =>
                 `<li>${
                   moving
-                    ? `<form method="post" action="${base}/manage/${escape(reschedule ?? "")}/move"><input type="hidden" name="slot" value="${start}"><input type="hidden" name="tz" value="${escape(timeZone)}">${view.h24 ? `<input type="hidden" name="clock" value="24">` : ""}<button class="slot" type="submit">${escape(timeLabel(start, view))}</button></form>`
+                    ? `<form method="post" action="${moveAction}"><input type="hidden" name="slot" value="${start}"><button class="slot" type="submit">${escape(timeLabel(start, view))}</button></form>`
                     : `<a class="slot" href="${link({ slot: String(start) })}">${escape(timeLabel(start, view))}</a>`
                 }</li>`
             )
@@ -656,11 +657,15 @@ async function slotsPage(
     : "";
 
   return page(
-    `${type.title} with ${host.name}`,
+    `${type.title} with ${hostName}`,
     `${viewScript(url)}<div class="card booker three">${infoPanel({
-      hostName: host.name,
+      hostName,
       hostHref: `${base}/${escape(handle)}`,
       type,
+      minutes:
+        moving === null
+          ? undefined
+          : (moving.booking.endAt - moving.booking.startAt) / 60_000,
       zone: zonePicker(url, view),
     })}<section class="calendar" aria-label="Days">${alertBox(error)}${movingNote}<div class="month"><h2>${escape(monthName ?? "")} <span>${escape(year ?? "")}</span></h2>${steps}</div><div class="days">${cells}</div></section><section class="times" id="times" aria-label="Times"><div class="times-head">${heading}${clockToggle}</div>${list}</section></div>${SWAP_SCRIPT}`,
     200,
@@ -684,11 +689,14 @@ function formPage(
   const base = basePath(c);
   const view = viewOf(props.url, type.timeZone);
   const siteKey = turnstileOn(c.env) ? (c.env.TURNSTILE_SITE_KEY ?? "") : "";
+  // The slot's day. The form posts there too: were the time just taken, the
+  // days show at an address that keeps the day, the zone and the clock.
   const back = new URL(props.url);
   back.searchParams.delete("slot");
   back.searchParams.set("tz", view.timeZone);
   back.searchParams.set("date", localDay(slot, view.timeZone));
   back.searchParams.delete("month");
+  const days = escape(`${back.pathname}${back.search}`);
 
   const when = `${escape(fullDayLabel(slot, view.timeZone))}<br>${escape(span(slot, slot + type.duration * 60_000, view))}`;
 
@@ -700,13 +708,13 @@ function formPage(
       type,
       when,
       zone: `<span>${escape(zoneText(view.timeZone))}</span>`,
-    })}<section class="form-side">${alertBox(error)}<form class="form" method="post" action="${base}/${escape(handle)}/${escape(type.slug)}"><input type="hidden" name="slot" value="${slot}"><input type="hidden" name="tz" value="${escape(view.timeZone)}">${view.h24 ? `<input type="hidden" name="clock" value="24">` : ""}
+    })}<section class="form-side">${alertBox(error)}<form class="form" method="post" action="${days}"><input type="hidden" name="slot" value="${slot}">
 <label class="field"><b>Your name <i>*</i></b><input name="name" required maxlength="120" autocomplete="name" value="${escape(values.name ?? "")}"></label>
 <label class="field"><b>Email address <i>*</i></b><input name="email" type="email" required maxlength="254" autocomplete="email" value="${escape(values.email ?? "")}"></label>
 <label class="field"><b>Additional notes</b><textarea name="notes" maxlength="2000" placeholder="Please share anything that will help prepare for our meeting.">${escape(values.notes ?? "")}</textarea></label>
 <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
-<div class="form-foot"><a class="btn" href="${escape(`${back.pathname}${back.search}`)}">Back</a><button class="btn btn-brand" type="submit">Confirm</button></div></form></section></div>`,
+<div class="form-foot"><a class="btn" href="${days}">Back</a><button class="btn btn-brand" type="submit">Confirm</button></div></form></section></div>`,
     200,
     true
   );
@@ -717,6 +725,8 @@ function managePage(
   base: string,
   handle: string,
   found: NonNullable<Awaited<ReturnType<typeof bookingOfToken>>>,
+  /** Everyone who'll be there for the host's side. */
+  hosts: readonly string[],
   token: string,
   note: string,
   /** Whether the guest gets mail about it: the page's type may email no one. */
@@ -731,11 +741,7 @@ function managePage(
   const keep = escape(viewQuery(view));
 
   const [mark, title, lead] = cancelled
-    ? [
-        `<p class="mark off">${icon("x")}</p>`,
-        "This meeting is cancelled",
-        "The time is free again.",
-      ]
+    ? [`<p class="mark off">${icon("x")}</p>`, "This meeting is cancelled", ""]
     : past
       ? [
           `<p class="mark plain">${icon("calendar")}</p>`,
@@ -759,21 +765,26 @@ function managePage(
     ["When", cancelled ? `<s>${when}</s>` : when],
     [
       "Who",
-      `<b>${escape(hostName)}<span class="pill">Host</span></b><b>${escape(booking.guestName)}</b>${escape(booking.guestEmail)}`,
+      `${hosts.map((name) => `<b>${escape(name)}<span class="pill">Host</span></b>`).join("")}<b>${escape(booking.guestName)}</b>${escape(booking.guestEmail)}`,
     ],
     ...(type.location ? [["Where", placeHtml(type.location)]] : []),
-    ...(booking.notes ? [["Notes", escape(booking.notes)]] : []),
+    ...(booking.notes
+      ? [["Notes", `<span class="about">${escape(booking.notes)}</span>`]]
+      : []),
   ]
     .map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`)
     .join("");
 
-  const moveHref = `${base}/${escape(handle)}/${escape(type.slug)}?reschedule=${escape(token)}&amp;${keep}`;
+  const moveHref = `${base}/${escape(handle)}/${escape(type.slug)}?reschedule=${escape(token)}&amp;date=${localDay(booking.startAt, view.timeZone)}&amp;${keep}`;
 
   // A page turned off, or without an address, offers no times to move to.
   const movable = type.enabled && handle !== "";
 
-  const actions =
-    cancelled || past
+  const actions = cancelled
+    ? movable
+      ? `<p class="change"><a href="${base}/${escape(handle)}/${escape(type.slug)}?${keep}">Book another time</a></p>`
+      : ""
+    : past
       ? ""
       : asking
         ? `<div class="confirm"><p>Cancel this meeting? ${escape(hostName)} will be told.</p><div><a class="btn btn-line" href="${handlePath}?${keep}">Keep it</a><form method="post" action="${handlePath}/cancel?${keep}"><button class="btn btn-danger" type="submit">Cancel meeting</button></form></div></div>`
@@ -787,21 +798,12 @@ function managePage(
   );
 }
 
-async function handleOf(db: ReturnType<typeof createDb>, userId: string) {
-  const [row] = await db
-    .select({ handle: preferences.handle })
-    .from(preferences)
-    .where(eq(preferences.userId, userId));
-
-  return row?.handle ?? null;
-}
-
 async function renderManage(c: Context<AppEnv>, token: string, note = "") {
   const db = createDb(c.env.DB);
   const found = await bookingOfToken(db, token);
 
   if (!found) return notFound();
-  const handle = await handleOf(db, found.booking.hostUserId);
+  const handle = await handleFor(db, ownerOf(found.type));
 
   const [event] = await db
     .select({ organizer: events.organizer })
@@ -813,28 +815,12 @@ async function renderManage(c: Context<AppEnv>, token: string, note = "") {
     basePath(c),
     handle ?? "",
     found,
+    await hostNames(db, found.booking),
     token,
     note,
     Boolean(event?.organizer?.mailboxId)
   );
 }
-
-/** The guest's zone and clock a form sent along, as on the page it came from. */
-const viewOfForm = (form: FormData, fallbackZone: string) =>
-  ({
-    timeZone: zoneOf(String(form.get("tz") ?? ""), fallbackZone),
-    h24: form.get("clock") === "24",
-  }) satisfies View;
-
-/** A page's address with the guest's zone and clock on it. */
-const withView = (address: string, view: View) => {
-  const url = new URL(address);
-  url.searchParams.set("tz", view.timeZone);
-
-  if (view.h24) url.searchParams.set("clock", "24");
-
-  return url;
-};
 
 const redirect = (location: string) =>
   new Response(null, { status: 303, headers: { location } });
@@ -843,8 +829,52 @@ const redirect = (location: string) =>
 const basePath = (c: Context<AppEnv>) =>
   new URL(c.req.url).hostname === bookingHost(c.env) ? "" : BOOKING_PATH;
 
+/** The days to move a booking to, with the request's day, zone and clock; null once it has no page. */
+async function moveAddress(c: Context<AppEnv>, token: string) {
+  const db = createDb(c.env.DB);
+  const found = await bookingOfToken(db, token);
+  const handle = found && (await handleFor(db, ownerOf(found.type)));
+
+  if (!found || !handle) return null;
+  const { slug } = found.type;
+  const url = new URL(c.req.url);
+  url.pathname = `${basePath(c)}/${encodeURIComponent(handle)}/${encodeURIComponent(slug)}`;
+  url.searchParams.set("reschedule", token);
+
+  return { handle, slug, url };
+}
+
+/**
+ * A page's own address, for one typed with a "/" at its end or the capital
+ * a phone begins with: handles and slugs have small letters alone. A
+ * booking's token keeps its letters.
+ */
+function tidyPath(pathname: string, base: string) {
+  const [first = "", second = "", ...rest] = pathname
+    .slice(base.length)
+    .split("/")
+    .filter(Boolean);
+
+  const handle = first.toLowerCase();
+
+  const parts = [
+    handle,
+    handle === "manage" ? second : second.toLowerCase(),
+    ...rest,
+  ].filter(Boolean);
+
+  return parts.length === 0 ? base || "/" : `${base}/${parts.join("/")}`;
+}
+
 /** The pages, at /book on the workspace's hostname, or at the root of their own. */
 const pages = new Hono<AppEnv>()
+  .get("*", (c, next) => {
+    const { pathname, search } = new URL(c.req.url);
+    const tidy = tidyPath(pathname, basePath(c));
+
+    return tidy === pathname ? next() : c.redirect(`${tidy}${search}`, 302);
+  })
+  .get("/", () => notFound())
   .get("/manage/:token", (c) => {
     const note =
       c.req.query("done") === "1"
@@ -903,40 +933,41 @@ const pages = new Hono<AppEnv>()
     const slot = Number(form.get("slot"));
 
     try {
-      await moveBooking(c.env, bookingBase(c.env), token, slot);
+      await moveBooking(
+        c.env,
+        bookingBase(c.env),
+        token,
+        slot,
+        new URL(c.req.url).searchParams.has("tz")
+          ? viewOf(new URL(c.req.url), "UTC").timeZone
+          : null
+      );
     } catch (error) {
       if (error instanceof CalendarError) {
-        const db = createDb(c.env.DB);
-        const found = await bookingOfToken(db, token);
+        const again = await moveAddress(c, token);
 
-        const handle = found
-          ? await handleOf(db, found.booking.hostUserId)
-          : null;
+        if (!again) return notFound();
 
-        if (!found || !handle) return notFound();
-
-        const again = withView(
-          new URL(
-            `${basePath(c)}/${encodeURIComponent(handle)}/${encodeURIComponent(found.type.slug)}`,
-            c.req.url
-          ).toString(),
-          viewOfForm(form, found.type.timeZone)
-        );
-
-        again.searchParams.set("reschedule", token);
-
-        return slotsPage(c, handle, found.type.slug, error.message, again);
+        return slotsPage(c, again.handle, again.slug, error.message, again.url);
       }
 
       throw error;
     }
 
-    // Only to keep the guest's view: a zone the form didn't send falls back on the page.
-    const view = viewOfForm(form, "UTC");
+    // Only to keep the guest's view: without a zone the page takes the browser's.
+    const url = new URL(c.req.url);
 
     return redirect(
-      `${basePath(c)}/manage/${encodeURIComponent(token)}?moved=1${form.get("tz") ? `&${viewQuery(view)}` : ""}`
+      `${basePath(c)}/manage/${encodeURIComponent(token)}?moved=1${url.searchParams.has("tz") ? `&${viewQuery(viewOf(url, "UTC"))}` : ""}`
     );
+  })
+  // A refused move shows the days here: Back and a reload find them again.
+  .get("/manage/:token/move", async (c) => {
+    const again = await moveAddress(c, c.req.param("token"));
+
+    return again
+      ? redirect(`${again.url.pathname}${again.url.search}`)
+      : notFound();
   })
   .get("/:handle", async (c) => {
     const handle = c.req.param("handle");
@@ -957,8 +988,8 @@ const pages = new Hono<AppEnv>()
       .join("");
 
     return page(
-      found.host.name,
-      `<header class="profile"><span class="avatar big" aria-hidden="true">${escape(initials(found.host.name))}</span><h1>${escape(found.host.name)}</h1></header><ul class="card types">${items}</ul>`
+      found.name,
+      `<header class="profile"><span class="avatar big" aria-hidden="true">${escape(initials(found.name))}</span><h1>${escape(found.name)}</h1></header><ul class="card types">${items}</ul>`
     );
   })
   .get("/:handle/:slug", (c) =>
@@ -971,13 +1002,11 @@ const pages = new Hono<AppEnv>()
     const found = await findType(db, handle, slug);
 
     if (!found?.type) return notFound();
-    const { type, host } = found;
+    const { type, name: hostName } = found;
     const form = await c.req.formData();
     const field = (name: string) => String(form.get(name) ?? "").trim();
     const slot = Number(field("slot"));
-    const view = viewOfForm(form, type.timeZone);
-    const { timeZone } = view;
-    const shown = withView(c.req.url, view);
+    const url = new URL(c.req.url);
 
     const values = {
       // One line: a name goes in headings, notifications and calendar files.
@@ -993,9 +1022,9 @@ const pages = new Hono<AppEnv>()
       const filled = formPage(c, {
         handle,
         type,
-        hostName: host.name,
+        hostName,
         slot,
-        url: shown,
+        url,
         error: message,
         values,
       });
@@ -1023,7 +1052,7 @@ const pages = new Hono<AppEnv>()
     }
 
     if (!Number.isFinite(slot) || slot <= 0) {
-      return slotsPage(c, handle, slug, "Pick a time first.", shown);
+      return slotsPage(c, handle, slug, "Pick a time first.");
     }
 
     if (values.name === "") return again("Your name is required.");
@@ -1040,20 +1069,17 @@ const pages = new Hono<AppEnv>()
       const { token } = await book(
         c.env,
         bookingBase(c.env),
-        { host, type },
-        values,
+        { type, name: hostName },
+        { ...values, timeZone: viewOf(url, type.timeZone).timeZone },
         slot
       );
 
       return redirect(
-        `${basePath(c)}/manage/${encodeURIComponent(token)}?done=1&${viewQuery(view)}`
+        `${basePath(c)}/manage/${encodeURIComponent(token)}?done=1&${viewQuery(viewOf(url, type.timeZone))}`
       );
     } catch (error) {
       if (error instanceof CalendarError) {
-        // The day the guest picked, in their zone: the page shows other times there.
-        shown.searchParams.set("date", localDay(slot, timeZone));
-
-        return slotsPage(c, handle, slug, error.message, shown);
+        return slotsPage(c, handle, slug, error.message);
       }
 
       throw error;
@@ -1081,6 +1107,4 @@ export const bookingRoutes = new Hono<AppEnv>()
   .route(BOOKING_PATH, pages);
 
 /** The pages on their own hostname (`Calendar({ bookingHostname })`). */
-export const bookingHostRoutes = new Hono<AppEnv>()
-  .get("/", () => notFound())
-  .route("/", pages);
+export const bookingHostRoutes = new Hono<AppEnv>().route("/", pages);

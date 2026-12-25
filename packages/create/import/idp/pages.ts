@@ -3,13 +3,27 @@ import { z } from "zod";
 import { readDirectoryPage } from "../directory/read.ts";
 import type { Fetch } from "../oauth.ts";
 
+/** A page the provider refused, with its HTTP status. */
+export class PageError extends Error {
+  constructor(
+    what: string,
+    readonly status: number
+  ) {
+    super(
+      `Reading ${what} failed (HTTP ${status}). Check source permissions or retry later.`
+    );
+    this.name = "PageError";
+  }
+}
+
 /** Graph's nextLink and Okta's Link header are opaque. Credentials stay on the source origin. */
 export async function readPages<T>(
   url: URL,
   authorization: string,
   item: z.ZodType<T>,
   fetchImpl: Fetch,
-  graph: boolean
+  graph: boolean,
+  headers?: Record<string, string>
 ) {
   const entries: T[] = [];
   const { origin } = url;
@@ -25,14 +39,12 @@ export async function readPages<T>(
 
     // oxlint-disable-next-line no-await-in-loop -- the response supplies the next URL
     const response = await readDirectoryPage(fetchImpl, next.href, {
-      headers: { authorization, accept: "application/json" },
+      headers: { ...headers, authorization, accept: "application/json" },
       redirect: "error",
     });
 
     if (!response.ok) {
-      throw new Error(
-        `Reading ${next.pathname} failed (HTTP ${response.status}). Check source permissions or retry later.`
-      );
+      throw new PageError(next.pathname, response.status);
     }
 
     // oxlint-disable-next-line no-await-in-loop -- parse this page before reading its continuation

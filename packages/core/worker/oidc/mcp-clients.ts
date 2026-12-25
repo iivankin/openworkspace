@@ -18,7 +18,7 @@ import type { JsonObject } from "../lib/json";
 import { readBounded } from "../lib/stream";
 import { protectedResourceAt } from "../modules";
 import { mcpResourceUri, selfRegisteredScopes } from "./client-rules";
-import { OidcError } from "./errors";
+import { OidcAppUnavailable, OidcError } from "./errors";
 import { oidcIssuer } from "./keys";
 import {
   aliasesWithin,
@@ -561,11 +561,11 @@ async function resolveMetadataDocumentClient(
     .limit(1);
 
   if (cached && cached.registration !== "metadata_document") {
-    throw new OidcError("invalid_client", "Unknown OIDC client", 401);
+    throw new OidcAppUnavailable("invalid_client", "Unknown OIDC client", 401);
   }
 
   if (cached && !cached.enabled) {
-    throw new OidcError(
+    throw new OidcAppUnavailable(
       "access_denied",
       "An administrator turned this app off for the workspace",
       403

@@ -3,9 +3,9 @@
  * blocks, the mail archive's status, the menus' filter rules, shared rules
  * changed meanwhile, and what members without organize or send rights see.
  */
-import { test } from "bun:test";
+import { expect, test } from "bun:test";
 
-import { goto, playApp } from "@open-workspace/core/testing/play/app";
+import { back, goto, playApp } from "@open-workspace/core/testing/play/app";
 import type { AppPlay, Browser } from "@open-workspace/core/testing/play/app";
 import { kate, sam } from "@open-workspace/core/testing/play/demo";
 import { Effect } from "effect";
@@ -130,6 +130,89 @@ test("the block dialog starts unset for each sender", () => {
   );
 });
 
+const pickAction = (play: AppPlay, name: RegExp) =>
+  Effect.gen(function* () {
+    yield* play.click(
+      inside(role("article"), role("button", { name: "More actions" }))
+    );
+    yield* play.click(role("menuitem", { name }));
+  });
+
+test("Back closes a sender's dialog, not the conversation", () => {
+  const api = mailApi(sam, { ...new FakeMail().fakes(), ...noBlocks });
+  const subject = "Your Workers architecture review";
+  const reading = `${inboxUrl}/inbox/conv_demo_edgeworks`;
+  const block = role("dialog", { name: /^Block /u });
+
+  return playApp({ url: inboxUrl, api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* openConversation(play, subject);
+
+      for (const [action, dialog] of [
+        [/^Block “/u, block],
+        [
+          /^Filter messages like this/u,
+          role("dialog", { name: "Filter messages like this" }),
+        ],
+      ] as const) {
+        yield* pickAction(play, action);
+        yield* play.expect(dialog).toExist();
+        yield* back;
+        yield* play.expect(dialog).toBeAbsent();
+        expect(browser.url()).toBe(reading);
+      }
+
+      // Cancelled, Back doesn't open it again; a reload keeps it open.
+      yield* pickAction(play, /^Block “/u);
+      const page = yield* browser.reload();
+      yield* page.expect(block).toExist();
+      yield* play.click(inside(block, role("button", { name: "Cancel" })));
+      expect(browser.url()).toBe(reading);
+      yield* back;
+      expect(browser.url()).toBe(inboxUrl);
+    })
+  );
+});
+
+test("blocking a sender whose mail moves to Spam leaves the conversation for good", () => {
+  const mail = new FakeMail();
+
+  const api = mailApi(sam, {
+    ...mail.fakes(),
+    safety: {
+      ...noBlocks.safety,
+      blockSender: ({ payload }) => ({
+        ok: true,
+        block: {
+          pattern: payload.pattern,
+          scope: "address",
+          workspace: false,
+          at: 1,
+        },
+        places: mail.move(["conv_demo_edgeworks"], { mailboxState: "spam" }),
+      }),
+    },
+  });
+
+  const block = role("dialog", { name: /^Block /u });
+
+  return playApp({ url: inboxUrl, api }, (play, browser) =>
+    Effect.gen(function* () {
+      yield* openConversation(play, "Your Workers architecture review");
+      yield* pickAction(play, /^Block “/u);
+      yield* play.click(inside(block, role("button", { name: "Block" })));
+      yield* play
+        .expect(text("Blocked review@edgeworks.example", { exact: false }))
+        .toExist();
+      yield* play.expect(block).toBeAbsent();
+      expect(browser.url()).toBe(inboxUrl);
+      yield* back;
+      yield* play.expect(role("article")).toBeAbsent();
+      expect(browser.url()).toBe(inboxUrl);
+    })
+  );
+});
+
 test("blocks and unblocks a domain for the whole workspace", () => {
   let blocked: BlockedSender[] = [];
   const domain = "@blocked-in-e2e.example";
@@ -170,6 +253,10 @@ test("blocks and unblocks a domain for the whole workspace", () => {
     Effect.gen(function* () {
       yield* play.click(role("button", { name: "Block a sender" }));
       const form = role("dialog", { name: "Block a sender for everyone" });
+      yield* play.expect(form).toExist();
+      yield* back;
+      yield* play.expect(form).toBeAbsent();
+      yield* play.click(role("button", { name: "Block a sender" }));
       yield* play.type(
         inside(form, role("textbox", { name: "Address or domain" })),
         "blocked-in-e2e.example"
@@ -390,3 +477,25 @@ test("a read-only team member sees reading actions without send actions", () => 
     })
   );
 });
+
+for (const [section, path, shown] of [
+  ["rules", "rules", "No rules yet"],
+  ["ai-sorting", "ai", "Minimum confidence"],
+  ["blocked", "blocked-senders", "No blocked senders."],
+] as const) {
+  test(`settings that couldn't be loaded are asked for again: ${section}`, () => {
+    const api = mailApi(sam, { ...new FakeMail().fakes(), ...noBlocks });
+
+    return playApp({ url: inboxUrl, api }, (_, browser) =>
+      Effect.gen(function* () {
+        const page = yield* retryUnavailable(browser, api, {
+          path: `/settings/${section}?mailbox=${personal}`,
+          api: `/api/mail/mailboxes/${personal}/${path}`,
+          empty: shown,
+        });
+
+        yield* page.expect(text(shown, { exact: false })).toExist();
+      })
+    );
+  });
+}

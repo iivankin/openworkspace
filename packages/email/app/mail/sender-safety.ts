@@ -5,7 +5,13 @@
  * screen that runs them: unsubscribe, block, unblock, trust, report spam,
  * and "Filter messages like this".
  */
-import { ActionFailed, FormDialog, Icon } from "@open-workspace/core/ui";
+import {
+  ActionFailed,
+  FormDialog,
+  Icon,
+  StepSearch,
+} from "@open-workspace/core/ui";
+import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
@@ -42,6 +48,7 @@ import {
   UnblockSender,
   Unsubscribe,
 } from "./organize-api.ts";
+import { locationOf, parseMailRoute } from "./routes.ts";
 import { filterDraft, RuleEditor } from "./rules.ts";
 
 /* What a message says about its sender -------------------------------- */
@@ -155,7 +162,7 @@ function warningHeadline(
 function shortDay(at: number, now: number) {
   const date = new Date(at);
 
-  return date.toLocaleDateString("en", {
+  return date.toLocaleDateString(dateLocale, {
     month: "short",
     day: "numeric",
     year:
@@ -285,7 +292,7 @@ export const SenderPanelNoDeps = Html.component({
             .class("mx-safety-line")
             .attrs({
               "data-testid": "unsubscribed-label",
-              title: `${recordLabel} on ${new Date(record.at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}${record.target ? ` via ${record.target}` : ""}`,
+              title: `${recordLabel} on ${new Date(record.at).toLocaleString(dateLocale, { dateStyle: "medium", timeStyle: "short" })}${record.target ? ` via ${record.target}` : ""}`,
             })
             .children(
               Icon(h, MailMinus),
@@ -486,10 +493,12 @@ const dialogMessages = {
   SubmittedBlockForm: {},
   ClickedUnsubscribe: {},
   ClickedUnsubscribePage: {},
+  EditedFilterRule: {},
   SavedFilterRule: {},
 };
 
 export const SafetyHostMessage = UiSchema.TaggedEnum({
+  ChangedDialog: {},
   ReceivedRequest: { action: Schema.String, messageId: Schema.String },
   ...dialogMessages,
   SucceededBlock: {
@@ -538,13 +547,62 @@ const SafetyDialog = UiSchema.TaggedEnum({
 const SafetyHostModel = Schema.Struct({
   /**
    * The dialog last opened, kept once closed so it closes in place (its
-   * transition, focus back to what opened it); `open` says if it shows.
+   * transition, focus back to what opened it); the URL says if it shows.
    */
   dialog: Schema.NullOr(SafetyDialog),
-  open: Schema.Boolean,
+  /** The filter's rule was changed, and closing would lose that. */
+  edited: Schema.Boolean,
+  /** The conversation left its folder: its list shows once the dialog closed. */
+  leaves: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
+
+type HostProps = typeof SafetyHostProps.Type;
+
+/** The dialog the URL opens (`?safety=block/<message id>`), or null. */
+const dialogInUrl = ({ path, search }: HostProps) =>
+  locationOf(parseMailRoute(path, search)).search.safety ?? null;
+
+const dialogKey = (dialog: typeof SafetyDialog.Type) =>
+  `${dialog._tag.toLowerCase()}/${dialog.messageId}`;
+
+/** The dialog the URL opens, with the choices it starts with. */
+function newDialog(props: HostProps) {
+  const [kind, messageId] = dialogInUrl(props)?.split("/") ?? [];
+
+  if (!messageId) return null;
+
+  switch (kind) {
+    case "unsubscribe": {
+      return SafetyDialog.Unsubscribe({ messageId, fallback: null });
+    }
+
+    case "block": {
+      return SafetyDialog.Block({
+        messageId,
+        scope: "address",
+        moveExisting: true,
+      });
+    }
+
+    case "filter": {
+      return SafetyDialog.Filter({ messageId });
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
+
+const isOpen = ({
+  model,
+  props,
+}: {
+  readonly model: typeof SafetyHostModel.Type;
+  readonly props: HostProps;
+}) => model.dialog !== null && dialogKey(model.dialog) === dialogInUrl(props);
 
 /**
  * Runs sender safety's actions for the mail screen: a headless provider
@@ -558,7 +616,7 @@ const SafetyHostDef = Html.component({
   model: SafetyHostModel,
   message: SafetyHostMessage,
   shares: {
-    value: ({ model }) => model,
+    value: ({ model, props }) => ({ ...model, open: isOpen({ model, props }) }),
     receives: [
       "ReceivedRequest",
       "RequestedCloseDialog",
@@ -567,6 +625,7 @@ const SafetyHostDef = Html.component({
       "SubmittedBlockForm",
       "ClickedUnsubscribe",
       "ClickedUnsubscribePage",
+      "EditedFilterRule",
       "SavedFilterRule",
     ],
   },
@@ -596,7 +655,7 @@ const SafetyHostDef = Html.component({
       },
     },
   },
-  restore: (model) => ({ ...model, open: false, busy: false }),
+  restore: (model) => ({ ...model, leaves: false, busy: false }),
 });
 
 /** The open conversation's message `id`, once it has loaded. */
@@ -646,46 +705,50 @@ const leaving = (r: Resolved) =>
     ? [NavigateMail.make({ to: listPlace(r.mailbox.id, r), replace: true })]
     : [];
 
+/** A step of its own, so Back closes the dialog; closing goes Back. */
+const stepDialog = (value: string | null) =>
+  StepSearch.make({ key: "safety", value }).pipe(Command.asNoop);
+
 export const SafetyHostNoDeps = SafetyHostDef.make({
-  init: () => ({
-    dialog: null,
-    open: false,
+  init: ({ props }) => ({
+    dialog: newDialog(props),
+    edited: false,
+    leaves: false,
     busy: false,
     error: null,
   }),
+  onPropsChange: (props, previous) =>
+    dialogInUrl(props) === dialogInUrl(previous)
+      ? undefined
+      : SafetyHostMessage.ChangedDialog(),
   update: {
+    ChangedDialog: ($) => {
+      const dialog = newDialog($.props);
+
+      if (dialog) return $.evolve({ dialog, edited: false, error: null });
+
+      return $.evolve({ leaves: false }).run(
+        ...($.model.leaves ? leaving(where($)) : [])
+      );
+    },
     ReceivedRequest: ($, { action, messageId }) => {
       const message = messageOf($.queries.conversation, messageId);
 
       if (!message || $.model.busy) return $.model;
       const r = where($);
       const mailboxId = r.mailboxId ?? "";
-      const fresh = { error: null, busy: false, open: true };
 
       switch (action) {
         case "safety:unsubscribe": {
-          return $.evolve({
-            ...fresh,
-            dialog: SafetyDialog.Unsubscribe({ messageId, fallback: null }),
-          });
+          return $.run(stepDialog(`unsubscribe/${messageId}`));
         }
 
         case "safety:block": {
-          return $.evolve({
-            ...fresh,
-            dialog: SafetyDialog.Block({
-              messageId,
-              scope: "address",
-              moveExisting: true,
-            }),
-          });
+          return $.run(stepDialog(`block/${messageId}`));
         }
 
         case "safety:filter": {
-          return $.evolve({
-            ...fresh,
-            dialog: SafetyDialog.Filter({ messageId }),
-          });
+          return $.run(stepDialog(`filter/${messageId}`));
         }
 
         case "safety:unblock": {
@@ -756,7 +819,7 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
       }
     },
     RequestedCloseDialog: ($) =>
-      $.model.busy ? $.model : $.evolve({ open: false }),
+      $.model.busy ? $.model : $.run(stepDialog(null)),
     PickedBlockScope: ($, { scope }) =>
       $.evolve({
         dialog: (dialog) =>
@@ -772,7 +835,7 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
     SubmittedBlockForm: ($) => {
       const { dialog } = $.model;
 
-      if (!$.model.open || dialog?._tag !== "Block" || $.model.busy) {
+      if (!isOpen($) || dialog?._tag !== "Block" || $.model.busy) {
         return $.model;
       }
 
@@ -804,8 +867,11 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
     },
     SucceededBlock: ($, { pattern, moved, movedExisting }) => {
       const r = where($);
+      const leaves = moved > 0 && movedExisting;
+      const open = isOpen($);
 
-      return $.evolve({ busy: false, open: false })
+      // Closing goes Back, so the list takes the conversation's place after it.
+      return $.evolve({ busy: false, leaves: open && leaves })
         .send(
           MailChanges,
           posted(
@@ -816,7 +882,7 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
             "ok"
           )
         )
-        .run(...(moved > 0 && movedExisting ? leaving(r) : []));
+        .run(...(open ? [stepDialog(null)] : leaves ? leaving(r) : []));
     },
     ClickedUnsubscribe: ($) => {
       const message = messageOf(
@@ -849,10 +915,9 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
     },
     SucceededUnsubscribe: ($, result) => {
       const done = (text: string, tone: "ok" | "error") =>
-        $.evolve({ busy: false, open: false }).send(
-          MailChanges,
-          posted(where($), text, tone)
-        );
+        $.evolve({ busy: false })
+          .send(MailChanges, posted(where($), text, tone))
+          .run(stepDialog(null));
 
       switch (result.outcome) {
         case "done": {
@@ -892,7 +957,7 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
         dialogMessageId($.model.dialog)
       );
 
-      if (!message) return $.evolve({ open: false });
+      if (!message) return $.run(stepDialog(null));
 
       return $.evolve({ busy: true }).run(
         Unsubscribe.make({
@@ -907,7 +972,8 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
         )
       );
     },
-    SucceededRecordPageOpened: ($) => $.evolve({ busy: false, open: false }),
+    SucceededRecordPageOpened: ($) =>
+      $.evolve({ busy: false }).run(stepDialog(null)),
     SucceededUnblock: ($, { pattern }) =>
       $.evolve({ busy: false }).send(
         MailChanges,
@@ -931,7 +997,7 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
         .run(...(left ? leaving(r) : []));
     },
     FailedAction: ($, { message }) =>
-      $.model.open &&
+      isOpen($) &&
       ($.model.dialog?._tag === "Block" ||
         $.model.dialog?._tag === "Unsubscribe")
         ? $.evolve({ busy: false, error: message })
@@ -939,17 +1005,18 @@ export const SafetyHostNoDeps = SafetyHostDef.make({
             MailChanges,
             posted(where($), message, "error")
           ),
+    EditedFilterRule: ($) => $.evolve({ edited: true }),
     SavedFilterRule: ($) =>
-      $.evolve({ open: false }).send(
-        MailChanges,
-        posted(where($), "Rule created", "ok")
+      $.send(MailChanges, posted(where($), "Rule created", "ok")).run(
+        stepDialog(null)
       ),
   },
 });
 
 type HostH = Html.H<typeof SafetyDialogsMessage.Type>;
 
-type HostModel = typeof SafetyHostModel.Type;
+/** What the host shares: its state, and whether its dialog shows. */
+type HostModel = typeof SafetyHostModel.Type & { readonly open: boolean };
 
 /** The message the open dialog is about. */
 const dialogMessageId = (dialog: HostModel["dialog"]) =>
@@ -1129,7 +1196,8 @@ export const SafetyHost = SafetyHostNoDeps;
 /** What the host runs on: the organize API and mail navigation. */
 export const SafetyHostLayer = Layer.mergeAll(
   OrganizeLayer,
-  NavigateMail.layer
+  NavigateMail.layer,
+  StepSearch.layer
 );
 
 /* The dialogs, drawn on the mail screen from what the host shares -------- */
@@ -1189,6 +1257,7 @@ export const SafetyDialogsNoDeps = Html.component({
           title: "Filter messages like this",
           detail:
             "A rule for new mail, shared with everyone who can access this mailbox.",
+          unsaved: model.edited,
           onClose: SafetyDialogsMessage.RequestedCloseDialog(),
           body: RuleEditor(h, {
             key: `filter-${message.id}`,
@@ -1199,6 +1268,7 @@ export const SafetyDialogsNoDeps = Html.component({
             },
             onEmit: {
               Saved: () => SafetyDialogsMessage.SavedFilterRule(),
+              Edited: () => SafetyDialogsMessage.EditedFilterRule(),
               Cancelled: () => SafetyDialogsMessage.RequestedCloseDialog(),
             },
             fallback: () => h.span.attr("hidden", ""),

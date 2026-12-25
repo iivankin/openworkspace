@@ -6,7 +6,7 @@ import {
 } from "@open-workspace/core/module";
 import type { AppEnv, Database } from "@open-workspace/core/module";
 import { users } from "@open-workspace/core/schema";
-import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
 
@@ -15,9 +15,11 @@ import {
   CALENDAR_WRITE_SCOPE,
   calendarColors,
   invitationAnswers,
+  MAX_CALENDARS,
   MAX_REMINDERS,
 } from "../shared/module.ts";
 import type { CalendarColor } from "../shared/module.ts";
+import { hostChangeMails } from "./booking.ts";
 import {
   freeBusyReply,
   freeBusyRequest,
@@ -26,8 +28,11 @@ import {
 } from "./caldav-schedule.ts";
 import {
   answerEvent,
+  BookedTogetherError,
   cancelBookingOf,
   deleteCalendar,
+  ensureSends,
+  isBooked,
   knownToOthers,
   removeEvent,
   removeWhole,
@@ -38,23 +43,28 @@ import type { IcsEvent } from "./ics.ts";
 import { replayMail } from "./inbound.ts";
 import { guestMails, replyMails, writable } from "./itip.ts";
 import { sendingMailboxes } from "./mail.ts";
-import { deferRemoval, removalFits, takeRemoval } from "./removals.ts";
+import {
+  deferRemoval,
+  removalFits,
+  removalFor,
+  takeRemoval,
+} from "./removals.ts";
 import { revised } from "./scheduling.ts";
 import { calendars, events, invitations } from "./schema.ts";
-import type {
-  CalendarRow,
-  EventRow,
-  StoredAttendee,
-  StoredOrganizer,
-} from "./schema.ts";
+import type { EventRow, StoredAttendee, StoredOrganizer } from "./schema.ts";
 import { holds, masterOf, NEW } from "./series.ts";
 import {
   busyBlocks,
   CalendarError,
+  calendarsOf,
+  colorOf,
   createCalendar,
   icsRowValues,
+  seriesRows,
   setUp,
+  usableBy,
 } from "./store.ts";
+import type { UsableCalendar } from "./store.ts";
 import {
   calendarVersions,
   changedSince,
@@ -68,8 +78,8 @@ import { childOf, childrenOf, escapeXml, parseXml, XmlError } from "./xml.ts";
 import type { XmlElement } from "./xml.ts";
 
 /**
- * CalDAV (RFC 4791) for apps that sync: each person's calendars as
- * collections, an event (with its changed occurrences) as one `.ics`
+ * CalDAV (RFC 4791) for apps that sync: each person's calendars, and
+ * their teams', as collections, an event (with its changed occurrences) as one `.ics`
  * resource. Apps find it from /.well-known/caldav (RFC 6764). It signs in
  * with an OAuth token issued for /caldav (or MCP), with the calendar's
  * scopes, or with the person's address and an app password made for it
@@ -153,6 +163,9 @@ type Dav = {
 };
 
 // Responses.
+
+/** What a calendar here holds. No to-do lists. */
+const EVENTS_ONLY = `<c:comp name="VEVENT"/>`;
 
 const xmlHeaders = { "content-type": "application/xml; charset=utf-8" };
 
@@ -345,24 +358,19 @@ function pathOfHref(value: string, origin: string) {
 
 // The person's data.
 
-/** The person's calendar at a path segment: its id, or the name an app made it under. */
-async function ownedCalendar(dav: Dav, segment: string) {
-  const [row] = await dav.db
-    .select()
-    .from(calendars)
-    .where(
-      and(
-        eq(calendars.ownerUserId, dav.actor.id),
-        or(eq(calendars.id, segment), eq(calendars.davName, segment))
-      )
-    )
-    .limit(1);
+/** The calendar at a path segment, theirs or their team's: its id, or the name an app made it under. */
+async function calendarAt(dav: Dav, segment: string) {
+  const [row] = await calendarsOf(
+    dav.db,
+    dav.actor.id,
+    or(eq(calendars.id, segment), eq(calendars.davName, segment))
+  );
 
   return row ?? null;
 }
 
 /** A calendar's path segment. */
-const segmentOf = (row: CalendarRow) => row.davName ?? row.id;
+const segmentOf = (row: UsableCalendar) => row.davName ?? row.id;
 
 const defaultName = (uid: string) => `${uid}.ics`;
 
@@ -613,7 +621,7 @@ function scheduleProps(dav: Dav, kind: "inbox" | "outbox", defaultId: string) {
           [
             key(CAL, "schedule-default-calendar-URL"),
             async () => {
-              const row = await ownedCalendar(dav, defaultId);
+              const row = await calendarAt(dav, defaultId);
 
               return href(
                 calendarPath(dav.actor.id, row ? segmentOf(row) : defaultId)
@@ -630,12 +638,16 @@ function homeProps(dav: Dav) {
     ...commonProps(dav),
     [key(DAV, "resourcetype"), () => tag(DAV, "collection")],
     [key(DAV, "displayname"), () => "Calendars"],
+    // Events only: without this, an iPhone tries to make a list for its
+    // Reminders here.
+    [
+      key(CAL, "supported-calendar-component-sets"),
+      () => tag(CAL, "supported-calendar-component-set", EVENTS_ONLY),
+    ],
   ]) satisfies Props;
 }
 
-function calendarProps(dav: Dav, row: CalendarRow, version: number) {
-  const color = calendarColors.find((item) => item === row.color) ?? "c1";
-
+function calendarProps(dav: Dav, row: UsableCalendar, version: number) {
   return new Map([
     ...commonProps(dav),
     [
@@ -643,14 +655,15 @@ function calendarProps(dav: Dav, row: CalendarRow, version: number) {
       () => tag(DAV, "collection") + tag(CAL, "calendar"),
     ],
     [key(DAV, "displayname"), () => escapeXml(row.name)],
-    [key(APPLE, "calendar-color"), () => `${colorHex[color]}FF`],
-    [key(APPLE, "calendar-order"), () => String(row.position + 1)],
+    [key(APPLE, "calendar-color"), () => `${colorHex[colorOf(row.color)]}FF`],
+    // Teams' calendars after the person's own.
+    [
+      key(APPLE, "calendar-order"),
+      () => String((row.teamId === null ? row.position : MAX_CALENDARS) + 1),
+    ],
     [key(CS, "getctag"), () => `"${version}"`],
     [key(DAV, "sync-token"), () => syncToken(version)],
-    [
-      key(CAL, "supported-calendar-component-set"),
-      () => `<c:comp name="VEVENT"/>`,
-    ],
+    [key(CAL, "supported-calendar-component-set"), () => EVENTS_ONLY],
     [key(CAL, "max-resource-size"), () => String(MAX_ICS_BYTES)],
     [
       key(DAV, "supported-report-set"),
@@ -725,11 +738,7 @@ async function propfind(dav: Dav, target: Target) {
       const responses = [await response(homePath(me), homeProps(dav), asked)];
 
       if (deep) {
-        const rows = await dav.db
-          .select()
-          .from(calendars)
-          .where(eq(calendars.ownerUserId, me))
-          .orderBy(asc(calendars.position));
+        const rows = await calendarsOf(dav.db, me);
 
         const versions = await calendarVersions(
           dav.db,
@@ -762,7 +771,7 @@ async function propfind(dav: Dav, target: Target) {
     }
 
     case "calendar": {
-      const row = await ownedCalendar(dav, target.calendarId);
+      const row = await calendarAt(dav, target.calendarId);
 
       if (!row) return new Response("Not found", { status: 404 });
       const versions = await calendarVersions(dav.db, [row.id]);
@@ -825,7 +834,7 @@ async function propfind(dav: Dav, target: Target) {
     }
 
     case "object": {
-      const row = await ownedCalendar(dav, target.calendarId);
+      const row = await calendarAt(dav, target.calendarId);
 
       const found = row
         ? await resourceNamed(dav.db, row.id, target.name)
@@ -913,7 +922,7 @@ async function report(dav: Dav, target: Target) {
     return davError(403, DAV, "supported-report");
   }
 
-  const row = await ownedCalendar(dav, target.calendarId);
+  const row = await calendarAt(dav, target.calendarId);
 
   if (!row) return new Response("Not found", { status: 404 });
   const asked = askedProps(body);
@@ -1002,7 +1011,7 @@ const syncResponse = (responses: readonly string[], upTo: number) =>
  */
 async function syncCollection(
   dav: Dav,
-  row: CalendarRow,
+  row: UsableCalendar,
   body: XmlElement,
   asked: readonly XmlElement[] | "all"
 ) {
@@ -1095,7 +1104,7 @@ async function put(dav: Dav, target: Target) {
   }
 
   if (!dav.canWrite) return davError(403, DAV, "need-privileges");
-  const row = await ownedCalendar(dav, target.calendarId);
+  const row = await calendarAt(dav, target.calendarId);
 
   if (!row) return new Response("Not found", { status: 404 });
   const text = await dav.c.req.raw.text();
@@ -1165,7 +1174,7 @@ async function put(dav: Dav, target: Target) {
 /** Saves a file's events as the resource `existing` is, or a new one: by whose event it is. */
 async function putEvent(
   dav: Dav,
-  row: CalendarRow,
+  row: UsableCalendar,
   name: string,
   existing: Resource | null,
   items: readonly IcsEvent[],
@@ -1205,45 +1214,91 @@ async function putEvent(
     !mine.has(organizer) &&
     myAddress !== undefined
   ) {
+    if (row.teamId !== null) throw new OwnOnlyError();
     await putInvitationCopy(dav, row.id, name, items, myAddress);
 
     return new Response(null, { status: 201 });
   }
 
-  const refused = await putOwn(dav, row.id, name, existing, items);
+  const refused = await putOwn(dav, row, name, existing, items);
 
   return refused ?? new Response(null, { status: created ? 201 : 204 });
 }
 
+/** An invitation or a booking put on a team's calendar: it's with the person, not the team. */
+class OwnOnlyError extends CalendarError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "Invitations and bookings stay on your own calendars, not a team's"
+    );
+  }
+}
+
 /**
- * An app moving an event here from another of the person's calendars: a
+ * An app moving an event here from another calendar the person uses: a
  * PUT here and a DELETE there, in either order. Its rows come here, as
  * they are, from the other calendar or from the delete waiting to tell
  * others (removals.ts); the PUT then changes them as any other, and no one
- * hears of the move. Null when the UID is new to the person.
+ * hears of the move. Null when the UID is new to the person. A team's
+ * event they're a guest of isn't moved: this is their invitation to it.
  */
 async function movedHere(
   dav: Dav,
-  row: CalendarRow,
+  row: UsableCalendar,
   name: string,
   uid: string
 ) {
   const davName = name === defaultName(uid) ? null : name;
 
-  const [elsewhere] = await dav.db
-    .select({ calendarId: events.calendarId })
+  const there = await dav.db
+    .select({ event: events, teamId: calendars.teamId })
     .from(events)
     .innerJoin(calendars, eq(calendars.id, events.calendarId))
     .where(
       and(
-        eq(calendars.ownerUserId, dav.actor.id),
+        usableBy(dav.db, dav.actor.id),
         ne(events.calendarId, row.id),
         eq(events.uid, uid)
       )
-    )
-    .limit(1);
+    );
+
+  const addresses = await calendarAddresses(dav);
+
+  const elsewhere = there.find(
+    ({ event, teamId }) =>
+      teamId === null ||
+      !event.attendees.some((guest) => addresses.includes(guest.address))
+  )?.event;
+
+  /** Refuses what stays where it is: an invitation the person got or a booking with them off a team's calendar, one with several of a team on it. */
+  const ensureMoves = async (rows: readonly EventRow[]) => {
+    const from = rows[0]?.calendarId;
+
+    // Put back where it was.
+    if (from === undefined || from === row.id) return;
+    const booked = await isBooked(dav.db, rows);
+
+    if (
+      row.teamId !== null &&
+      (booked || rows.some((item) => item.replyAddress !== null))
+    ) {
+      throw new OwnOnlyError();
+    }
+
+    if (!booked) return;
+
+    const [team] = await dav.db
+      .select({ id: calendars.teamId })
+      .from(calendars)
+      .where(and(eq(calendars.id, from), isNotNull(calendars.teamId)));
+
+    if (team) throw new BookedTogetherError();
+  };
 
   if (elsewhere) {
+    await ensureMoves(await seriesRows(dav.db, elsewhere.calendarId, uid));
+
     await dav.db
       .update(events)
       .set({ calendarId: row.id, davName })
@@ -1251,7 +1306,10 @@ async function movedHere(
         and(eq(events.calendarId, elsewhere.calendarId), eq(events.uid, uid))
       );
   } else {
-    const removed = await takeRemoval(dav.db, dav.actor.id, uid);
+    const waiting = await removalFor(dav.db, dav.actor.id, uid);
+
+    if (waiting) await ensureMoves(waiting.rows);
+    const removed = waiting && (await takeRemoval(dav.db, waiting.id));
 
     const [first, ...rest] = (removed?.rows ?? []).map((item) =>
       dav.db
@@ -1409,7 +1467,7 @@ const guestsOf = (
  */
 async function putOwn(
   dav: Dav,
-  calendarId: string,
+  { id: calendarId, teamId }: UsableCalendar,
   name: string,
   existing: Resource | null,
   items: readonly IcsEvent[]
@@ -1417,6 +1475,8 @@ async function putOwn(
   const now = Date.now();
   const me = dav.actor.email.toLowerCase();
   const master = existing?.rows.find((item) => item.recurrenceId === 0);
+  // On a team's calendar it may be a guest who changes it: they stay one.
+  const host = (teamId === null ? null : master?.organizer?.address) ?? me;
 
   const fileMaster =
     items.find((item) => item.recurrenceId === null) ?? items[0];
@@ -1444,7 +1504,7 @@ async function putOwn(
   const guests = (item: IcsEvent) =>
     item.attendees.filter(
       (attendee) =>
-        attendee.address !== me &&
+        attendee.address !== host &&
         attendee.address !== inviter?.address &&
         attendee.address !== named
     );
@@ -1486,7 +1546,7 @@ async function putOwn(
     master.status !== "cancelled" &&
     fileMaster?.recurrenceId === null &&
     fileMaster.status === "cancelled" &&
-    (await cancelBookingOf(dav.c.env, dav.db, [master]))
+    (await cancelBookingOf(dav.c.env, dav.db, dav.actor.id, [master]))
   ) {
     return null;
   }
@@ -1533,11 +1593,17 @@ async function putOwn(
   });
 
   const quiet = new Set(items.flatMap((item) => item.selfScheduled));
+  const news = await hostChangeMails(dav.c.env, dav.db, dav.actor.id, before);
+  const saving = revised({ before, after });
+
+  // Someone else on the team invited its guests: only they can tell them.
+  if (teamId !== null) {
+    await ensureSends(dav.c.env, dav.actor.id, news(saving, quiet));
+  }
 
   await commit(dav.c.env, {
-    changes: [revised({ before, after })],
-    mails: (saved) =>
-      saved.flatMap((change) => guestMails(dav.actor.id, change, quiet)),
+    changes: [saving],
+    mails: (saved) => saved.flatMap((change) => news(change, quiet)),
   });
 
   return null;
@@ -1632,7 +1698,7 @@ async function removeOnce(dav: Dav, target: Target) {
   if (!dav.canWrite) return davError(403, DAV, "need-privileges");
 
   if (target.kind === "calendar") {
-    const row = await ownedCalendar(dav, target.calendarId);
+    const row = await calendarAt(dav, target.calendarId);
 
     if (!row) return new Response("Not found", { status: 404 });
     // As in the app: guests and booking guests of what's to come hear of it.
@@ -1645,13 +1711,22 @@ async function removeOnce(dav: Dav, target: Target) {
     return new Response("Not allowed", { status: 405 });
   }
 
-  const row = await ownedCalendar(dav, target.calendarId);
+  const row = await calendarAt(dav, target.calendarId);
   const found = row ? await resourceNamed(dav.db, row.id, target.name) : null;
 
   if (!row || !found) return new Response("Not found", { status: 404 });
 
   if (await preconditionFailed(dav.c, found)) {
     return new Response("Precondition failed", { status: 412 });
+  }
+
+  if (row.teamId !== null) {
+    const change = { before: found.rows, after: [] };
+    await ensureSends(
+      dav.c.env,
+      dav.actor.id,
+      guestMails(dav.actor.id, change)
+    );
   }
 
   // As deleting in the app: guests hear of it, an invitation is declined,
@@ -1677,7 +1752,7 @@ function setProps(body: XmlElement | null) {
 }
 
 /** What PROPPATCH may change of a calendar. */
-type CalendarChanges = Partial<Pick<CalendarRow, "name" | "color">>;
+type CalendarChanges = { name?: string; color?: CalendarColor };
 
 async function proppatch(dav: Dav, target: Target) {
   if (target.kind !== "calendar") {
@@ -1685,7 +1760,7 @@ async function proppatch(dav: Dav, target: Target) {
   }
 
   if (!dav.canWrite) return davError(403, DAV, "need-privileges");
-  const row = await ownedCalendar(dav, target.calendarId);
+  const row = await calendarAt(dav, target.calendarId);
 
   if (!row) return new Response("Not found", { status: 404 });
   const props = setProps(await bodyXml(dav.c));
@@ -1696,7 +1771,10 @@ async function proppatch(dav: Dav, target: Target) {
     const name = prop.text.trim();
     const color = nearestColor(prop.text);
 
-    if (prop.ns === DAV && prop.name === "displayname" && name !== "") {
+    if (row.teamId !== null) {
+      // Named as the team is, in the color Administration gave it.
+      statuses.push(propstatOne(prop, 403));
+    } else if (prop.ns === DAV && prop.name === "displayname" && name !== "") {
       changes.name = clip(name, 80);
       statuses.push(propstatOne(prop, 200));
     } else if (prop.ns === APPLE && prop.name === "calendar-color" && color) {
@@ -1754,7 +1832,7 @@ async function mkcalendar(
   }
 
   // The name is the person's own: another person's calendars don't matter.
-  if (await ownedCalendar(dav, target.calendarId)) {
+  if (await calendarAt(dav, target.calendarId)) {
     return davError(405, DAV, "resource-must-be-null");
   }
 
@@ -1871,7 +1949,7 @@ async function get(dav: Dav, target: Target, head: boolean) {
     return new Response("Use PROPFIND", { status: 405 });
   }
 
-  const row = await ownedCalendar(dav, target.calendarId);
+  const row = await calendarAt(dav, target.calendarId);
   const found = row ? await resourceNamed(dav.db, row.id, target.name) : null;
 
   if (!found) return new Response("Not found", { status: 404 });
@@ -1945,7 +2023,7 @@ async function serve(c: Context<AppEnv>) {
     });
   }
 
-  // Another person's calendars aren't shared over CalDAV.
+  // Everyone's calendars, their teams' too, are under their own address.
   if (!target || ("userId" in target && target.userId !== dav.actor.id)) {
     return new Response("Not found", { status: 404 });
   }

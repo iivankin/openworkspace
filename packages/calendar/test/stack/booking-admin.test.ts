@@ -1,7 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { createDb } from "@open-workspace/core/module";
-import { users } from "@open-workspace/core/schema";
 import { required } from "@open-workspace/core/shared";
 import {
   env,
@@ -16,6 +14,7 @@ import {
   DAY,
   defaultCalendar,
   HOUR,
+  member,
   occurrences,
   ORIGIN,
   signIn,
@@ -66,7 +65,6 @@ function book(path: string, start: number, email: string) {
     },
     body: new URLSearchParams({
       slot: String(start),
-      tz: "UTC",
       name: "Guest",
       email,
       notes: "",
@@ -75,43 +73,8 @@ function book(path: string, start: number, email: string) {
   });
 }
 
-/** A member who isn't an administrator, signed in; their id and cookie. */
-async function member(name: string) {
-  const userId = `usr_${crypto.randomUUID()}`;
-  const now = new Date();
-
-  await createDb(env.DB)
-    .insert(users)
-    .values({
-      id: userId,
-      name,
-      email: `${userId}@example.test`,
-      role: "member",
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-    });
-
-  const login = await worker.fetch(`${ORIGIN}/api/auth/mock/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userId }),
-  });
-
-  expect(login.status).toBe(200);
-  await login.arrayBuffer();
-
-  return {
-    userId,
-    cookie: required(
-      login.headers.get("set-cookie")?.split(";", 1)[0],
-      "login sets a session cookie"
-    ),
-  };
-}
-
 const types = (as: string, zone = "UTC") =>
-  call<{ handle: string | null; types: BookingType[] }>(
+  call<{ handle: string; types: BookingType[] }>(
     as,
     `/api/calendar/booking-types?zone=${encodeURIComponent(zone)}`
   );
@@ -119,10 +82,6 @@ const types = (as: string, zone = "UTC") =>
 beforeAll(async () => {
   cookie = await signIn();
   calendarId = await defaultCalendar(cookie);
-  await call(cookie, "/api/calendar/preferences", {
-    method: "PUT",
-    body: { handle: "host" },
-  });
 });
 
 describe("a booking", () => {
@@ -137,7 +96,7 @@ describe("a booking", () => {
     // Different times of one day: only the cap stands between them.
     const answers = await Promise.all(
       [10, 12, 14].map((hour, index) =>
-        book("/book/host/capped", at(hour), `racer${index}@example.net`)
+        book("/book/admin/capped", at(hour), `racer${index}@example.net`)
       )
     );
 
@@ -189,7 +148,7 @@ describe("a booking", () => {
 });
 
 describe("booking pages opened the first time", () => {
-  it("get an address from the name and two starters, off, once", async () => {
+  it("get a link from the name and two starters, off, once", async () => {
     const lee = await member("Zoë Lee");
     // Asked before the calendars set the person's zone: the device's.
     const first = await types(lee.cookie, "Europe/Berlin");
@@ -224,20 +183,20 @@ describe("booking pages opened the first time", () => {
     // Deleted, they stay deleted.
     expect((await types(lee.cookie)).body.types).toEqual([]);
 
-    // Someone of the same name gets the next free address.
+    // Someone of the same name gets the next free link.
     expect((await types((await member("Zoe Lee")).cookie)).body.handle).toBe(
       "zoe-lee-2"
     );
   });
 });
 
-describe("Administration → Calendars", () => {
+describe("a person's calendar data in Administration", () => {
   it("is for those who may manage calendars", async () => {
     const outsider = await member("Mallory");
 
     const answers = await Promise.all([
-      call(outsider.cookie, "/api/admin/calendars"),
-      call(outsider.cookie, `/api/admin/calendars/${outsider.userId}`, {
+      call(outsider.cookie, `/api/admin/calendars/people/${outsider.userId}`),
+      call(outsider.cookie, `/api/admin/calendars/people/${outsider.userId}`, {
         method: "DELETE",
       }),
     ]);
@@ -245,7 +204,7 @@ describe("Administration → Calendars", () => {
     expect(answers.map((answer) => answer.status)).toEqual([403, 403]);
   });
 
-  it("changes someone's address and deletes their calendar data", async () => {
+  it("says what they have, and deletes it", async () => {
     const ada = await member("Ada");
     await types(ada.cookie);
 
@@ -258,33 +217,32 @@ describe("Administration → Calendars", () => {
 
     expect(made.status).toBe(201);
 
-    const renamed = await call(
-      cookie,
-      `/api/admin/calendars/${ada.userId}/handle`,
-      { method: "PUT", body: { handle: "ada-l" } }
-    );
-
-    expect(renamed.status).toBe(200);
-    const booked = await book("/book/ada-l/talk", at(11), "fan@example.net");
+    const booked = await book("/book/ada/talk", at(11), "fan@example.net");
 
     expect(booked.status).toBe(303);
     await booked.arrayBuffer();
 
-    const listed = await call<{
-      people: { userId: string; handle: string; upcomingBookings: number }[];
-    }>(cookie, "/api/admin/calendars");
+    const has = () =>
+      call<{ person: object | null }>(
+        cookie,
+        `/api/admin/calendars/people/${ada.userId}`
+      );
 
-    expect(
-      listed.body.people.find((person) => person.userId === ada.userId)
-    ).toMatchObject({ handle: "ada-l", upcomingBookings: 1 });
+    expect((await has()).body.person).toEqual({
+      calendars: 1,
+      events: 1,
+      bookingTypes: 3,
+      upcomingBookings: 1,
+    });
 
     const erased = await call<{ cancelled: number }>(
       cookie,
-      `/api/admin/calendars/${ada.userId}`,
+      `/api/admin/calendars/people/${ada.userId}`,
       { method: "DELETE" }
     );
 
     expect(erased.body).toMatchObject({ cancelled: 1 });
+    expect((await has()).body.person).toBeNull();
 
     const rows = await Promise.all(
       [
@@ -299,7 +257,7 @@ describe("Administration → Calendars", () => {
 
     expect(rows.map((row) => row?.n)).toEqual([0, 0, 0, 0]);
 
-    const page = await worker.fetch(`${ORIGIN}/book/ada-l/talk`);
+    const page = await worker.fetch(`${ORIGIN}/book/ada/talk`);
 
     expect(page.status).toBe(404);
     await page.arrayBuffer();

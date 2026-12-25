@@ -8,6 +8,7 @@ import { Icon } from "../components/icon.ts";
 import type { AreaContext } from "../modules/area.ts";
 import type { ClientModule, ScreenContext } from "../modules/contract.ts";
 import { clientModules } from "../modules/registry.ts";
+import { dateLocale } from "../ui/date-locale.ts";
 import { HomeApps } from "./home-apps.ts";
 
 function greeting(now: Date) {
@@ -42,7 +43,7 @@ function accountLine(account: BootstrapAccount) {
     : `${account.email}, in ${teamList(account.teams)}`;
 }
 
-const today = new Intl.DateTimeFormat("en", {
+const today = new Intl.DateTimeFormat(dateLocale, {
   weekday: "long",
   month: "long",
   day: "numeric",

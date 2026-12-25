@@ -16,16 +16,22 @@ export const CALENDAR_PATH = "/calendar";
 /** Public booking pages, served by the Worker without the app. */
 export const BOOKING_PATH = "/book";
 
+/** What a team's booking page emails its guests from, in place of a mailbox: the host's own address. */
+export const HOST_ADDRESS = "host";
+
 /** Subscription feeds (`/calendar-feeds/<token>.ics`), read by phones and other calendars. */
 export const FEED_PATH = "/calendar-feeds";
 
 /** CalDAV (RFC 4791): calendars for apps that sync, found from /.well-known/caldav. */
 export const CALDAV_PATH = "/caldav";
 
+/** Configuration profiles (`/calendar-profile/<token>`) that set CalDAV up on an iPhone, iPad or Mac. */
+export const PROFILE_PATH = "/calendar-profile";
+
 /** Every minute: reminders go out on time. */
 export const REMINDER_CRON = "* * * * *";
 
-/** Lets a member change anyone's booking page address and delete their calendar data, under Administration → Calendars. */
+/** Lets a member set up teams' calendars and booking pages and delete someone's calendar data, on the team's and the person's page in Administration, and import calendars for others (the `import` CLI). */
 export const MANAGE_CALENDARS = "manage_calendars";
 
 /** The OAuth scope that hands an app MANAGE_CALENDARS. */
@@ -36,7 +42,7 @@ export const calendarPermissions: PermissionDefinition[] = [
     id: MANAGE_CALENDARS,
     label: "Manage calendars",
     description:
-      "Change anyone's booking page address and delete someone's calendar data.",
+      "Set up a team's calendar and booking pages, import calendars for others, and delete someone's calendar data.",
     scope: MANAGE_CALENDARS_SCOPE,
   },
 ];
@@ -66,12 +72,12 @@ export const calendarWebhookEvents = {
   [EVENT_CREATED_EVENT]: {
     label: "Event added",
     description:
-      "When someone adds an event to their calendar, with its time and guests.",
+      "When someone adds an event to their calendar or their team's, with its time and guests.",
   },
   [BOOKING_CREATED_EVENT]: {
     label: "Time booked",
     description:
-      "When a guest books time on someone's booking page, with the guest and the time.",
+      "When a guest books time on someone's or a team's booking page, with the guest, the hosts and the time.",
   },
   [BOOKING_CANCELLED_EVENT]: {
     label: "Booking cancelled",
