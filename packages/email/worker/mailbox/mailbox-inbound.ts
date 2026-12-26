@@ -62,6 +62,7 @@ import {
 } from "./schema";
 import type { Email, NewEmail, PendingInbound } from "./schema";
 import {
+  earlierMail,
   senderFeedbackSummary,
   senderHistory,
   senderStatuses,
@@ -375,6 +376,11 @@ export async function inboundSenderSignals(
       feedback: from.address ? senderFeedbackSummary(m.db, from.address) : null,
       workspaceFeedback,
       delivery,
+      // Anyone can write a known service's address into From.
+      earlierMail:
+        authentication?.verdict === "verified"
+          ? earlierMail(m.db, from.address)
+          : null,
     }),
   };
 }

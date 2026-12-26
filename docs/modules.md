@@ -466,12 +466,14 @@ await sendPush(env, event.userId, {
   body: "Room 2 · until 10:30",
   url: `/calendar/${event.id}`, // a path in the app; opened when it's clicked
   tag: `event-${event.id}`, // a newer push with the same tag replaces it
+  maxAgeMs: 60 * 60 * 1000, // how long it's worth showing late; 15 minutes if left out
 });
 ```
 
 - `sendPush` queues one delivery per device of the person, if they're active,
   and resolves once queued. A delivery is retried while the push service is
-  down and dropped after 15 minutes.
+  down, and a device that is offline gets it when it's back, until `maxAgeMs`
+  has passed (15 minutes unless given, a day at most).
 - To let people choose what notifies them (mail does it per mailbox), keep
   the preference in your own tables and Settings section, and check it before
   calling `sendPush`.

@@ -509,6 +509,74 @@ describe("mailbox conversation index", () => {
     ).toMatchObject({ mailboxState: "active" });
   });
 
+  it("tells the AI what an authenticated sender's organization sent before", async () => {
+    const mailboxId = `mbx_earlier_mail_${crypto.randomUUID()}`;
+    const mailbox = mailboxStub(mailboxId);
+    const now = Date.now();
+
+    await mailbox.testFake({ push: "capture", classifier: spamClassifier() });
+
+    const seed = (id: string, address: string, ageMs: number) => ({
+      ...incoming({
+        id,
+        conversationId: `conv_${id}`,
+        timelineAt: new Date(now - ageMs),
+        bodyText: "Hello.",
+      }),
+      fromJson: [{ address, name: null }],
+    });
+
+    await mailbox.seedMailbox(
+      [],
+      [
+        seed("newsletter", "news@mail.service.example", 1000),
+        seed("welcome", "hello@service.example", 3000),
+        seed("binned", "hello@service.example", 2000),
+        seed("lookalike", "hello@notservice.example", 4000),
+      ]
+    );
+    await mailbox.bulkUpdateConversations(
+      ["conv_binned"],
+      "inbox",
+      { mailboxState: "trash" },
+      { userId: "usr_earlier_mail", trustSenders: false }
+    );
+
+    const deliver = (id: string, trace: string[]) =>
+      deliverInbound(mailbox, mailboxId, {
+        id: `delivery_${id}_${crypto.randomUUID()}`,
+        from: "team@service.example",
+        body: "Our news.",
+        inReplyTo: null,
+        trace,
+      });
+
+    // Anyone can write the service's address into From.
+    await deliver("forged", []);
+    await deliver("genuine", [
+      "Received: from mail.service.example (192.0.2.10)",
+      "        by cloudflare-email.net (cloudflare) id 0a1b2c3d4e5f",
+      "        for <me@example.test>; Sat, 31 Oct 2026 10:00:00 +0000",
+      "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=service.example policy.dmarc=reject; spf=pass smtp.mailfrom=team@service.example",
+    ]);
+
+    const told = (await mailbox.testCalls()).flatMap((call) =>
+      call.kind === "doGenerate"
+        ? [
+            /earlierMail":(null|\{.*?\})/u.exec(
+              call.data.prompt.replaceAll("\\", "")
+            )?.[1],
+          ]
+        : []
+    );
+
+    expect(told).toEqual([
+      "null",
+      // The forged one was kept too: it is mail from that address.
+      '{"messages":3,"firstSubjects":["Subject welcome","Subject newsletter","New"]}',
+    ]);
+  });
+
   it("puts a spam reply marked Not spam back into the conversation it answers", async () => {
     const mailboxId = `mbx_not_spam_rejoin_${crypto.randomUUID()}`;
     const mailbox = mailboxStub(mailboxId);

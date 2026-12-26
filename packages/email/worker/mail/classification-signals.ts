@@ -46,6 +46,8 @@ export type ClassificationSignals = {
     knownAddressee: boolean;
     forwardedVia: string | null;
   } | null;
+  /** Mail from the sender's organization already kept here, when DMARC verified the sender. */
+  earlierMail: EarlierMail | null;
   /** The same counts from every other mailbox in the workspace. */
   workspaceFeedback: {
     spamReports: number;
@@ -55,6 +57,13 @@ export type ClassificationSignals = {
   } | null;
 };
 
+/**
+ * What an organization sent this mailbox before that isn't in Spam or Trash:
+ * how many messages, and the subjects of the first ones. A welcome or a
+ * receipt among them says its newsletter was asked for.
+ */
+export type EarlierMail = { messages: number; firstSubjects: string[] };
+
 export function classificationSignals(input: {
   authentication: InboundAuthentication | null;
   intel: SenderIntel | null;
@@ -62,6 +71,7 @@ export function classificationSignals(input: {
   warnings: SecurityWarning[];
   feedback?: ClassificationSignals["userFeedback"];
   workspaceFeedback?: ClassificationSignals["workspaceFeedback"];
+  earlierMail?: EarlierMail | null;
   delivery?: DeliveryFacts | null;
 }) {
   const auth = input.authentication;
@@ -117,6 +127,7 @@ export function classificationSignals(input: {
           forwardedVia: input.delivery.forwardedVia,
         }
       : null,
+    earlierMail: input.earlierMail ?? null,
     workspaceFeedback:
       input.workspaceFeedback &&
       Object.values(input.workspaceFeedback).some((count) => count > 0)

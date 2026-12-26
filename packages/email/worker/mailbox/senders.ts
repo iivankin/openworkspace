@@ -1,5 +1,14 @@
 import { inJsonList } from "@open-workspace/core/module";
-import { and, desc, eq, sql as query, inArray, isNotNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  sql as query,
+  inArray,
+  isNotNull,
+  notInArray,
+} from "drizzle-orm";
 
 import { blockPatternsFor } from "../../shared/mail-feedback";
 import type {
@@ -7,8 +16,10 @@ import type {
   SenderBlock,
   SenderStatus,
 } from "../../shared/mail-feedback";
+import type { EarlierMail } from "../mail/classification-signals";
 import type { SenderHistory } from "../mail/message-security";
-import { senderFeedback, senders } from "./schema";
+import { organizationalDomain } from "../mail/org-domain";
+import { conversations, emails, senderFeedback, senders } from "./schema";
 import type { NewEmail } from "./schema";
 import type { MailboxDatabase } from "./support";
 
@@ -382,3 +393,48 @@ export function senderFeedbackSummary(db: MailboxDatabase, address: string) {
 }
 
 export type SenderFeedbackSummary = ReturnType<typeof senderFeedbackSummary>;
+
+const EARLIER_SUBJECTS = 5;
+
+/**
+ * Mail from `address`'s organization (its registrable domain) that this
+ * mailbox kept, for the classifier; null when there is none.
+ */
+export function earlierMail(db: MailboxDatabase, address: string) {
+  const organization = organizationalDomain(address);
+
+  if (!organization) return null;
+
+  const known = db
+    .select({ address: senders.address })
+    .from(senders)
+    .where(
+      query`${senders.domain} = ${organization} or substr(${senders.domain}, ${-organization.length - 1}) = ${`.${organization}`}`
+    );
+
+  const from = query<string>`lower(json_extract(${emails.fromJson}, '$[0].address'))`;
+
+  const subjects = db
+    .select({ subject: emails.subject })
+    .from(emails)
+    .innerJoin(conversations, eq(conversations.id, emails.conversationId))
+    .where(
+      and(
+        eq(emails.direction, "incoming"),
+        inArray(from, known),
+        notInArray(conversations.mailboxState, ["spam", "trash"])
+      )
+    )
+    .orderBy(asc(emails.timelineAt))
+    .all()
+    .map((row) => row.subject);
+
+  if (!subjects.length) return null;
+
+  return {
+    messages: subjects.length,
+    firstSubjects: [...new Set(subjects)]
+      .slice(0, EARLIER_SUBJECTS)
+      .map((subject) => subject.slice(0, 150)),
+  } satisfies EarlierMail;
+}

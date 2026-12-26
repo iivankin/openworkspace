@@ -212,6 +212,8 @@ async function notifyPerson(
       destination.conversationId
     ),
     tag: `message-${job.messageId}`,
+    // Still worth knowing after a flight.
+    maxAgeMs: 24 * 60 * 60 * 1000,
   });
 }
 

@@ -29,13 +29,21 @@ export type PushNotification = {
   /** A path in the app, e.g. "/mail/…"; another origin's URL is not opened. */
   url: string;
   tag?: string;
+  /**
+   * How long it stays news, for a device that is offline: 15 minutes unless
+   * given. Later it is dropped.
+   */
+  maxAgeMs?: number;
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const notificationSchema = z.object({
   title: z.string().min(1).max(1000),
   body: z.string().max(2000),
   url: z.string().startsWith("/").max(2048),
   tag: z.string().min(1).max(256).optional(),
+  maxAgeMs: z.number().int().positive().max(DAY_MS).optional(),
 }) satisfies z.ZodType<PushNotification>;
 
 /** One device's notification, as `sendPush` queues it. */
@@ -48,7 +56,7 @@ const pushJobSchema = z.object({
 type PushJob = z.output<typeof pushJobSchema>;
 
 /** A notification is news only for so long; a device offline longer misses it. */
-const MAX_PUSH_AGE_MS = 15 * 60 * 1000;
+const DEFAULT_MAX_AGE_MS = 15 * 60 * 1000;
 
 class RetryablePushError extends Error {
   constructor(
@@ -95,7 +103,7 @@ function retryDelaySeconds(cause: unknown) {
 /**
  * Sends a notification to every device on which `userId` turned
  * notifications on, if they are active: one queued job per device, retried
- * on its own, and dropped once it is 15 minutes old. A device whose
+ * on its own, and dropped once it is `maxAgeMs` old. A device whose
  * subscription the push service says is gone (404, 410) is forgotten.
  * Without Web Push configured it does nothing.
  */
@@ -139,7 +147,7 @@ async function deliver(
   env: Env,
   job: PushJob,
   configuration: VapidConfiguration,
-  ageMs: number
+  ttlMs: number
 ) {
   const subscription = await createDb(env.DB)
     .select({
@@ -175,7 +183,7 @@ async function deliver(
       job.notification,
       configuration,
       {
-        ttl: Math.max(1, Math.ceil((MAX_PUSH_AGE_MS - ageMs) / 1000)),
+        ttl: Math.max(1, Math.ceil(ttlMs / 1000)),
         urgency: "high",
         topic: job.notification.tag
           ? await topicFromString(job.notification.tag)
@@ -202,12 +210,13 @@ async function deliver(
 
 async function processPushJob(env: Env, job: PushJob) {
   const ageMs = Math.max(0, Date.now() - job.sentAt);
+  const ttlMs = (job.notification.maxAgeMs ?? DEFAULT_MAX_AGE_MS) - ageMs;
 
-  if (ageMs >= MAX_PUSH_AGE_MS) return;
+  if (ttlMs <= 0) return;
   const configuration = await vapidConfiguration(env);
 
   if (!configuration) return;
-  await deliver(env, job, configuration, ageMs);
+  await deliver(env, job, configuration, ttlMs);
 }
 
 /** Core's `web-push` queue: one device's notification per message. */

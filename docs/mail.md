@@ -109,6 +109,10 @@ when you can open shared ones.
   the whole thread.
 - Moving mail into or out of Spam, in the app or a mail app, teaches the AI for
   the whole workspace.
+- For a sender who passed DMARC, the AI also sees how many messages from their
+  domain the mailbox keeps outside Spam and Trash, and the first few subjects.
+  A newsletter from a service you signed up for stays out of Spam; an advertiser
+  who only ever sent offers doesn't get past it.
 - **Not spam** also trusts the sender. A trusted sender skips the AI spam check
   only if their domain passed DMARC.
 

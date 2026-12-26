@@ -19,7 +19,13 @@ type ConsumedPushJob = {
   pushed: {
     subscriptionId: string;
     sentAt: number;
-    notification: { title: string; body: string; url: string; tag?: string };
+    notification: {
+      title: string;
+      body: string;
+      url: string;
+      tag?: string;
+      maxAgeMs?: number;
+    };
   }[];
 };
 
@@ -232,6 +238,7 @@ describe("new-mail push jobs", () => {
           body: "Sender · Lunch?",
           url: expect.stringMatching(/^\/mail\//u),
           tag: `message-${email.id}`,
+          maxAgeMs: 24 * 60 * 60 * 1000,
         },
       },
     ]);

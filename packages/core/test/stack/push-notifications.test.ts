@@ -323,6 +323,40 @@ describe("push delivery", () => {
     expect(internet.requests).toEqual([]);
   });
 
+  it("keeps a notification as long as its sender asked for", async () => {
+    const { endpoint, subscriptionId } = await registerDevice(
+      await createUser("Offline User")
+    );
+
+    internet.reset();
+    internet.handle((request) =>
+      request.target.href === endpoint
+        ? new Response(null, { status: 201 })
+        : undefined
+    );
+
+    const day = 24 * 60 * 60 * 1000;
+
+    const job = (ageMs: number) => ({
+      subscriptionId,
+      notification: { ...notification, maxAgeMs: day },
+      sentAt: Date.now() - ageMs,
+    });
+
+    await hooks.queue(coreQueueRoles.webPush, [
+      { body: job(day / 2) },
+      { body: job(day + 1) },
+    ]);
+
+    expect(internet.requests).toHaveLength(1);
+
+    // The push service holds it for the other half of the day.
+    const ttl = Number(internet.requests[0]?.headers.get("ttl"));
+
+    expect(ttl).toBeGreaterThan(12 * 60 * 60 - 60);
+    expect(ttl).toBeLessThanOrEqual(12 * 60 * 60);
+  });
+
   it("drops a stored subscription whose endpoint is not a public HTTPS URL", async () => {
     const userId = await createUser("Relay User");
     const { subscriptionId } = await registerDevice(userId);
