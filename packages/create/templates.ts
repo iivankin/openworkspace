@@ -29,7 +29,7 @@ const MODULE_SOURCE: Record<WorkspaceModule, { name: string; from: string }> = {
 };
 
 export const versions = {
-  openWorkspace: "0.11.1",
+  openWorkspace: "0.11.2",
   alchemy: "2.0.0-beta.88",
   effect: "4.2.1",
   typescript: "7.0.2",
