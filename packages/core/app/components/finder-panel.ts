@@ -285,6 +285,8 @@ export const FinderPanelNoDeps = Html.component({
     fieldFocused: Schema.Boolean,
     /** What was searched for, while the closed finder fades out: its results stay until it is gone. */
     leaving: Schema.NullOr(Schema.String),
+    /** Closed by its button, Escape or a press beside it: it fades out. Else (a swipe back, a picked result) it goes at once. */
+    fades: Schema.Boolean,
   }),
   message: FinderMessage,
   events: FinderEvents,
@@ -329,7 +331,12 @@ export const FinderPanelNoDeps = Html.component({
   },
   restore: false,
 }).make({
-  init: () => ({ scope: "all", fieldFocused: false, leaving: null }),
+  init: () => ({
+    scope: "all",
+    fieldFocused: false,
+    leaving: null,
+    fades: false,
+  }),
   onPropsChange: (props, previous) =>
     props.open === previous.open
       ? undefined
@@ -349,7 +356,7 @@ export const FinderPanelNoDeps = Html.component({
 
     return FinderMessage.match(message, {
       Opened: () =>
-        $.evolve({ scope: "all", leaving: null })
+        $.evolve({ scope: "all", leaving: null, fades: false })
           .run(focusField)
           .run(caretAtEnd($.props.text)),
       Closed: ({ text }) => $.evolve({ leaving: text }),
@@ -369,7 +376,8 @@ export const FinderPanelNoDeps = Html.component({
         ),
       FollowedResult: ({ result, remember }) => remembering(result, remember),
       ClickedOpenSearch: () => $.emit(FinderEvents.RequestedOpen()),
-      RequestedCloseFinderDialog: () => $.emit(FinderEvents.RequestedClose()),
+      RequestedCloseFinderDialog: () =>
+        $.evolve({ fades: true }).emit(FinderEvents.RequestedClose()),
       FocusedField: ({ focused }) => $.evolve({ fieldFocused: focused }),
       TouchedField: () => $.run(focusField),
     });
@@ -620,10 +628,16 @@ export const FinderPanelNoDeps = Html.component({
         view: (dialog) =>
           h.div.style({ display: "contents" }).children(
             dialog.portal(h.div)?.children(
-              dialog.backdrop(h.div.class("finder-backdrop")),
+              dialog.backdrop(
+                h.div.class("finder-backdrop", model.fades && "fades")
+              ),
               dialog.viewport(h.div.class("finder")).children(
                 dialog
-                  .popup(h.div.class("fbox").attr("aria-label", "Search"))
+                  .popup(
+                    h.div
+                      .class("fbox", model.fades && "fades")
+                      .attr("aria-label", "Search")
+                  )
                   .children(
                     search,
                     // On a phone: the tab bar folded to the current tab,

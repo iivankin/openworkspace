@@ -48,6 +48,11 @@
   opacity: 0;
   transform: translateY(-6px) scale(0.99);
 }
+/* Closed by its own button, it fades. A swipe back iOS animates itself: a
+   fade after it would bring the search back over the page. */
+:is(.finder-backdrop, .fbox)[data-ending-style]:not(.fades) {
+  transition: none;
+}
 .fin {
   display: flex;
   align-items: center;
