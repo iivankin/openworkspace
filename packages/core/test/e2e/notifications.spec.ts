@@ -1,4 +1,5 @@
 import { expect, test } from "playwright/test";
+import type { Page } from "playwright/test";
 
 /**
  * A browser with a push service. Chromium under test has none to subscribe
@@ -61,7 +62,15 @@ function fakePushManager() {
     return Promise.resolve(current());
   };
 
+  // Not `userActivation`: Playwright's own scripts count as a click there.
+  let clicked = false;
+  addEventListener("click", () => (clicked = true), { capture: true });
+
   PushManager.prototype.subscribe = function subscribe(options) {
+    if (localStorage.getItem("e2e-subscribe-needs-click") && !clicked) {
+      return Promise.reject(new DOMException("Click first", "NotAllowedError"));
+    }
+
     const saved = {
       endpoint: `https://fcm.googleapis.com/fcm/send/e2e-${crypto.randomUUID()}`,
       p256dh: [...bytes(65, 4)],
@@ -139,9 +148,8 @@ test("Settings → Notifications turns this device's notifications on and off", 
   await expect(page.getByRole("button", { name: "Enable" })).toBeVisible();
 });
 
-test("a device whose browser dropped its subscription is offered to turn notifications on again", async ({
-  page,
-}) => {
+/** An administrator's Settings, with this device's notifications turned on. */
+async function turnOnNotifications(page: Page) {
   await page.addInitScript(fakePushManager);
   await page.goto("/");
   await Promise.all([
@@ -156,22 +164,48 @@ test("a device whose browser dropped its subscription is offered to turn notific
   await page.goto("/settings/notifications");
   await page.getByRole("button", { name: "Enable" }).click();
   await expect(page.getByRole("button", { name: "Disable" })).toBeVisible();
+}
 
-  // The push service rotated it, say: allowed, but no subscription.
-  const dropSubscription = () =>
-    page.evaluate(() => localStorage.removeItem("e2e-push-subscription"));
+/** The push service rotated it, say: allowed, but no subscription. */
+const dropSubscription = (page: Page) =>
+  page.evaluate(() => localStorage.removeItem("e2e-push-subscription"));
 
-  await dropSubscription();
+const registration = (page: Page) =>
+  page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/push/subscriptions") &&
+      response.request().method() === "PUT"
+  );
+
+test("a device whose browser dropped its subscription gets another at the next start", async ({
+  page,
+}) => {
+  await turnOnNotifications(page);
+  await dropSubscription(page);
+
+  const registered = registration(page);
+  await page.reload();
+  expect((await registered).ok()).toBe(true);
+  await expect(page.getByRole("button", { name: "Disable" })).toBeVisible();
+  await expect(
+    page.getByText("Notifications are off on this device")
+  ).toBeHidden();
+});
+
+test("a browser that subscribes only from a click is offered to turn notifications on again", async ({
+  page,
+}) => {
+  await turnOnNotifications(page);
+  await page.evaluate(() =>
+    localStorage.setItem("e2e-subscribe-needs-click", "1")
+  );
+  await dropSubscription(page);
   await page.goto("/");
 
   const offer = page.getByText("Notifications are off on this device");
   await expect(offer).toBeVisible();
 
-  const registered = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/push/subscriptions") &&
-      response.request().method() === "PUT"
-  );
+  const registered = registration(page);
 
   await page.getByRole("button", { name: "Turn on" }).click();
   expect((await registered).ok()).toBe(true);
@@ -180,7 +214,7 @@ test("a device whose browser dropped its subscription is offered to turn notific
   ).toBeVisible();
 
   // Kept off, it isn't offered again.
-  await dropSubscription();
+  await dropSubscription(page);
   await page.reload();
   await expect(offer).toBeVisible();
   await page.getByRole("button", { name: "Keep off" }).click();

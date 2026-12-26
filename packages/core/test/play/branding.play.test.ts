@@ -62,7 +62,7 @@ test("the workspace name replaces the product's in the tab", () => {
 
       // The tab carries it on other screens too.
       yield* goto("/");
-      expect(title()).toBe("Northwind Studio");
+      expect(title()).toBe("Home · Northwind Studio");
       yield* goto("/admin/branding");
 
       yield* rename("Northwind Research");

@@ -1193,6 +1193,7 @@ test("booking pages and settings open in the calendar's place, and lead back to 
         yield* play.expect(month).toBeAbsent();
         yield* play.expect(side).toExist();
         expect(browser.url()).toContain("/calendar?");
+        expect(play.root.head().title).toBe(`${name} · OpenWorkspace`);
       }
 
       // Its dialogs open over it.
@@ -1204,6 +1205,7 @@ test("booking pages and settings open in the calendar's place, and lead back to 
 
       yield* follow(play, role("link", { name: "Back to calendar" }));
       yield* play.expect(month).toExist();
+      expect(play.root.head().title).toBe("Calendar · OpenWorkspace");
     })
   );
 });

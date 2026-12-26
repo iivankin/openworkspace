@@ -12,7 +12,7 @@ import {
 } from "@open-workspace/core/ui";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import {
@@ -198,6 +198,13 @@ const pages = ["settings", "booking"] as const;
 
 type CalendarSubpage = (typeof pages)[number];
 
+/** The page open in the calendar's place, if one is. */
+const pageOf = ({ search }: Pick<Props, "search">) => {
+  const page = new URLSearchParams(search).get("page");
+
+  return pages.find((item) => item === page) ?? null;
+};
+
 /** Where the screen is: the URL's view and day, read in the person's zone. */
 function placeOf(props: Props, phone: boolean | null, timeZone: string) {
   const params = new URLSearchParams(props.search);
@@ -208,9 +215,8 @@ function placeOf(props: Props, phone: boolean | null, timeZone: string) {
 
   const today = todayWall(props.now, timeZone);
   const day = dayFromSearch(params.get("date"), today);
-  const page = pages.find((item) => item === params.get("page")) ?? null;
 
-  return { view, day, today, page };
+  return { view, day, today, page: pageOf(props) };
 }
 
 type Place = ReturnType<typeof placeOf>;
@@ -482,6 +488,18 @@ export const CalendarPageNoDeps = Html.component({
       CalendarPageMessage.ChangedTight({ tight })
     ),
   ],
+  // The calendar itself has the app's name.
+  head: ({ props }) => {
+    const page = pageOf(props);
+
+    return page === null
+      ? []
+      : [
+          Head.title(
+            page === "booking" ? "Booking pages" : "Calendar settings"
+          ),
+        ];
+  },
   view: (h, model) => {
     const { props } = h;
     const { phone } = model;

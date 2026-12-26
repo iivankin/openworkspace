@@ -13,10 +13,12 @@ import { Group, PageHeader, Row } from "../ui/blocks.ts";
 import { keepLoaded } from "../ui/keep-loaded.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetPushConfig } from "./account-queries.ts";
-import { PushDevice, PushDeviceStatus, PushFailed } from "./push-device.ts";
-
-/** This browser's notification state; turning them on or off refreshes it. */
-const PushDeviceTag = Query.Tag("settings/push-device");
+import {
+  PushDevice,
+  PushDeviceStatus,
+  PushDeviceTag,
+  PushFailed,
+} from "./push-device.ts";
 
 /** What this browser can do about notifications, read without registering it again. */
 export class GetPushDeviceStatus extends Query.Service<GetPushDeviceStatus>()(

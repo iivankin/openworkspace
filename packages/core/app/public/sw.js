@@ -102,8 +102,8 @@ const pushRequest = (method, body) =>
 // The browser replaced or dropped this device's subscription (its push
 // service rotated it, or it expired): subscribe again with the server's key
 // and register the new one, or the device stops getting notifications
-// without a word. A browser that only allows subscribing from a click
-// refuses here, and the app offers to turn notifications on at its next start.
+// without a word. If that fails here, the app tries again at its next start,
+// and offers to turn notifications on when the browser wants a click for it.
 self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(
     (async () => {

@@ -30,9 +30,12 @@ for (const phone of [false, true]) {
           .expect(role("heading", { name: /^Good \w+, Sam$/u }))
           .toExist();
 
+        expect(play.root.head().title).toBe("Home · OpenWorkspace");
+
         // The account card is the door to Account and settings.
         yield* follow(play, accountCard);
         expect(browser.path()).toBe("/settings");
+        expect(play.root.head().title).toBe("Settings · OpenWorkspace");
         yield* play
           .expect(role("heading", { name: "Profile", level: 1 }))
           .toExist();

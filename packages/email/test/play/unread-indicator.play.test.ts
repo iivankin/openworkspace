@@ -54,7 +54,9 @@ test("the tab counts unread mail in every mailbox until it is read", () => {
         "msg_conv_demo_offsite"
       );
       yield* play.expect(row("Venue shortlist for the offsite")).toExist();
-      expect(title()).toMatch(/^\(3\) /u);
+      expect(title()).toBe(
+        "(3) Venue shortlist for the offsite · OpenWorkspace"
+      );
     })
   ).finally(() => favicon.remove());
 });

@@ -61,6 +61,13 @@ const coreLinks = [
   { id: "app-passwords", label: "App passwords", icon: KeyRound },
 ] as const;
 
+/** What the browser tab calls a section of Settings. */
+export const settingsTitle = (section: string) =>
+  [
+    ...coreLinks,
+    ...clientModules.flatMap((module) => module.settings ?? []),
+  ].find((item) => item.id === section)?.label ?? "Settings";
+
 /**
  * Core's sections under "You", each module's under its app's name, then the
  * workspace's Administration for people who may manage some of it.

@@ -7,7 +7,7 @@ import { clientModules, moduleForPath } from "../modules/registry.ts";
 import { AppRoute } from "../routes.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { addToast } from "../ui/toast.ts";
-import { PushDevice, PushFailed } from "./push-device.ts";
+import { PushDevice, PushDeviceTag, PushFailed } from "./push-device.ts";
 
 export const DeviceBackgroundMessage = UiSchema.TaggedEnum({
   FoundPushSubscriptionLost: {},
@@ -21,7 +21,11 @@ export const DeviceBackgroundMessage = UiSchema.TaggedEnum({
 /** "Turn on": subscribes this browser again with the server's key. */
 export class TurnOnPush extends Command.Service<TurnOnPush>()(
   "settings/TurnOnPush",
-  { args: {}, success: DeviceBackgroundMessage }
+  {
+    args: {},
+    success: DeviceBackgroundMessage,
+    invalidates: () => [PushDeviceTag],
+  }
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -73,8 +77,9 @@ export class PrepareDevice extends Command.Service<PrepareDevice>()(
   "settings/PrepareDevice",
   {
     args: {},
-    /** Whether the browser lost a subscription the person didn't turn off. */
+    /** Whether the browser lost a subscription the person didn't turn off, and wants a click for another. */
     success: Schema.Boolean,
+    invalidates: () => [PushDeviceTag],
   }
 ) {
   static readonly layer = this.toLayer(

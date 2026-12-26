@@ -40,7 +40,7 @@ import {
 } from "./session/get-bootstrap.ts";
 import { SignInPage } from "./session/sign-in-page.ts";
 import { DeviceBackground } from "./settings/device-background.ts";
-import { SettingsArea } from "./settings/settings-area.ts";
+import { SettingsArea, settingsTitle } from "./settings/settings-area.ts";
 import { ShareArea } from "./share/share-area.ts";
 import { ShellRoute } from "./shell-routes.ts";
 import { StepFind } from "./ui/dialog-route.ts";
@@ -285,6 +285,20 @@ function railActive(route: AppRoute) {
   }
 }
 
+/** What the browser tab calls a page that doesn't name itself (as mail does its folder). */
+function pageTitle(route: AppRoute) {
+  if (route._tag === "Settings") return settingsTitle(route.params.section);
+  const active = railActive(route);
+
+  if (active === "settings") return "Settings";
+
+  if (active === "home") return "Home";
+
+  return (
+    clientModules.find((module) => module.name === active)?.app?.label ?? null
+  );
+}
+
 /** The icon of the rail's current tab, if it has one (Settings is your photo). */
 function tabIcon(route: AppRoute) {
   const active = railActive(route);
@@ -454,7 +468,7 @@ export const AppNoDeps = AppDef.make({
         ),
     ];
   },
-  // The workspace's name in place of the product's, after a screen's own title.
+  // The page's title, then the workspace's name in place of the product's.
   // With unread items, their count leads: "(3) Inbox · Acme".
   head: ({ model, queries }) => {
     const bootstrap = sessionOf(queries);
@@ -465,9 +479,10 @@ export const AppNoDeps = AppDef.make({
         : null) ?? "OpenWorkspace";
 
     const unread = unreadOf(model, bootstrap);
+    const page = signedInBoot(bootstrap) ? pageTitle(model.route) : null;
 
     return [
-      Head.title(name),
+      Head.title(page === null ? name : `${page} · ${name}`),
       Head.titleTemplate((title) => `${title} · ${name}`),
       HtmlHead.lang("en"),
       ...(unread > 0

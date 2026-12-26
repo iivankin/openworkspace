@@ -61,6 +61,7 @@ test("Settings → MCP shows how to connect a client, and points to Connected ap
           )
         );
         expect(browser.path()).toBe("/settings/connected-apps");
+        expect(play.root.head().title).toBe("Connected apps · OpenWorkspace");
       })
   ));
 

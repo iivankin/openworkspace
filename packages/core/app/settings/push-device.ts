@@ -1,6 +1,10 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Query } from "effect/ui";
 
 import { CoreClient } from "../services/core-client.ts";
+
+/** This browser's notification state: what changes it refreshes what shows it. */
+export const PushDeviceTag = Query.Tag("settings/push-device");
 
 /** Something about this device's notifications went wrong, in words a person can act on. */
 export class PushFailed extends Schema.TaggedError<PushFailed>()("PushFailed", {
@@ -145,9 +149,10 @@ export class PushDevice extends Context.Service<
     /** Before sign-out: stops this device getting the account's notifications. Never fails. */
     readonly removeForSignOut: Effect.Effect<void>;
     /**
-     * After sign-in: claims this browser's subscription for the session.
-     * `"lost"` when notifications are allowed but the browser dropped its
-     * subscription, and the person didn't turn them off here.
+     * After sign-in: claims this browser's subscription for the session. One
+     * the browser dropped (iOS does, now and then) is made again, unless the
+     * person turned notifications off here; `"lost"` when the browser refuses
+     * without a click.
      */
     readonly sync: Effect.Effect<"done" | "lost", PushFailed>;
     /** "Keep off": the app doesn't offer this device's notifications again. */
@@ -305,19 +310,16 @@ export class PushDevice extends Context.Service<
             found.pushManager.getSubscription()
           );
 
-          if (!current) {
-            return Notification.permission === "granted" && !turnedOff()
-              ? ("lost" as const)
-              : ("done" as const);
+          if (Notification.permission === "denied" && current) {
+            yield* removeServer(current.endpoint);
           }
 
-          if (Notification.permission === "denied") {
-            yield* removeServer(current.endpoint);
-
+          if (
+            Notification.permission !== "granted" ||
+            (!current && turnedOff())
+          ) {
             return "done" as const;
           }
-
-          if (Notification.permission !== "granted") return "done" as const;
 
           const config = yield* client.account
             .pushConfig()
@@ -325,9 +327,18 @@ export class PushDevice extends Context.Service<
 
           if (!config.publicKey) return "done" as const;
 
-          yield* bind(
-            yield* subscriptionForKey(found, current, config.publicKey)
+          const subscribed = subscriptionForKey(
+            found,
+            current,
+            config.publicKey
           );
+
+          const subscription = yield* current
+            ? subscribed
+            : Effect.orElseSucceed(subscribed, () => null);
+
+          if (!subscription) return "lost" as const;
+          yield* bind(subscription);
 
           return "done" as const;
         }),

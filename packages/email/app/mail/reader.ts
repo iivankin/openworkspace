@@ -1,7 +1,7 @@
 import { Icon } from "@open-workspace/core/ui";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Subscription, UiHttpApi } from "effect/ui";
+import { Command, Component, Head, Subscription, UiHttpApi } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ChevronUp, Reply, RotateCw } from "lucide";
@@ -351,6 +351,10 @@ function threadOfResult(
     onSome: ({ pages }) => threadOf(pages),
   });
 }
+
+/** The conversation's name: its newest message's subject, without "Re:". */
+const subjectOf = (thread: readonly { readonly subject: string }[]) =>
+  baseSubject(thread.at(-1)?.subject ?? "") || "(no subject)";
 
 export const ReaderNoDeps = Html.component({
   name: "Reader",
@@ -855,6 +859,14 @@ export const ReaderNoDeps = Html.component({
       },
     ]),
   ],
+  // In place of the folder's name, once it has loaded.
+  head: ({ queries }) => {
+    const conversation = kept(queries.conversation);
+
+    return AsyncResult.isSuccess(conversation)
+      ? [Head.title(subjectOf(threadOf(conversation.value.pages)))]
+      : [];
+  },
   view: (h, model) => {
     const { props } = h;
 
@@ -908,9 +920,6 @@ export const ReaderNoDeps = Html.component({
         const hasMore =
           value.more._tag === "Available" || value.more._tag === "Loading";
 
-        const subject =
-          baseSubject(thread.at(-1)?.subject ?? "") || "(no subject)";
-
         return h.section
           .class("mx-reader")
           .attr("aria-label", "Conversation")
@@ -919,7 +928,10 @@ export const ReaderNoDeps = Html.component({
             ReaderBar(h, props, head, model),
             SidePanel(h, props.mailboxId, props.panel, model.phone, thread),
             h.div.class("mx-doc").children(
-              h.h1.class("mx-subject").attr("dir", "auto").children(subject),
+              h.h1
+                .class("mx-subject")
+                .attr("dir", "auto")
+                .children(subjectOf(thread)),
               hasMore &&
                 h.button
                   .class("mx-older")
