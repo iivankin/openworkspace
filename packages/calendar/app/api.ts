@@ -1,11 +1,13 @@
 import { ApiFailure } from "@open-workspace/core/shared/api";
-import { Context, Layer, Schema } from "effect";
-import { HttpApiClient } from "effect/http-api";
+import { ModuleSeeds } from "@open-workspace/core/ui/module-seeds";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { HttpApiClient, HttpApiClientError } from "effect/http-api";
 import { AsyncResult } from "effect/reactivity";
 import { Query, UiHttpApi } from "effect/ui";
 
-import { CalendarApi } from "../shared/api";
+import { CalendarApi, CalendarStartup } from "../shared/api";
 import type { Calendar } from "../shared/api";
+import { CALENDAR_MODULE } from "../shared/module";
 
 /** The calendar API's typed client. The app's entry provides the `HttpClient`. */
 export class CalendarClient extends Context.Service<
@@ -41,17 +43,53 @@ const deviceZone = (() => {
 /** GetCalendars' arguments, the same everywhere so every screen shares one read. */
 export const calendarsArgs = { query: { zone: deviceZone } };
 
+const decodeStartup = Schema.decodeUnknownOption(CalendarStartup);
+
+/**
+ * What `read` finds in the calendar's startup data, the first time `key` asks
+ * while it's fresh (`ModuleSeeds`); otherwise `fetch`, from the server.
+ */
+const orStartup = <A, E, R>(
+  seeds: ModuleSeeds["Service"],
+  key: string,
+  read: (startup: typeof CalendarStartup.Type) => A | null,
+  fetch: Effect.Effect<A, E, R>
+) =>
+  seeds.take(CALENDAR_MODULE, key).pipe(
+    Effect.map((seed) =>
+      Option.flatMap(Option.flatMap(seed, decodeStartup), (startup) =>
+        Option.fromNullishOr(read(startup))
+      )
+    ),
+    Effect.flatMap(
+      Option.match({ onNone: () => fetch, onSome: Effect.succeed })
+    )
+  );
+
 /** GET /api/calendar/calendars: the calendars and the person's preferences. */
-export class GetCalendars extends UiHttpApi.QueryService<GetCalendars>()(
+export class GetCalendars extends Query.Service<GetCalendars>()(
   "calendar/GetCalendars",
   {
-    ...service,
-    group: "calendars",
-    endpoint: "list",
+    ...UiHttpApi.schemas({ ...service, group: "calendars", endpoint: "list" }),
     staleTime: "1 minute",
     tags: [CalendarTag],
   }
-) {}
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* CalendarClient;
+      const seeds = yield* ModuleSeeds;
+
+      return (args) =>
+        orStartup(
+          seeds,
+          "calendars",
+          (startup) => startup.calendars,
+          HttpApiClientError.wrap(client.calendars.list(args))
+        );
+    })
+  );
+}
 
 /** GET /api/calendar/senders: the mailboxes invitations can go out from. */
 export class GetSenders extends UiHttpApi.QueryService<GetSenders>()(
@@ -66,18 +104,42 @@ export class GetSenders extends UiHttpApi.QueryService<GetSenders>()(
 ) {}
 
 /** GET /api/calendar/events?from&to: the occurrences in a range. */
-export class GetEvents extends UiHttpApi.QueryService<GetEvents>()(
+export class GetEvents extends Query.Service<GetEvents>()(
   "calendar/GetEvents",
   {
-    ...service,
-    group: "events",
-    endpoint: "list",
+    ...UiHttpApi.schemas({ ...service, group: "events", endpoint: "list" }),
     staleTime: "30 seconds",
     // A calendar left open all day shows what guests and phones changed.
     refetchInterval: "1 minute",
     tags: [CalendarTag],
   }
-) {}
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* CalendarClient;
+      const seeds = yield* ModuleSeeds;
+
+      return (args) => {
+        const { from, to } = args.query;
+
+        return orStartup(
+          seeds,
+          "events",
+          ({ events }) =>
+            events !== null && events.from <= from && to <= events.to
+              ? {
+                  ok: true as const,
+                  occurrences: events.occurrences.filter(
+                    ({ start, end }) => start < to && end > from
+                  ),
+                }
+              : null,
+          HttpApiClientError.wrap(client.events.list(args))
+        );
+      };
+    })
+  );
+}
 
 /** GET /api/calendar/busy: when workspace people are busy, for guests. */
 export class GetBusy extends UiHttpApi.QueryService<GetBusy>()(

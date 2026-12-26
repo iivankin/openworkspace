@@ -149,7 +149,7 @@ export const DeliveryReportsNoDeps = Html.component({
 
     const body = (content: (reports: Reports) => ReturnType<typeof tls>) =>
       AsyncResult.match(result, {
-        onInitial: () => LoadingRows(h, 2),
+        onInitial: () => LoadingRows(h, 1),
         onFailure: () =>
           DeliveryReportsFailed(h, {
             key: "failed",

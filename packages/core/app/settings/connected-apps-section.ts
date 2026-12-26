@@ -163,7 +163,9 @@ export const ConnectedAppsSectionNoDeps = Html.component({
                   value.apps.map((app) => appRow(h, app, busy, h.props.now))
                 ),
       }),
+      // With the list, or it would move as that comes.
       h.props.admin &&
+        !AsyncResult.isInitial(h.queries.apps) &&
         h.p.class("note-plain").children(
           "Only your own approvals are listed. Apps connected by anyone in the workspace are under ",
           h.a

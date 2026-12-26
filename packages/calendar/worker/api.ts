@@ -121,7 +121,7 @@ const context = Effect.gen(function* () {
   return { c, env: c.env, db, actor };
 });
 
-const publicPreferences = (prefs: typeof preferences.$inferSelect) => ({
+export const publicPreferences = (prefs: typeof preferences.$inferSelect) => ({
   timeZone: prefs.timeZone,
   weekStart: prefs.weekStart,
   defaultCalendarId: prefs.defaultCalendarId,
@@ -407,7 +407,7 @@ const checkRange = (from: number, to: number) =>
     : Effect.void;
 
 /** The events in a range on the calendars the person shows. */
-async function occurrencesIn(
+export async function occurrencesIn(
   db: ReturnType<typeof createDb>,
   userId: string,
   from: number,

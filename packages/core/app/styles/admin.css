@@ -30,7 +30,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 6px;
+  margin: 14px 0 0;
   padding: 9px 10px;
   border-radius: 10px;
   background: var(--cobalt-soft);
@@ -41,6 +41,18 @@
 .update-notice .icon {
   width: 18px;
   height: 18px;
+}
+@media (max-width: 760px) {
+  /* Beside the title, in sight without a scroll. */
+  .sections-nav:has(> .update-notice) {
+    position: relative;
+  }
+  .update-notice {
+    position: absolute;
+    top: 18px;
+    right: 12px;
+    margin: 0;
+  }
 }
 @media (min-width: 761px) {
   .dlg-notes {

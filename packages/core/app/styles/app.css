@@ -84,6 +84,23 @@ body {
   font: 14px/1.45 var(--ui);
   -webkit-font-smoothing: antialiased;
 }
+/*
+ * iOS colours the status bar of an installed app after the fixed or sticky
+ * element at the top of the page, and can keep a dialog's dimmed colour once
+ * the dialog is gone. This one is always there and names the page's colour.
+ * It paints nothing (its background is clipped to text it doesn't have) and
+ * takes no clicks; iOS skips one 10px high or less.
+ */
+.status-bar-edge {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  height: 12px;
+  pointer-events: none;
+  background-color: var(--canvas);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -299,6 +316,8 @@ button {
   margin-top: 8px;
 }
 .rail-me {
+  /* A photo in a line of text would leave a gap under it. */
+  display: grid;
   margin-top: auto;
   border-radius: 50%;
   transition: box-shadow 0.2s;
@@ -353,16 +372,11 @@ button {
   border-radius: 20px;
   background: var(--tint);
   box-shadow: inset 0 0 0 1px var(--line);
-  transition:
-    background-color 0.15s,
-    box-shadow 0.15s;
+  transition: background-color 0.15s;
 }
 @media (hover: hover) {
   .acct:hover {
-    background: var(--surface);
-    box-shadow:
-      inset 0 0 0 1px var(--line),
-      0 10px 24px -18px rgb(22 28 43 / 0.4);
+    background: var(--hover);
   }
 }
 .acct-text {
@@ -401,10 +415,11 @@ button {
   border-radius: 20px;
   background: var(--tint);
 }
+/* Each bar with the room around it is as tall as a panel's row (34px, 54px of two lines). */
 .panel-loading {
   display: grid;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 10px;
+  margin: 17px 0 5px;
 }
 .panel-skel {
   height: 24px;
@@ -419,7 +434,7 @@ button {
   animation: shimmer 1.2s infinite linear;
 }
 .panel-skel-tall {
-  height: 42px;
+  height: 44px;
 }
 .home-apps {
   display: flex;
@@ -613,6 +628,9 @@ button {
 @media (max-width: 760px) {
   body {
     background: var(--surface);
+  }
+  .status-bar-edge {
+    background-color: var(--surface);
   }
   .frame {
     grid-template-columns: 1fr;

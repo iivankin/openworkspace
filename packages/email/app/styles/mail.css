@@ -2395,6 +2395,9 @@ b.grow {
   .mx-home-row b {
     width: auto;
   }
+  .mx-home .panel-skel {
+    height: 44px;
+  }
 }
 
 /* Read out, not shown. */

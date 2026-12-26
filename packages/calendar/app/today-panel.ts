@@ -21,6 +21,9 @@ import {
 
 const ROWS = 5;
 
+/** The rows held while it loads: about as many as most days have. */
+const LOADING_ROWS = 3;
+
 /**
  * A panel on Home: what's left of today, and tomorrow's first events when
  * today is done. Read-only; a row opens the event on the calendar.
@@ -65,9 +68,9 @@ export const TodayPanelNoDeps = Html.component({
       // Both, or the rows would show in UTC first.
       AsyncResult.isInitial(h.queries.calendars) &&
         !AsyncResult.isFailure(h.queries.events)
-        ? PanelLoading(h, ROWS, 2)
+        ? PanelLoading(h, LOADING_ROWS, 2)
         : AsyncResult.match(keepLoaded(h.queries.events), {
-            onInitial: () => PanelLoading(h, ROWS, 2),
+            onInitial: () => PanelLoading(h, LOADING_ROWS, 2),
             onFailure: () =>
               h.p
                 .class("cal-home-note")

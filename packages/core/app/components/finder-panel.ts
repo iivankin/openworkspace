@@ -203,6 +203,9 @@ export class RememberPick extends Command.Service<RememberPick>()(
 
 export const FinderMessage = UiSchema.TaggedEnum({
   Opened: {},
+  /** Closed with `text` in the field: it stays on screen while the finder fades out. */
+  Closed: { text: Schema.String },
+  FadedOut: {},
   UpdatedQuery: { text: Schema.String },
   ClickedClear: {},
   PickedScope: { scope: Scope },
@@ -258,6 +261,12 @@ const matches = (text: string, ...fields: readonly string[]) => {
   return fields.some((field) => field.toLowerCase().includes(needle));
 };
 
+/** What the finder on screen searches for: closed, the text it fades out with; null once it is gone. */
+const shownText = (
+  props: { readonly open: boolean; readonly text: string },
+  model: { readonly leaving: string | null }
+) => (props.open ? props.text : model.leaving);
+
 export const FinderPanelNoDeps = Html.component({
   name: "FinderPanel",
   props: Schema.Struct({
@@ -271,26 +280,36 @@ export const FinderPanelNoDeps = Html.component({
     /** The current tab's icon: on a phone, the circle that closes the finder shows it. */
     tabIcon: Schema.NullOr(IconNodeSchema),
   }),
-  model: Schema.Struct({ scope: Scope, fieldFocused: Schema.Boolean }),
+  model: Schema.Struct({
+    scope: Scope,
+    fieldFocused: Schema.Boolean,
+    /** What was searched for, while the closed finder fades out: its results stay until it is gone. */
+    leaving: Schema.NullOr(Schema.String),
+  }),
   message: FinderMessage,
   events: FinderEvents,
   queries: {
     people: {
       query: GetAdminState,
-      args: ({ props }) =>
-        props.open && canReadPeople(props.user) ? {} : undefined,
+      args: ({ props, model }) =>
+        shownText(props, model) !== null && canReadPeople(props.user)
+          ? {}
+          : undefined,
     },
     recent: {
       query: GetRecentPicks,
-      args: ({ props }) => (props.open ? { userId: props.user.id } : undefined),
+      args: ({ props, model }) =>
+        shownText(props, model) === null
+          ? undefined
+          : { userId: props.user.id },
     },
     found: {
       queryMany: SearchSource,
       debounce: "200 millis",
       args: ({ props, model }) => {
-        const text = props.text.trim();
+        const text = shownText(props, model)?.trim() ?? "";
 
-        if (!props.open || text === "") return [];
+        if (text === "") return [];
 
         return sources.flatMap((source) =>
           model.scope === "all" || model.scope === source.scope
@@ -310,9 +329,13 @@ export const FinderPanelNoDeps = Html.component({
   },
   restore: false,
 }).make({
-  init: () => ({ scope: "all", fieldFocused: false }),
+  init: () => ({ scope: "all", fieldFocused: false, leaving: null }),
   onPropsChange: (props, previous) =>
-    props.open && !previous.open ? FinderMessage.Opened() : undefined,
+    props.open === previous.open
+      ? undefined
+      : props.open
+        ? FinderMessage.Opened()
+        : FinderMessage.Closed({ text: previous.text }),
   update: ($, message) => {
     // Following a result leaves the finder's entry behind: Back shows the search again.
     const remembering = (result: Result, remember: boolean) =>
@@ -326,9 +349,11 @@ export const FinderPanelNoDeps = Html.component({
 
     return FinderMessage.match(message, {
       Opened: () =>
-        $.evolve({ scope: "all" })
+        $.evolve({ scope: "all", leaving: null })
           .run(focusField)
           .run(caretAtEnd($.props.text)),
+      Closed: ({ text }) => $.evolve({ leaving: text }),
+      FadedOut: () => $.evolve({ leaving: null }),
       UpdatedQuery: ({ text }) => $.emit(FinderEvents.ChangedText({ text })),
       ClickedClear: () =>
         $.emit(FinderEvents.ChangedText({ text: "" })).run(focusField),
@@ -351,6 +376,7 @@ export const FinderPanelNoDeps = Html.component({
   },
   view: (h, model) => {
     const { user } = h.props;
+    const typed = shownText(h.props, model) ?? "";
 
     const context: FinderContext = {
       user,
@@ -359,7 +385,7 @@ export const FinderPanelNoDeps = Html.component({
     };
 
     const groups = groupsOf(
-      { text: h.props.text, scope: model.scope },
+      { text: typed, scope: model.scope },
       context,
       h.queries
     );
@@ -386,7 +412,7 @@ export const FinderPanelNoDeps = Html.component({
     );
 
     const failed = groups.filter((group) => group.failed === true);
-    const text = h.props.text.trim();
+    const text = typed.trim();
 
     const loading =
       text !== "" &&
@@ -413,7 +439,7 @@ export const FinderPanelNoDeps = Html.component({
       props: {
         open: false,
         inline: true,
-        value: h.props.text,
+        value: typed,
         items: rows.map(({ value, group }) => ({
           value,
           label: value,
@@ -479,7 +505,7 @@ export const FinderPanelNoDeps = Html.component({
                   { preventDefault: true }
                 )
             ),
-            h.props.text !== "" &&
+            typed !== "" &&
               h.button
                 .class("fin-clear")
                 .attrs({ type: "button", "aria-label": "Clear search" })
@@ -589,7 +615,7 @@ export const FinderPanelNoDeps = Html.component({
         onEmit: {
           RequestedOpen: () => undefined,
           RequestedClose: () => FinderMessage.RequestedCloseFinderDialog(),
-          Settled: () => undefined,
+          Settled: ({ open }) => (open ? undefined : FinderMessage.FadedOut()),
         },
         view: (dialog) =>
           h.div.style({ display: "contents" }).children(

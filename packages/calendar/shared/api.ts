@@ -247,6 +247,26 @@ export const Preferences = Schema.Struct({
 
 export type Preferences = typeof Preferences.Type;
 
+/** The calendars a person may use, and their preferences. */
+const CalendarList = Schema.Struct({
+  ...ok,
+  calendars: Schema.Array(Calendar),
+  preferences: Preferences,
+});
+
+/** The calendar's part of GET /api/bootstrap: what Home and the calendar show first. */
+export const CalendarStartup = Schema.Struct({
+  calendars: Schema.NullOr(CalendarList),
+  /** The events between two instants, around today. */
+  events: Schema.NullOr(
+    Schema.Struct({
+      from: Schema.Number,
+      to: Schema.Number,
+      occurrences: Schema.Array(Occurrence),
+    })
+  ),
+});
+
 export const Skipped = Schema.Struct({
   title: Schema.String,
   reason: Schema.String,
@@ -446,11 +466,7 @@ export class CalendarsGroup extends HttpApiGroup.make("calendars")
         /** This device's zone: until the person picks one, the first device to ask sets theirs. */
         zone: Schema.optional(Schema.String),
       },
-      success: Schema.Struct({
-        ...ok,
-        calendars: Schema.Array(Calendar),
-        preferences: Preferences,
-      }),
+      success: CalendarList,
       error: ApiFailure,
     }).annotate(OAuthScope, read),
     HttpApiEndpoint.post("create", "/api/calendar/calendars", {

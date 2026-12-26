@@ -13,6 +13,7 @@ import {
   CALENDAR_PATH,
   calendarWebhookEvents,
 } from "../shared/module";
+import { CalendarBackground } from "./background";
 import { BookingSettings, CalendarSettings } from "./sections";
 
 // Each screen is its own chunk, loaded before it first shows.
@@ -60,6 +61,7 @@ const calendar: ClientModule = {
   name: CALENDAR_MODULE,
   app: { label: "Calendar", icon: CalendarDays, path: CALENDAR_PATH },
   routes: [{ prefix: CALENDAR_PATH, view: calendarScreen }],
+  background: (h) => CalendarBackground(h, { key: "calendar-background" }),
   // The calendar's view and day (`?view=week&date=2026-12-24`), and what's open in its place (`?page=booking`).
   search: ["view", "date", "page"],
   homePanels: [

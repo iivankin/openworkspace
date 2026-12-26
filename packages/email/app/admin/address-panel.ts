@@ -653,8 +653,9 @@ export const AddressPanelNoDeps = Html.component({
           detail: person
             ? "Mailboxes, aliases and forwards they own. The primary one is their sign-in."
             : "The team's shared inboxes, mailing lists, aliases and forwards.",
+          // Its place is held while it loads: the heading beside it wraps on a phone.
           action:
-            owner.manageable &&
+            (data === null || owner.manageable) &&
             h.button
               .ref(AddButton)
               .class("btn btn-quiet btn-sm")

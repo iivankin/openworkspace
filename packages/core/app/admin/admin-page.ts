@@ -261,7 +261,7 @@ export const AdminPageNoDeps = Html.component({
       .children(
         SectionShell(h, {
           title: "Administration",
-          top:
+          bottom:
             notice === null
               ? null
               : h.button

@@ -142,6 +142,14 @@ export const MailHomePanel = Html.component({
         !AsyncResult.isSuccess(mailboxes) ||
         unread.some(({ result }) => AsyncResult.isInitial(result));
 
+      // As many rows as there'll be, once the unread count is known.
+      const expected = AsyncResult.isSuccess(mailboxes)
+        ? Math.min(
+            HOME_ROWS,
+            mailboxes.value.reduce((sum, item) => sum + item.unreadCount, 0)
+          )
+        : HOME_ROWS;
+
       const failed = unread.some(({ result }) => AsyncResult.isFailure(result));
 
       const rows = unread
@@ -203,7 +211,17 @@ export const MailHomePanel = Html.component({
                   ),
               ],
             })
-          : PanelLoading(h, HOME_ROWS)
+          : [
+              PanelLoading(h, expected),
+              // Known before the rows are, and stays under them.
+              h.p
+                .class("mx-home-note")
+                .children(
+                  AsyncResult.isSuccess(mailboxes)
+                    ? unreadSummary(mailboxes.value)
+                    : "\u00A0"
+                ),
+            ]
       );
     },
   })

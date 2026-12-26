@@ -32,6 +32,8 @@ export const SectionShell = <M>(
   options: {
     readonly title: string;
     readonly top?: View.Content<M, HostShared> | null;
+    /** After the groups: what comes late moves none of them. */
+    readonly bottom?: View.Content<M, HostShared> | null;
     readonly groups: readonly SectionGroup[];
     readonly active: string | null;
     readonly backHref: string;
@@ -70,7 +72,8 @@ export const SectionShell = <M>(
                     )
                 )
               )
-          )
+          ),
+          options.bottom ?? null
         ),
       h.div
         .class("sections-main")

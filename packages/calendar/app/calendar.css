@@ -531,6 +531,8 @@
   outline-offset: -2px;
 }
 .cal-allday {
+  /* One bar's height, with none in it too. */
+  min-height: 31px;
   border-bottom: 1px solid var(--line);
   max-height: 30%;
   overflow: hidden auto;

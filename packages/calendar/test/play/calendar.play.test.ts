@@ -18,6 +18,7 @@ import {
   playApp,
 } from "@open-workspace/core/testing/play/app";
 import { sam } from "@open-workspace/core/testing/play/demo";
+import { ModuleSeeds } from "@open-workspace/core/ui/module-seeds";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -922,7 +923,7 @@ test("an invitation that only just came is asked for again until it's taken in",
       yield* TestHost.settle;
       yield* card.expect(accept).toExist();
       yield* card.expect(text("It just came")).toBeAbsent();
-    })
+    }).pipe(Effect.provide(ModuleSeeds.layer))
   );
 });
 
@@ -966,7 +967,7 @@ test("an appointment in a message that only just came shows once it's read", () 
       yield* TestClock.adjust("3 seconds");
       yield* TestHost.settle;
       yield* card.expect(add).toExist();
-    })
+    }).pipe(Effect.provide(ModuleSeeds.layer))
   );
 });
 
@@ -1001,7 +1002,7 @@ test("Home shows tomorrow too once nothing at an hour is left today", () => {
       // Once, though it goes on through tomorrow.
       yield* evening.expect(role("link", { name: /Holiday/u })).toHaveCount(1);
       yield* evening.expect(role("link", { name: /Standup/u })).toBeAbsent();
-    })
+    }).pipe(Effect.provide(ModuleSeeds.layer))
   );
 });
 

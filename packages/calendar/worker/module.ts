@@ -15,6 +15,7 @@ import { calendarBackup } from "./backup.ts";
 import { bookingHostRoutes, bookingRoutes } from "./booking-pages.ts";
 import { bookingHost } from "./booking-types.ts";
 import { pruneBookings } from "./booking.ts";
+import { calendarBootstrap } from "./bootstrap.ts";
 import { caldavRoutes } from "./caldav.ts";
 import { seedCalendarDemo } from "./demo.ts";
 import { feedRoutes, stopFeedsOf } from "./feeds.ts";
@@ -30,6 +31,8 @@ export function calendar() {
   return {
     name: CALENDAR_MODULE,
     httpApi: calendarHttpApi,
+    // What Home and the calendar show first, in the app's first answer.
+    bootstrap: calendarBootstrap,
     oauthScopes: calendarOauthScopes,
     permissions: calendarPermissions,
     webhookEvents: calendarWebhookEvents,

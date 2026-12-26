@@ -235,7 +235,7 @@ function deviceState(
 function sentence(state: DeviceState) {
   switch (state._tag) {
     case "loading": {
-      return "Checking this device…";
+      return "Checking whether this device can get notifications…";
     }
 
     case "error": {

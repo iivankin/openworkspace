@@ -5,6 +5,30 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Changed
+
+- The calendar and Home's Today panel open with their events already there,
+  and the calendar opens from the rest of the app with its days drawn at once.
+- Pages move less while they load: the calendar keeps a line for all-day
+  events, Home holds the room its mail will take, and "Update available" in
+  Administration no longer pushes the menu down.
+
+### Fixed
+
+- Going from the calendar's agenda to a day keeps it at the morning, instead
+  of jumping there once the events come.
+
+- Closing the search no longer flashes an empty screen: its results fade out
+  with it.
+- On an iPhone, the bar under the clock returns to the page's colour after a
+  dialog closes, instead of staying grey.
+- Your account's card on Home darkens a little under the pointer, like the
+  rest of the app, instead of turning white.
+- The ring around your photo in the side bar is round again when Settings are
+  open.
+
 ## 0.11.1 — 2026-12-26
 
 ### Upgrade notes
