@@ -4209,7 +4209,7 @@
   </head>
   <body data-v="island" data-view="mail" data-mbx="faces" data-mb="all">
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
-      <symbol id="home" viewBox="0 0 24 24">
+      <symbol id="homeic" viewBox="0 0 24 24">
         <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
         <path
           d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
@@ -4342,7 +4342,7 @@
         ><span class="rsep"></span>
         <a class="rb" href="#home" data-view="home" aria-label="Home"
           ><span class="ico"
-            ><svg><use href="#home" /></svg
+            ><svg><use href="#homeic" /></svg
             ><span class="av me-face tabme">SB</span></span
           ><span class="tip">Home</span><span class="lbl">Home</span></a
         >
@@ -5760,7 +5760,7 @@ Sam</textarea>
       for (const a of document.querySelectorAll(".bx, .sx"))
         a.addEventListener("click", () => {
           mailbox(a.dataset.mb);
-          if (location.hash !== "#mail") location.hash = "#mail";
+          if (location.hash !== "#mail") go("#mail");
         });
       for (const g of document.querySelectorAll(".ftabs, .toolbar .tabs"))
         g.addEventListener("click", (e) => {
@@ -5808,6 +5808,18 @@ Sam</textarea>
       );
       const qs = new URLSearchParams(location.search);
       addEventListener("hashchange", show);
+      // Links change the screen without a fragment navigation, which would
+      // scroll the landing page around this frame and add to its history.
+      function go(hash) {
+        history.replaceState(null, "", hash);
+        show();
+      }
+      document.addEventListener("click", (e) => {
+        const link = e.target.closest('a[href^="#"]');
+        if (!link || e.defaultPrevented) return;
+        e.preventDefault();
+        if (link.hash) go(link.hash);
+      });
       show();
       variant(narrow.matches ? "pills" : "faces");
       mailbox(qs.get("mb") || "all");
@@ -5897,7 +5909,7 @@ Sam</textarea>
       const finder = document.querySelector(".finder");
       function find(open) {
         finder.hidden = !open;
-        if (open) finder.querySelector("input").focus();
+        if (open) finder.querySelector("input").focus({ preventScroll: true });
       }
       for (const b of document.querySelectorAll("[data-find]"))
         b.addEventListener("click", (e) => {
@@ -5937,7 +5949,7 @@ Sam</textarea>
       function finding(open) {
         document.body.classList.toggle("finding", open);
         finder.hidden = !open;
-        if (open) (phone() ? sin : fin).focus();
+        if (open) (phone() ? sin : fin).focus({ preventScroll: true });
         else {
           sin.value = "";
           fin.value = "";
@@ -5976,7 +5988,7 @@ Sam</textarea>
         );
       sbtn.querySelector(".sx2").addEventListener("click", () => {
         sin.value = "";
-        sin.focus();
+        sin.focus({ preventScroll: true });
       });
       for (const a of finder.querySelectorAll(".fr"))
         a.addEventListener("click", () => finding(false), true);
@@ -6019,7 +6031,9 @@ Sam</textarea>
         for (const f of modal.querySelectorAll(".dlg"))
           f.hidden = f.dataset.form !== name;
         if (name)
-          modal.querySelector(`.dlg[data-form="${name}"] input`).focus();
+          modal
+            .querySelector(`.dlg[data-form="${name}"] input`)
+            .focus({ preventScroll: true });
       }
       for (const b of document.querySelectorAll("[data-open]"))
         b.addEventListener("click", () => form(b.dataset.open));
