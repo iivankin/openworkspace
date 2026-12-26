@@ -26,16 +26,18 @@ import {
   PageHeader,
 } from "../../ui/blocks.ts";
 import {
-  emptyDomainAddress,
-  resolveDomainAddress,
-  settleAddressText,
-} from "../../ui/domain-address.ts";
-import type { DomainAddressState } from "../../ui/domain-address.ts";
+  changeAddress,
+  DomainAddress,
+  DomainAddressField,
+  emptyAddress,
+  pickDomain,
+  resolveAddress,
+  settleAddress,
+} from "../../ui/domain-address-field.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
-import { SelectField } from "../../ui/select-field.ts";
-import { TextField, verbatim } from "../../ui/text-field.ts";
+import { TextField } from "../../ui/text-field.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AccessLinkCard } from "./access-link-card.ts";
 
@@ -63,12 +65,6 @@ const Invited = Schema.Struct({
   teamsRefused: Schema.NullOr(Schema.String),
 });
 
-const DomainAddress = Schema.Struct({
-  text: Schema.String,
-  domain: Schema.String,
-  rejectedDomain: Schema.NullOr(Schema.String),
-});
-
 export const PeopleMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
   ClickedShowMore: {},
@@ -80,7 +76,7 @@ export const PeopleMessage = UiSchema.TaggedEnum({
   RequestedCloseInviteDialog: {},
   UpdatedInviteName: { value: Schema.String },
   BlurredInviteName: {},
-  UpdatedInviteAddress: { value: Schema.String },
+  UpdatedInviteAddress: { value: Schema.String, settle: Schema.Boolean },
   BlurredInviteAddress: {},
   PickedInviteDomain: { domain: Schema.String },
   ToggledInviteTeam: { teamId: Schema.String },
@@ -184,11 +180,11 @@ const PeopleModel = Schema.Struct({
   openedHere: Schema.Boolean,
   form: InviteValidation.State,
   address: DomainAddress,
-  addressTouched: Schema.Boolean,
   teamIds: Schema.Array(Schema.String),
   submitting: Schema.Boolean,
   serverError: Schema.NullOr(Schema.String),
-  emailError: Schema.NullOr(Schema.String),
+  /** Why the server refused the address, until it's changed. */
+  refusedAddress: Schema.NullOr(Schema.String),
   invited: Schema.NullOr(Invited),
 });
 
@@ -216,12 +212,11 @@ export const PeopleSectionNoDeps = Html.component({
     shown: PAGE,
     openedHere: false,
     form: InviteValidation.init({ name: "" }),
-    address: { text: "", domain: "", rejectedDomain: null },
-    addressTouched: false,
+    address: emptyAddress,
     teamIds: [],
     submitting: false,
     serverError: null,
-    emailError: null,
+    refusedAddress: null,
     invited: null,
   }),
   onPropsChange: (props, previous) =>
@@ -256,11 +251,10 @@ export const PeopleSectionNoDeps = Html.component({
       $.evolve({
         invited: null,
         form: InviteValidation.init({ name: "" }),
-        address: emptyDomainAddress(domainsOf($.queries.state)),
-        addressTouched: false,
+        address: emptyAddress,
         teamIds: [],
         serverError: null,
-        emailError: null,
+        refusedAddress: null,
       }),
     RequestedCloseInviteDialog: ($) =>
       $.model.submitting
@@ -275,33 +269,22 @@ export const PeopleSectionNoDeps = Html.component({
       }),
     BlurredInviteName: ($) =>
       $.evolve({ form: (form) => InviteValidation.blur(form, "name") }),
-    UpdatedInviteAddress: ($, { value }) => {
-      const domains = domainsOf($.queries.state);
-
-      // Typing keeps the text; a full address with a domain (a paste, autofill) settles at once.
-      const settle =
-        value.includes("@") &&
-        value.trim().length > value.trim().indexOf("@") + 1 &&
-        value.length - $.model.address.text.length > 1;
-
-      return $.evolve({
-        address: settle
-          ? settleAddressText($.model.address, value, domains)
-          : { ...$.model.address, text: value, rejectedDomain: null },
-        emailError: null,
+    UpdatedInviteAddress: ($, { value, settle }) =>
+      $.evolve({
+        address: (address) =>
+          changeAddress(address, value, settle, domainsOf($.queries.state)),
+        refusedAddress: null,
         serverError: null,
-      });
-    },
+      }),
     BlurredInviteAddress: ($) =>
       $.evolve({
         address: (address) =>
-          settleAddressText(address, address.text, domainsOf($.queries.state)),
-        addressTouched: true,
+          settleAddress(address, domainsOf($.queries.state)),
       }),
     PickedInviteDomain: ($, { domain }) =>
       $.evolve({
-        address: (address) => ({ ...address, domain, rejectedDomain: null }),
-        emailError: null,
+        address: (address) => pickDomain(address, domain),
+        refusedAddress: null,
       }),
     ToggledInviteTeam: ($, { teamId }) =>
       $.evolve({
@@ -312,21 +295,16 @@ export const PeopleSectionNoDeps = Html.component({
       }),
     SubmittedInviteForm: ($) => {
       if ($.model.submitting) return $.model;
-      const domains = domainsOf($.queries.state);
       const form = InviteValidation.submit($.model.form);
       const values = InviteValidation.validate(form).value;
-      const address = resolveDomainAddress($.model.address, domains);
 
-      const emailError =
-        address.address === null
-          ? (address.error ??
-            address.refusal ??
-            "Enter the part of their address before the @")
-          : null;
+      const { address } = resolveAddress(
+        $.model.address,
+        domainsOf($.queries.state)
+      );
 
-      // emailError is set exactly when there's no address.
-      if (Option.isNone(values) || address.address === null) {
-        return $.evolve({ form, emailError, addressTouched: true }).run(
+      if (Option.isNone(values) || address === null) {
+        return $.evolve({ form }).run(
           FormFocusInvalid.make({ ref: InviteForm })
         );
       }
@@ -334,7 +312,7 @@ export const PeopleSectionNoDeps = Html.component({
       return $.evolve({ form, submitting: true, serverError: null }).run(
         InvitePerson.make({
           name: values.value.name.trim(),
-          email: address.address,
+          email: address,
           teamIds: $.model.teamIds,
         })
       );
@@ -348,7 +326,7 @@ export const PeopleSectionNoDeps = Html.component({
             form: (form) => InviteValidation.reject(form, { name: [message] }),
           }).run(FormFocusInvalid.make({ ref: InviteForm }))
         : field === "email"
-          ? $.evolve({ submitting: false, emailError: message }).run(
+          ? $.evolve({ submitting: false, refusedAddress: message }).run(
               FormFocusInvalid.make({ ref: InviteForm })
             )
           : $.evolve({ submitting: false, serverError: message }),
@@ -543,12 +521,6 @@ function inviteDialog(
   }
 
   const validated = InviteValidation.validate(model.form);
-  const address: DomainAddressState = model.address;
-  const resolved = resolveDomainAddress(address, domains);
-
-  const addressError =
-    // A pasted address on another domain says so at once, as setup does.
-    model.emailError ?? resolved.error;
 
   const listed = teams
     .filter((team) => !team.everyone)
@@ -577,52 +549,23 @@ function inviteDialog(
         onUpdate: (value) => PeopleMessage.UpdatedInviteName({ value }),
         onBlur: PeopleMessage.BlurredInviteName(),
       }),
-      h.div
-        .key("invite-address")
-        .class("f", addressError !== null && "bad")
-        .children(
-          h.label.class("l").attr("for", "invite-address").children("Address"),
-          h.span.class("suffix").children(
-            h.input
-              .id("invite-address")
-              .attrs({
-                type: "text",
-                autocomplete: "off",
-                ...verbatim,
-                placeholder: "name",
-                "aria-invalid": addressError === null ? undefined : "true",
-                "aria-describedby": "invite-address-note",
-              })
-              .value(address.text)
-              .on("input", ({ value }) =>
-                PeopleMessage.UpdatedInviteAddress({ value })
-              )
-              .on("blur", PeopleMessage.BlurredInviteAddress()),
-            domains.length > 1
-              ? SelectField(h, {
-                  key: "invite-domain",
-                  label: "Domain",
-                  value: resolved.domain,
-                  options: domains.map((domain) => [domain, `@${domain}`]),
-                  class: "select-suffix",
-                  onPick: (domain) =>
-                    PeopleMessage.PickedInviteDomain({ domain }),
-                })
-              : h.em(`@${domains[0] ?? ""}`)
-          ),
-          addressError === null
-            ? h.span
-                .id("invite-address-note")
-                .class("help")
-                .children(
-                  "What they sign in as. Paste a whole address to fill both parts."
-                )
-            : h.span
-                .id("invite-address-note")
-                .class("err")
-                .attr("role", "alert")
-                .children(addressError)
-        ),
+      DomainAddressField(h, {
+        key: "invite-address",
+        label: "Address",
+        state: model.address,
+        domains,
+        error:
+          model.refusedAddress ??
+          (model.form.submitted
+            ? resolveAddress(model.address, domains).refusal
+            : null),
+        help: "What they sign in as. Paste a whole address to fill both parts.",
+        placeholder: "name",
+        onChange: (value, settle) =>
+          PeopleMessage.UpdatedInviteAddress({ value, settle }),
+        onBlur: PeopleMessage.BlurredInviteAddress(),
+        onPickDomain: (domain) => PeopleMessage.PickedInviteDomain({ domain }),
+      }),
       listed.length > 0 &&
         h.div
           .key("invite-teams")

@@ -482,7 +482,7 @@
   font-weight: 600;
   color: var(--ink-2);
 }
-.mbx-emoji[aria-pressed="true"],
-.mbx-swatch[aria-pressed="true"] {
+.mbx-emoji[aria-checked="true"],
+.mbx-swatch[aria-checked="true"] {
   box-shadow: 0 0 0 2px var(--accent);
 }

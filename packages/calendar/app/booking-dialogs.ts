@@ -6,8 +6,8 @@ import {
   StepDialog,
   TextField,
 } from "@open-workspace/core/ui";
-import { Layer, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Layer, Option, Schema } from "effect";
+import { Command, Component, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { RadioGroup, ToastProvider } from "effect/ui/kit";
 
@@ -98,52 +98,71 @@ export const hostingChoices: readonly {
   },
 ];
 
-const Draft = Schema.Struct({
-  title: Schema.String,
-  slug: Schema.String,
-  /** Whether the person typed the link name (else it follows the title). */
-  slugTouched: Schema.Boolean,
-  description: Schema.String,
-  location: Schema.String,
-  duration: Schema.Number,
-  days: Schema.Array(Schema.Boolean),
-  from: Schema.String,
-  to: Schema.String,
-  /** Whether the days or hours were changed (else per-day hours made elsewhere stay). */
-  hoursTouched: Schema.Boolean,
+const link = "Use lowercase letters, digits and dashes";
+
+const BookingForm = Validation.make({
+  title: {
+    required: "Give the page a title",
+    isEmpty: (title: string) => title.trim() === "",
+  },
+  slug: {
+    required: link,
+    rules: [
+      Validation.Rule.pattern(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/u, link),
+    ],
+  },
+  description: {},
+  location: {},
+  duration: { value: Schema.Number },
+  days: {
+    value: Schema.Array(Schema.Boolean),
+    required: "Pick at least one day",
+    isEmpty: (days: readonly boolean[]) => !days.some(Boolean),
+  },
+  from: {},
+  to: {
+    rules: [
+      [
+        (to, values) => to > values.from,
+        "The end of the day must be after its start",
+      ],
+    ],
+  },
   /** The zone the hours are in. */
-  timeZone: Schema.String,
-  notice: Schema.Number,
-  horizon: Schema.Number,
-  bufferAfter: Schema.Number,
-  dailyCap: Schema.String,
+  timeZone: {},
+  notice: { value: Schema.Number },
+  horizon: { value: Schema.Number },
+  bufferAfter: { value: Schema.Number },
+  dailyCap: {},
   /** A person's page: the calendar its meetings go on. */
-  calendarId: Schema.String,
-  mailboxId: Schema.String,
+  calendarId: {},
+  mailboxId: {},
   /** A team's page: who takes the meeting, and its hosts (null: everyone). */
-  hosting: Hosting,
-  hostIds: Schema.NullOr(Schema.Array(Schema.String)),
+  hosting: { value: Hosting },
+  hostIds: {
+    value: Schema.NullOr(Schema.Array(Schema.String)),
+    required: "Pick at least one person",
+  },
 });
 
-type Draft = typeof Draft.Type;
-
-const Errors = Schema.Struct({
-  title: Schema.NullOr(Schema.String),
-  slug: Schema.NullOr(Schema.String),
-  hours: Schema.NullOr(Schema.String),
-  hosts: Schema.NullOr(Schema.String),
-});
+type FormState = typeof BookingForm.State.Type;
 
 const Model = Schema.Struct({
-  draft: Draft,
+  form: BookingForm.State,
   /** What it opened with. */
-  opened: Draft,
-  errors: Errors,
+  opened: BookingForm.State,
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
 
-const DraftField = Schema.Literals([
+/** Whether the days or hours were changed (else per-day hours made elsewhere stay). */
+const changedHours = ({ edited }: FormState) =>
+  edited.includes("days") || edited.includes("from") || edited.includes("to");
+
+const errorOf = (field: Validation.Field<unknown>) =>
+  field._tag === "Invalid" ? field.errors[0] : null;
+
+const TextFields = Schema.Literals([
   "title",
   "slug",
   "description",
@@ -156,7 +175,7 @@ const DraftField = Schema.Literals([
   "dailyCap",
 ]);
 
-const NumberField = Schema.Literals([
+const NumberFields = Schema.Literals([
   "duration",
   "notice",
   "horizon",
@@ -165,8 +184,8 @@ const NumberField = Schema.Literals([
 
 const BookingDialogMessage = UiSchema.TaggedEnum({
   RequestedClose: {},
-  ChangedDraft: { field: DraftField, value: Schema.String },
-  ChangedNumber: { field: NumberField, value: Schema.Number },
+  ChangedText: { field: TextFields, value: Schema.String },
+  ChangedNumber: { field: NumberFields, value: Schema.Number },
   ToggledDay: { index: Schema.Number },
   PickedHosting: { hosting: Hosting },
   ToggledHost: { userId: Schema.String, on: Schema.Boolean },
@@ -226,18 +245,16 @@ const slugOf = (title: string) =>
     .slice(0, 40)
     .replace(/-$/u, "");
 
-function emptyDraft(calendarId: string, timeZone: string) {
+function emptyValues(calendarId: string, timeZone: string) {
   return {
     title: "",
     slug: "",
-    slugTouched: false,
     description: "",
     location: "",
     duration: 30,
     days: [true, true, true, true, true, false, false],
     from: "09:00",
     to: "17:00",
-    hoursTouched: true,
     timeZone,
     notice: 240,
     horizon: 30,
@@ -250,20 +267,18 @@ function emptyDraft(calendarId: string, timeZone: string) {
   };
 }
 
-function draftOf(type: BookingType | TeamBookingType) {
+function valuesOf(type: BookingType | TeamBookingType) {
   const first = type.weekly.find((day) => day.length > 0)?.[0];
 
   return {
     title: type.title,
     slug: type.slug,
-    slugTouched: true,
     description: type.description,
     location: type.location,
     duration: type.duration,
     days: type.weekly.map((day) => day.length > 0),
     from: first?.start ?? "09:00",
     to: first?.end ?? "17:00",
-    hoursTouched: false,
     timeZone: type.timeZone,
     notice: type.notice,
     horizon: type.horizon,
@@ -332,21 +347,21 @@ function typeOf({ dialog, owner }: Props) {
 }
 
 /** What the editor starts from: the page it's for, or a new one. */
-function initialDraft(props: Props) {
+function initialValues(props: Props) {
   const { owner, senders, timeZone } = props;
   const type = typeOf(props);
 
-  if (type !== undefined) return draftOf(type);
+  if (type !== undefined) return valuesOf(type);
   const first = senders?.[0]?.mailboxId;
 
   return owner.kind === "team"
     ? {
-        ...emptyDraft("", timeZone),
+        ...emptyValues("", timeZone),
         // A team with no address of its own: from whoever hosts.
         mailboxId: senders === null ? "" : (first ?? HOST_ADDRESS),
       }
     : {
-        ...emptyDraft(
+        ...emptyValues(
           owner.defaultCalendarId ?? owner.calendars[0]?.id ?? "",
           timeZone
         ),
@@ -366,97 +381,72 @@ export const BookingDialogNoDeps = Html.component({
   message: BookingDialogMessage,
   restore: false,
 }).make({
-  init: ({ props }) => ({
-    draft: initialDraft(props),
-    opened: initialDraft(props),
-    errors: { title: null, slug: null, hours: null, hosts: null },
-    busy: false,
-    error: null,
-  }),
+  init: ({ props }) => {
+    const form = BookingForm.init(initialValues(props));
+
+    return { form, opened: form, busy: false, error: null };
+  },
   update: {
     RequestedClose: ($) =>
       $.model.busy
         ? $.model
         : $.run(StepDialog.make({ dialog: null }).pipe(Command.asNoop)),
-    ChangedDraft: ($, { field, value }) => {
-      const { draft } = $.model;
+    ChangedText: ($, { field, value }) => {
+      const form = BookingForm.change(
+        $.model.form,
+        field,
+        field === "slug" ? value.toLowerCase() : value
+      );
 
-      const next =
-        field === "title" && !draft.slugTouched
-          ? { ...draft, title: value, slug: slugOf(value) }
-          : field === "slug"
-            ? { ...draft, slug: value.toLowerCase(), slugTouched: true }
-            : field === "from" || field === "to"
-              ? { ...draft, [field]: value, hoursTouched: true }
-              : { ...draft, [field]: value };
-
+      // A new page's link follows its title until the person types one.
       return $.evolve({
-        draft: next,
-        errors: {
-          title: field === "title" ? null : $.model.errors.title,
-          slug:
-            field === "slug" || field === "title" ? null : $.model.errors.slug,
-          hours:
-            field === "from" || field === "to" ? null : $.model.errors.hours,
-          hosts: $.model.errors.hosts,
-        },
+        form:
+          field === "title" &&
+          typeOf($.props) === undefined &&
+          !form.edited.includes("slug")
+            ? { ...form, values: { ...form.values, slug: slugOf(value) } }
+            : form,
       });
     },
     ChangedNumber: ($, { field, value }) =>
-      $.evolve({ draft: { ...$.model.draft, [field]: value } }),
+      $.evolve({ form: BookingForm.change(field, value) }),
     ToggledDay: ($, { index }) =>
       $.evolve({
-        draft: {
-          ...$.model.draft,
-          days: $.model.draft.days.map((on, position) =>
+        form: BookingForm.change(
+          "days",
+          $.model.form.values.days.map((on, position) =>
             position === index ? !on : on
-          ),
-          hoursTouched: true,
-        },
-        errors: { ...$.model.errors, hours: null },
+          )
+        ),
       }),
     PickedHosting: ($, { hosting }) =>
-      $.evolve({ draft: { ...$.model.draft, hosting } }),
+      $.evolve({ form: BookingForm.change("hosting", hosting) }),
     ToggledHost: ($, { userId, on }) => {
       const { owner } = $.props;
 
       if (owner.kind !== "team") return $.model;
-      const { hostIds } = $.model.draft;
+      const { hostIds } = $.model.form.values;
 
       const picked = owner.people.flatMap(({ id }) =>
         (id === userId ? on : (hostIds?.includes(id) ?? true)) ? [id] : []
       );
 
       return $.evolve({
-        draft: {
-          ...$.model.draft,
+        form: BookingForm.change(
+          "hostIds",
           // All of them is everyone, whoever joins later too.
-          hostIds: picked.length === owner.people.length ? null : picked,
-        },
-        errors: { ...$.model.errors, hosts: null },
+          picked.length === owner.people.length ? null : picked
+        ),
       });
     },
     SubmittedType: ($) => {
       if ($.model.busy) return $.model;
-      const { draft } = $.model;
+      const form = BookingForm.submit($.model.form);
+      const valid = BookingForm.validate(form).value;
 
-      const errors = {
-        title: draft.title.trim() === "" ? "Give the page a title" : null,
-        slug: /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/u.test(draft.slug)
-          ? null
-          : "Use lowercase letters, digits and dashes",
-        hours: draft.days.some(Boolean)
-          ? draft.to <= draft.from
-            ? "The end of the day must be after its start"
-            : null
-          : "Pick at least one day",
-        hosts: draft.hostIds?.length === 0 ? "Pick at least one person" : null,
-      };
+      if (Option.isNone(valid)) return $.evolve({ form });
 
-      if (Object.values(errors).some((error) => error !== null)) {
-        return $.evolve({ errors });
-      }
-
+      const values = valid.value;
       const { owner } = $.props;
       const existing = typeOf($.props);
 
@@ -466,29 +456,30 @@ export const BookingDialogNoDeps = Html.component({
         owner.kind === "person" && $.props.senders?.length === 0;
 
       const rules = {
-        slug: draft.slug,
-        title: draft.title,
-        description: draft.description,
-        location: draft.location,
-        duration: draft.duration,
+        slug: values.slug,
+        title: values.title,
+        description: values.description,
+        location: values.location,
+        duration: values.duration,
         interval:
-          existing !== undefined && existing.duration === draft.duration
+          existing !== undefined && existing.duration === values.duration
             ? existing.interval
-            : Math.min(draft.duration, 30),
+            : Math.min(values.duration, 30),
         bufferBefore: existing?.bufferBefore ?? 0,
-        bufferAfter: draft.bufferAfter,
-        notice: draft.notice,
-        horizon: draft.horizon,
-        dailyCap: draft.dailyCap === "none" ? null : Number(draft.dailyCap),
+        bufferAfter: values.bufferAfter,
+        notice: values.notice,
+        horizon: values.horizon,
+        dailyCap: values.dailyCap === "none" ? null : Number(values.dailyCap),
         weekly:
-          existing !== undefined && !draft.hoursTouched
+          existing !== undefined && !changedHours(form)
             ? existing.weekly
-            : draft.days.map((on) =>
-                on ? [{ start: draft.from, end: draft.to }] : []
+            : values.days.map((on) =>
+                on ? [{ start: values.from, end: values.to }] : []
               ),
         overrides: existing?.overrides ?? {},
-        timeZone: draft.timeZone,
-        mailboxId: noSenders || draft.mailboxId === "" ? null : draft.mailboxId,
+        timeZone: values.timeZone,
+        mailboxId:
+          noSenders || values.mailboxId === "" ? null : values.mailboxId,
         enabled: existing?.enabled ?? true,
       };
 
@@ -499,7 +490,7 @@ export const BookingDialogNoDeps = Html.component({
             BookingDialogMessage.Failed({ message: failureMessage(error) }),
         });
 
-      const busy = $.evolve({ errors, busy: true, error: null });
+      const busy = $.evolve({ form, busy: true, error: null });
 
       const ready = `${rules.title} is ready to book`;
 
@@ -508,8 +499,8 @@ export const BookingDialogNoDeps = Html.component({
 
         const payload = {
           ...rules,
-          hosting: draft.hosting,
-          hostIds: draft.hostIds,
+          hosting: values.hosting,
+          hostIds: values.hostIds,
         };
 
         return existing === undefined
@@ -526,7 +517,7 @@ export const BookingDialogNoDeps = Html.component({
             );
       }
 
-      const input = { ...rules, calendarId: draft.calendarId };
+      const input = { ...rules, calendarId: values.calendarId };
 
       return existing === undefined
         ? busy.run(CreateBookingType.make({ payload: input }).pipe(done(ready)))
@@ -606,7 +597,9 @@ export const BookingDialogNoDeps = Html.component({
     ];
 
     const close = BookingDialogMessage.RequestedClose();
-    const { draft, errors } = model;
+    const { values } = model.form;
+    const { fields } = BookingForm.validate(model.form);
+    const hoursError = errorOf(fields.days) ?? errorOf(fields.to);
     const editing = open.kind === "type" && type !== undefined;
 
     return h.div.class("cal-dialogs").children(
@@ -619,7 +612,7 @@ export const BookingDialogNoDeps = Html.component({
           : "A page where guests pick a free time with you. Bookings land on your calendar.",
         submit: model.busy ? "Saving…" : editing ? "Save" : "Add",
         busy: model.busy,
-        unsaved: JSON.stringify(draft) !== JSON.stringify(model.opened),
+        unsaved: JSON.stringify(values) !== JSON.stringify(model.opened.values),
         error: model.error,
         onSubmit: BookingDialogMessage.SubmittedType(),
         onCancel: close,
@@ -628,11 +621,11 @@ export const BookingDialogNoDeps = Html.component({
           TextField(h, {
             key: "title",
             label: "Title",
-            value: draft.title,
-            error: errors.title,
+            value: values.title,
+            field: fields.title,
             placeholder: "Intro call",
             onUpdate: (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "title", value }),
+              BookingDialogMessage.ChangedText({ field: "title", value }),
           }),
           h.div.class("f").children(
             h.label
@@ -648,9 +641,9 @@ export const BookingDialogNoDeps = Html.component({
                   "What the meeting is for, and anything to prepare.",
                 "aria-describedby": h.id("description-help"),
               })
-              .value(draft.description)
+              .value(values.description)
               .on("input", ({ value }) =>
-                BookingDialogMessage.ChangedDraft({
+                BookingDialogMessage.ChangedText({
                   field: "description",
                   value,
                 })
@@ -665,10 +658,10 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "duration",
               "Duration",
-              draft.duration,
-              (durations.includes(draft.duration)
+              values.duration,
+              (durations.includes(values.duration)
                 ? durations
-                : [...durations, draft.duration].sort((a, b) => a - b)
+                : [...durations, values.duration].sort((a, b) => a - b)
               ).map((minutes) => [minutes, durationText(minutes)] as const),
               (value) =>
                 BookingDialogMessage.ChangedNumber({ field: "duration", value })
@@ -676,27 +669,27 @@ export const BookingDialogNoDeps = Html.component({
             TextField(h, {
               key: "location",
               label: "Location",
-              value: draft.location,
+              value: values.location,
               placeholder: "Video link, phone or address",
               onUpdate: (value) =>
-                BookingDialogMessage.ChangedDraft({ field: "location", value }),
+                BookingDialogMessage.ChangedText({ field: "location", value }),
             })
           ),
           TextField(h, {
             key: "slug",
             label: "Page link",
-            value: draft.slug,
-            error: errors.slug,
+            value: values.slug,
+            field: fields.slug,
             prefix: `${base.replace(/^https?:\/\//u, "")}/${handle}/`,
             placeholder: "intro-call",
             help:
-              type !== undefined && draft.slug !== type.slug
+              type !== undefined && values.slug !== type.slug
                 ? breaksLinks
                 : undefined,
             autocomplete: "off",
             verbatim: true,
             onUpdate: (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "slug", value }),
+              BookingDialogMessage.ChangedText({ field: "slug", value }),
           }),
           owner.kind === "team" && hostFields(h, model, owner.people),
           section(
@@ -706,7 +699,7 @@ export const BookingDialogNoDeps = Html.component({
               ? "The team's hours. Guests see them in their own time zone, minus what's already on the hosts' calendars."
               : "Your hours. Guests see them in their own time zone, minus what's already on your calendar."
           ),
-          h.div.class("f", errors.hours !== null && "bad").children(
+          h.div.class("f", hoursError !== null && "bad").children(
             h.span.class("l").attr("id", h.id("days")).children("Days"),
             h.div
               .class("cal-days-pick")
@@ -714,7 +707,7 @@ export const BookingDialogNoDeps = Html.component({
                 role: "group",
                 "aria-labelledby": h.id("days"),
                 // Where Save goes on an error, also the hours' beside it.
-                "aria-invalid": errors.hours === null ? undefined : "true",
+                "aria-invalid": hoursError === null ? undefined : "true",
                 "aria-describedby": h.id("hours-error"),
               })
               .children(
@@ -724,13 +717,13 @@ export const BookingDialogNoDeps = Html.component({
                     .attrs({
                       type: "button",
                       "aria-pressed":
-                        draft.days[index] === true ? "true" : "false",
+                        values.days[index] === true ? "true" : "false",
                     })
                     .on("click", BookingDialogMessage.ToggledDay({ index }))
                     .children(name)
                 )
               ),
-            !draft.hoursTouched &&
+            !changedHours(model.form) &&
               type !== undefined &&
               hoursText(type.weekly) === "Hours vary by day" &&
               h.span
@@ -738,28 +731,34 @@ export const BookingDialogNoDeps = Html.component({
                 .children(
                   "Its hours differ by day. Changing the days or hours here sets the same hours for each."
                 ),
-            errors.hours !== null &&
+            hoursError !== null &&
               h.span
                 .class("err")
                 .attrs({ id: h.id("hours-error"), role: "alert" })
-                .children(errors.hours)
+                .children(hoursError)
           ),
           h.div.class("cal-two").children(
-            select(h, "from", "From", draft.from, times.slice(0, -1), (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "from", value })
+            select(
+              h,
+              "from",
+              "From",
+              values.from,
+              times.slice(0, -1),
+              (value) =>
+                BookingDialogMessage.ChangedText({ field: "from", value })
             ),
-            select(h, "to", "To", draft.to, times.slice(1), (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "to", value })
+            select(h, "to", "To", values.to, times.slice(1), (value) =>
+              BookingDialogMessage.ChangedText({ field: "to", value })
             )
           ),
           select(
             h,
             "zone",
             "Time zone",
-            draft.timeZone,
-            zoneOptions(draft.timeZone),
+            values.timeZone,
+            zoneOptions(values.timeZone),
             (value) =>
-              BookingDialogMessage.ChangedDraft({ field: "timeZone", value })
+              BookingDialogMessage.ChangedText({ field: "timeZone", value })
           ),
           section(h, "Limits"),
           h.div.class("cal-two").children(
@@ -767,8 +766,8 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "notice",
               "Minimum notice",
-              draft.notice,
-              withValue(notices, draft.notice, durationText),
+              values.notice,
+              withValue(notices, values.notice, durationText),
               (value) =>
                 BookingDialogMessage.ChangedNumber({ field: "notice", value }),
               "No bookings sooner than this."
@@ -777,8 +776,8 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "horizon",
               "How far ahead",
-              draft.horizon,
-              withValue(horizons, draft.horizon, (days) => `${days} days`),
+              values.horizon,
+              withValue(horizons, values.horizon, (days) => `${days} days`),
               (value) =>
                 BookingDialogMessage.ChangedNumber({ field: "horizon", value }),
               "No bookings later than this."
@@ -789,7 +788,7 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "buffer",
               "Break after",
-              draft.bufferAfter,
+              values.bufferAfter,
               withValue(
                 breaks.map(
                   (minutes) =>
@@ -798,7 +797,7 @@ export const BookingDialogNoDeps = Html.component({
                       minutes === 0 ? "No break" : durationText(minutes),
                     ] as const
                 ),
-                draft.bufferAfter,
+                values.bufferAfter,
                 durationText
               ),
               (value) =>
@@ -812,10 +811,10 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "cap",
               "Max per day",
-              draft.dailyCap,
-              withValue(caps, draft.dailyCap, (count) => `${count} a day`),
+              values.dailyCap,
+              withValue(caps, values.dailyCap, (count) => `${count} a day`),
               (value) =>
-                BookingDialogMessage.ChangedDraft({ field: "dailyCap", value }),
+                BookingDialogMessage.ChangedText({ field: "dailyCap", value }),
               "Bookings from this page."
             )
           ),
@@ -825,12 +824,12 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "calendar",
               "Add to calendar",
-              draft.calendarId,
+              values.calendarId,
               owner.calendars.map(
                 (calendar) => [calendar.id, calendar.name] as const
               ),
               (value) =>
-                BookingDialogMessage.ChangedDraft({
+                BookingDialogMessage.ChangedText({
                   field: "calendarId",
                   value,
                 })
@@ -841,10 +840,10 @@ export const BookingDialogNoDeps = Html.component({
               h,
               "sender",
               "Send emails from",
-              draft.mailboxId,
+              values.mailboxId,
               [["", "Don't email guests"], ...senders],
               (value) =>
-                BookingDialogMessage.ChangedDraft({
+                BookingDialogMessage.ChangedText({
                   field: "mailboxId",
                   value,
                 }),
@@ -885,15 +884,18 @@ export const BookingDialogNoDeps = Html.component({
 /** A team's page: who takes the meeting, and which of its people. */
 function hostFields(
   h: Html.H<Msg>,
-  { draft, errors, busy }: typeof Model.Type,
+  { form, busy }: typeof Model.Type,
   people: readonly { readonly id: string; readonly name: string }[]
 ) {
+  const { values } = form;
+  const hostsError = errorOf(BookingForm.validate(form).fields.hostIds);
+
   return [
     section(h, "Who takes the meeting").id(h.id("hosting")),
     RadioGroup(h, {
       key: "hosting",
       props: {
-        value: draft.hosting,
+        value: values.hosting,
         items: hostingChoices.map(({ value }) => ({ value })),
         disabled: busy,
       },
@@ -919,7 +921,7 @@ function hostFields(
             )
           ),
     }),
-    h.div.class("f", errors.hosts !== null && "bad").children(
+    h.div.class("f", hostsError !== null && "bad").children(
       h.span.class("l").id(h.id("hosts")).children("Hosts"),
       people.length > 0 &&
         h.div
@@ -928,7 +930,7 @@ function hostFields(
             role: "group",
             "aria-labelledby": h.id("hosts"),
             // Where Save goes on an error.
-            "aria-invalid": errors.hosts === null ? undefined : "true",
+            "aria-invalid": hostsError === null ? undefined : "true",
             "aria-describedby": h.id("hosts-help"),
           })
           .children(
@@ -939,7 +941,7 @@ function hostFields(
                 .children(
                   h.input
                     .attrs({ type: "checkbox" })
-                    .checked(draft.hostIds?.includes(person.id) ?? true)
+                    .checked(values.hostIds?.includes(person.id) ?? true)
                     .on("change", ({ checked }) =>
                       BookingDialogMessage.ToggledHost({
                         userId: person.id,
@@ -950,21 +952,21 @@ function hostFields(
                 )
             )
           ),
-      errors.hosts === null
+      hostsError === null
         ? h.span
             .class("help")
             .id(h.id("hosts-help"))
             .children(
               people.length === 0
                 ? "No one on the team has an active account yet, so guests see no times."
-                : draft.hostIds === null
+                : values.hostIds === null
                   ? "Everyone on the team, and whoever joins it."
                   : "Only the people you picked."
             )
         : h.span
             .class("err")
             .attrs({ id: h.id("hosts-help"), role: "alert" })
-            .children(errors.hosts)
+            .children(hostsError)
     ),
   ];
 }

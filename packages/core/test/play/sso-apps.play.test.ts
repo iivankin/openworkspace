@@ -457,7 +457,7 @@ test("adds a SAML app from pasted metadata and reopens it from its link", () => 
       yield* play
         .expect(text("Paste the app's metadata URL or its XML"))
         .toExist();
-      yield* play.click(role("button", { name: "Metadata XML" }));
+      yield* play.click(role("radio", { name: "Metadata XML" }));
       yield* play.type(label("Metadata XML"), wikiMetadata);
       yield* play.click(role("button", { name: "Fill in from metadata" }));
       // The server reads the metadata; the wizard fills in what it found.

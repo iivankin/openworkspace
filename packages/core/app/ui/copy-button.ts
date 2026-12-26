@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Redacted, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Check, Copy } from "lucide";
@@ -13,16 +13,19 @@ export const CopyButtonMessage = UiSchema.TaggedEnum({
   ExpiredFeedback: {},
 });
 
-/** Writes text to the clipboard while the click still has user activation. */
+/**
+ * Writes text to the clipboard while the click still has user activation.
+ * What is copied may be a secret: it stays out of logs.
+ */
 export class CopyText extends Command.Service<CopyText>()("ui/CopyText", {
-  args: { text: Schema.String },
+  args: { text: Schema.Redacted(Schema.String) },
   success: CopyButtonMessage,
 }) {
   static readonly layer = this.toLayer(
     Clipboard.useSync(
       (clipboard) =>
         ({ text }) =>
-          clipboard.writeText(text).pipe(
+          clipboard.writeText(Redacted.value(text)).pipe(
             Effect.match({
               onSuccess: () => CopyButtonMessage.SucceededCopy(),
               onFailure: () => CopyButtonMessage.FailedCopy(),
@@ -53,7 +56,8 @@ export const CopyButtonNoDeps = Html.component({
 }).make({
   init: () => ({ feedback: "none" as const, copies: 0 }),
   update: {
-    ClickedCopy: ($) => $.run(CopyText.make({ text: $.props.text })),
+    ClickedCopy: ($) =>
+      $.run(CopyText.make({ text: Redacted.make($.props.text) })),
     SucceededCopy: ($) =>
       $.evolve({ feedback: "copied", copies: (n) => n + 1 }),
     FailedCopy: ($) => $.evolve({ feedback: "failed", copies: (n) => n + 1 }),

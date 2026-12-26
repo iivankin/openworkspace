@@ -16,7 +16,7 @@ import {
 import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Building2, ShieldBan } from "lucide";
@@ -63,10 +63,19 @@ const RetryBlockedSenders = RefetchQuery(
   GetBlockedSenders
 );
 
+const patternHelp =
+  "Enter an address like name@example.com or a domain like example.com";
+
+const BlockForm = Validation.make({
+  pattern: {
+    required: patternHelp,
+    rules: [[(value) => normalizeBlockPattern(value) !== null, patternHelp]],
+  },
+});
+
 const BlockedSendersModel = Schema.Struct({
-  value: Schema.String,
+  form: BlockForm.State,
   moveExisting: Schema.Boolean,
-  showInvalid: Schema.Boolean,
   submitting: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
@@ -89,9 +98,8 @@ export const BlockedSendersNoDeps = Html.component({
   restore: (model) => ({ ...model, submitting: false }),
 }).make({
   init: () => ({
-    value: "",
+    form: BlockForm.init({ pattern: "" }),
     moveExisting: true,
-    showInvalid: false,
     submitting: false,
     error: null,
   }),
@@ -99,23 +107,24 @@ export const BlockedSendersNoDeps = Html.component({
     ClickedRetry: ($) => $.run(RetryBlockedSenders.make()),
     ClickedBlock: ($) =>
       $.evolve({
-        value: "",
+        form: BlockForm.init({ pattern: "" }),
         moveExisting: true,
-        showInvalid: false,
         error: null,
       }).run(StepDialog.make({ dialog: BLOCK_DIALOG }).pipe(Command.asNoop)),
     RequestedCloseBlockDialog: ($) =>
       $.model.submitting ? $.model : $.run(closeDialog),
-    UpdatedPattern: ($, { value }) => $.evolve({ value, error: null }),
+    UpdatedPattern: ($, { value }) =>
+      $.evolve({ form: BlockForm.change("pattern", value), error: null }),
     ToggledMoveExisting: ($, { checked }) =>
       $.evolve({ moveExisting: checked }),
     SubmittedBlockForm: ($) => {
       if ($.model.submitting) return $.model;
-      const pattern = normalizeBlockPattern($.model.value);
+      const form = BlockForm.submit($.model.form);
+      const pattern = normalizeBlockPattern(form.values.pattern);
 
-      if (pattern === null) return $.evolve({ showInvalid: true });
+      if (pattern === null) return $.evolve({ form });
 
-      return $.evolve({ submitting: true, error: null }).run(
+      return $.evolve({ form, submitting: true, error: null }).run(
         BlockSender.make({
           payload: { pattern, moveExisting: $.model.moveExisting },
         }).pipe(
@@ -182,8 +191,6 @@ export const BlockedSendersNoDeps = Html.component({
       $.send(ToastProvider, addToast("unblocked", message, "error")),
   },
   view: (h, model) => {
-    const pattern = normalizeBlockPattern(model.value);
-
     const blockButton = h.button
       .class("btn btn-primary btn-sm")
       .attr("type", "button")
@@ -253,7 +260,7 @@ export const BlockedSendersNoDeps = Html.component({
                   )
                 ),
       }),
-      blockDialog(h, model, pattern, h.props.dialog === BLOCK_DIALOG)
+      blockDialog(h, model, h.props.dialog === BLOCK_DIALOG)
     );
   },
 });
@@ -261,7 +268,6 @@ export const BlockedSendersNoDeps = Html.component({
 function blockDialog(
   h: Html.H<Msg>,
   model: typeof BlockedSendersModel.Type,
-  pattern: string | null,
   open: boolean
 ) {
   return FormDialog(h, {
@@ -280,14 +286,11 @@ function blockDialog(
       TextField(h, {
         key: "pattern",
         label: "Address or domain",
-        value: model.value,
+        value: model.form.values.pattern,
+        field: BlockForm.validate(model.form).fields.pattern,
         placeholder: "name@example.com or example.com",
         inputmode: "email",
         verbatim: true,
-        error:
-          model.showInvalid && pattern === null
-            ? "Enter an address like name@example.com or a domain like example.com"
-            : null,
         onUpdate: (value) => BlockedSendersMessage.UpdatedPattern({ value }),
       }),
       h.label.class("check-row").children(

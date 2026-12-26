@@ -188,7 +188,3 @@ export function caret(pos: number) {
 export function selectionAtStart(doc: Node) {
   return caret(nearestTextPos(doc, 0, 1));
 }
-
-export function selectionAtEnd(doc: Node) {
-  return caret(nearestTextPos(doc, doc.content.size, -1));
-}

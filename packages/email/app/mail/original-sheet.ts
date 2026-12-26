@@ -1,4 +1,4 @@
-import { CopyButton, Icon } from "@open-workspace/core/ui";
+import { CopyButton, Icon, keepLoaded } from "@open-workspace/core/ui";
 import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -119,8 +119,8 @@ export const OriginalSheetNoDeps = Html.component({
   },
   view: (h) => {
     const { mailboxId, messageId, message } = h.props;
-    const { details } = h.queries;
-    const { source } = h.queries;
+    const details = keepLoaded(h.queries.details);
+    const source = keepLoaded(h.queries.source);
     const detailsValue = AsyncResult.isSuccess(details) ? details.value : null;
     const raw = AsyncResult.isSuccess(source) ? source.value : null;
 

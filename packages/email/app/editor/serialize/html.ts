@@ -333,13 +333,6 @@ export type StoredImageRef = {
   readonly contentId: string;
 };
 
-export type SentContent = {
-  readonly bodyHtml: string;
-  readonly inlineAssetIds: string[];
-  readonly linkedAssetIds: string[];
-  readonly storedImages: StoredImageRef[];
-};
-
 /**
  * The HTML that is sent and saved as `bodyHtml`: uploaded inline images as
  * `cid:` images, linked attachments as placeholders the Worker fills in,

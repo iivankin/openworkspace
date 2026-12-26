@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -14,6 +14,8 @@ import { Chip, LoadingRows } from "../../ui/blocks.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { dateLocale } from "../../ui/date-locale.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
+import { Secret } from "../../ui/one-time-secret-dialog.ts";
 import { TextField } from "../../ui/text-field.ts";
 import { addToast } from "../../ui/toast.ts";
 import {
@@ -51,7 +53,7 @@ const ProvisioningForm = Validation.make(
         ],
       ],
     },
-    token: {},
+    token: { value: Secret },
     enabled: { value: Schema.Boolean },
   },
   { mode: "onBlur" }
@@ -61,7 +63,8 @@ const FormRef = Html.ref("ProvisioningForm", "form");
 const Field = Schema.Literals(["baseUrl", "token"]);
 
 export const AppProvisioningMessage = UiSchema.TaggedEnum({
-  UpdatedField: { name: Field, value: Schema.String },
+  UpdatedBaseUrl: { value: Schema.String },
+  UpdatedToken: { token: Secret },
   LeftField: { name: Field },
   ToggledEnabled: { checked: Schema.Boolean },
   SubmittedProvisioning: {},
@@ -147,8 +150,10 @@ export const AppProvisioning = Html.component({
     error: null,
   }),
   update: {
-    UpdatedField: ($, { name, value }) =>
-      $.evolve({ form: ProvisioningForm.change(current($), name, value) }),
+    UpdatedBaseUrl: ($, { value }) =>
+      $.evolve({ form: ProvisioningForm.change(current($), "baseUrl", value) }),
+    UpdatedToken: ($, { token }) =>
+      $.evolve({ form: ProvisioningForm.change(current($), "token", token) }),
     LeftField: ($, { name }) =>
       $.evolve({ form: ProvisioningForm.blur(current($), name) }),
     ToggledEnabled: ($, { checked }) =>
@@ -163,7 +168,7 @@ export const AppProvisioning = Html.component({
         onNone: () =>
           $.evolve({ form }).run(FormFocusInvalid.make({ ref: FormRef })),
         onSome: ({ baseUrl, token, enabled }) => {
-          const newToken = token.trim();
+          const newToken = Redacted.value(token).trim();
 
           // A blank token keeps the saved one, so it isn't sent.
           const payload =
@@ -205,7 +210,7 @@ export const AppProvisioning = Html.component({
 
       const params = { id: $.props.id };
 
-      const newToken = token.trim();
+      const newToken = Redacted.value(token).trim();
 
       // A blank token tests with the saved one, so it isn't sent.
       const payload =
@@ -291,8 +296,9 @@ export const AppProvisioning = Html.component({
       $.evolve({ submitting: false, error: message }),
   },
   view: (h, model) => {
-    const result =
-      h.props.kind === "oidc-clients" ? h.queries.oidc : h.queries.saml;
+    const result = keepLoaded(
+      h.props.kind === "oidc-clients" ? h.queries.oidc : h.queries.saml
+    );
 
     return AsyncResult.match(result, {
       onInitial: () => LoadingRows(h, 2),
@@ -318,7 +324,7 @@ export const AppProvisioning = Html.component({
 function savedForm(saved: ProvisioningStatus | null) {
   return ProvisioningForm.init({
     baseUrl: saved?.baseUrl ?? "",
-    token: "",
+    token: Redacted.make(""),
     enabled: saved?.enabled ?? true,
   });
 }
@@ -337,8 +343,9 @@ function current<E>($: {
 }) {
   if ($.model.form !== null) return $.model.form;
 
-  const result =
-    $.props.kind === "oidc-clients" ? $.queries.oidc : $.queries.saml;
+  const result = keepLoaded(
+    $.props.kind === "oidc-clients" ? $.queries.oidc : $.queries.saml
+  );
 
   return savedForm(
     AsyncResult.isSuccess(result) ? result.value.provisioning : null
@@ -460,7 +467,7 @@ function view(
             field: validated.fields.baseUrl,
             disabled: managed || model.submitting,
             onUpdate: (value) =>
-              AppProvisioningMessage.UpdatedField({ name: "baseUrl", value }),
+              AppProvisioningMessage.UpdatedBaseUrl({ value }),
             onBlur: AppProvisioningMessage.LeftField({ name: "baseUrl" }),
           }),
           TextField(h, {
@@ -480,11 +487,13 @@ function view(
             help: moved
               ? "The URL is on another server, so the saved token won't be sent to it."
               : undefined,
-            value: model.form.values.token,
+            value: Redacted.value(model.form.values.token),
             field: validated.fields.token,
             disabled: managed || model.submitting,
             onUpdate: (value) =>
-              AppProvisioningMessage.UpdatedField({ name: "token", value }),
+              AppProvisioningMessage.UpdatedToken({
+                token: Redacted.make(value),
+              }),
             onBlur: AppProvisioningMessage.LeftField({ name: "token" }),
           }),
           h.small

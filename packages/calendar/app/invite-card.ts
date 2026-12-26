@@ -1,4 +1,4 @@
-import { Icon, linkedText } from "@open-workspace/core/ui";
+import { Icon, linkedText, keepLoaded } from "@open-workspace/core/ui";
 import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -107,7 +107,7 @@ export const InviteCardNoDeps = Html.component({
       $.evolve({ answering: null, error: message }),
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.invitation, {
+    AsyncResult.match(keepLoaded(h.queries.invitation), {
       // Nothing until it's known: most messages' cards are quick, and a
       // placeholder that turns into nothing would make the message jump.
       onInitial: () => h.span.attr("hidden", ""),
@@ -119,8 +119,10 @@ export const InviteCardNoDeps = Html.component({
             h.span("The invitation in this message couldn't be read.")
           ),
       onSuccess: ({ value }) => {
-        const timeZone = AsyncResult.isSuccess(h.queries.calendars)
-          ? h.queries.calendars.value.preferences.timeZone
+        const calendars = keepLoaded(h.queries.calendars);
+
+        const timeZone = AsyncResult.isSuccess(calendars)
+          ? calendars.value.preferences.timeZone
           : Intl.DateTimeFormat().resolvedOptions().timeZone;
 
         return value.invitation === null

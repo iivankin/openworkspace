@@ -4,12 +4,7 @@ import type { Types } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  Combobox,
-  FormFocusInvalid,
-  Switch,
-  ToastProvider,
-} from "effect/ui/kit";
+import { Combobox, FormFocusInvalid, ToastProvider } from "effect/ui/kit";
 import { ChevronLeft, Trash2, UserPlus } from "lucide";
 
 import type {
@@ -40,6 +35,7 @@ import { dialogOf, StepDialog } from "../../ui/dialog-route.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
+import { SwitchControl } from "../../ui/switch-control.ts";
 import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { AdminContext, failureMessage } from "../context.ts";
@@ -720,35 +716,27 @@ function memberPermission(
   manageable: boolean,
   busy: boolean
 ) {
-  return Switch(h, {
-    // Read-only while it saves, not disabled: it would lose focus.
-    props: {
-      checked: held.includes(permission.id),
-      readOnly: busy,
-      disabled: !manageable,
-    },
-    onToggle: ({ checked }) =>
-      TeamMessage.ToggledMemberPermission({
-        userId: user.id,
-        permission: permission.id,
-        checked,
+  return h.label
+    .key(permission.id)
+    .class("perm")
+    .attr("title", permission.description)
+    .children(
+      SwitchControl(h, {
+        checked: held.includes(permission.id),
+        // Not disabled while it saves: it would lose focus.
+        readOnly: busy,
+        disabled: !manageable,
+        small: true,
+        label: `${permission.label}: ${user.name}`,
+        onToggle: (checked) =>
+          TeamMessage.ToggledMemberPermission({
+            userId: user.id,
+            permission: permission.id,
+            checked,
+          }),
       }),
-    view: (parts) =>
-      h.label
-        .key(permission.id)
-        .class("perm")
-        .attr("title", permission.description)
-        .children(
-          parts
-            .root(
-              h.button
-                .class("switch switch-sm")
-                .attr("aria-label", `${permission.label}: ${user.name}`)
-            )
-            .children(parts.thumb(h.span.class("thumb"))),
-          h.span(permission.label)
-        ),
-  });
+      h.span(permission.label)
+    );
 }
 
 export const TeamPage = TeamPageNoDeps.pipe(

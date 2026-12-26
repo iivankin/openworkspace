@@ -10,6 +10,7 @@ import { Icon } from "../components/icon.ts";
 import { CoreClient } from "../services/core-client.ts";
 import { ActionFailed } from "../ui/action-failed.ts";
 import { Group, PageHeader, Row } from "../ui/blocks.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetPushConfig } from "./account-queries.ts";
 import { PushDevice, PushDeviceStatus, PushFailed } from "./push-device.ts";
@@ -193,9 +194,12 @@ export const NotificationsSectionNoDeps = Html.component({
 });
 
 function deviceState(
-  config: AsyncResult.AsyncResult<typeof PushConfig.Type, unknown>,
-  device: AsyncResult.AsyncResult<PushDeviceStatus, unknown>
+  configAnswer: AsyncResult.AsyncResult<typeof PushConfig.Type, unknown>,
+  deviceAnswer: AsyncResult.AsyncResult<PushDeviceStatus, unknown>
 ) {
+  const config = keepLoaded(configAnswer);
+  const device = keepLoaded(deviceAnswer);
+
   if (AsyncResult.isFailure(config)) {
     return { _tag: "error" } satisfies DeviceState;
   }

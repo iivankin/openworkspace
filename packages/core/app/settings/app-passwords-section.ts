@@ -1,7 +1,7 @@
 import { CoreApi } from "@open-workspace/core/shared/api";
-import { Layer, Option, Schema } from "effect";
+import { Layer, Option, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiHttpApi, UiSchema } from "effect/ui";
+import { Command, Component, UiHttpApi, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { KeyRound, Plus } from "lucide";
@@ -27,7 +27,7 @@ import { StepDialog } from "../ui/dialog-route.ts";
 import { FailedLoad } from "../ui/failed-load.ts";
 import { FormDialog } from "../ui/form-dialog.ts";
 import { keepLoaded } from "../ui/keep-loaded.ts";
-import { OneTimeSecretDialog } from "../ui/one-time-secret-dialog.ts";
+import { OneTimeSecretDialog, Secret } from "../ui/one-time-secret-dialog.ts";
 import { TextField } from "../ui/text-field.ts";
 import { addToast } from "../ui/toast.ts";
 import { AppPasswordsTag, GetAppPasswords } from "./account-queries.ts";
@@ -62,15 +62,31 @@ export class RevokeAppPassword extends UiHttpApi.CommandService<RevokeAppPasswor
   }
 ) {}
 
-const MAX_NAME = 60;
+const PasswordForm = Validation.make({
+  name: {
+    required: "Name the app, such as “iPhone Calendar”",
+    isEmpty: (name: string) => name.trim() === "",
+    rules: [
+      [
+        (name) => name.trim().length <= 60,
+        "The name can be at most 60 characters",
+      ],
+    ],
+  },
+  /** The paths of what the app may use. */
+  chosen: {
+    value: Schema.Array(Schema.String),
+    required: "Choose what the app may use",
+  },
+});
 
 /** `?dialog=` of the form that makes one. */
 const CREATE_DIALOG = "new";
 
 const Confirming = Schema.Struct({ id: Schema.String, name: Schema.String });
 
-const Secret = Schema.Struct({
-  password: Schema.String,
+const Created = Schema.Struct({
+  password: Secret,
   username: Schema.String,
 });
 
@@ -84,7 +100,7 @@ export const AppPasswordsMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   ToggledResource: { path: Schema.String, checked: Schema.Boolean },
   SubmittedCreateForm: {},
-  SucceededCreateAppPassword: { password: Schema.String },
+  SucceededCreateAppPassword: { password: Secret },
   FailedCreateAppPassword: { message: Schema.String },
   ClosedSecretDialog: {},
   ClickedRevoke: { password: Confirming },
@@ -114,13 +130,10 @@ export const AppPasswordsSectionNoDeps = Html.component({
     now: Schema.Number,
   }),
   model: Schema.Struct({
-    name: Schema.String,
-    chosen: Schema.Array(Schema.String),
-    nameError: Schema.NullOr(Schema.String),
-    chosenError: Schema.NullOr(Schema.String),
+    form: PasswordForm.State,
     createError: Schema.NullOr(Schema.String),
     saving: Schema.Boolean,
-    secret: Schema.NullOr(Secret),
+    secret: Schema.NullOr(Created),
     confirming: Schema.NullOr(Confirming),
     revokeError: Schema.NullOr(Schema.String),
     /** Whether the open form's choices were filled: once per opening, and once what may be chosen has loaded. */
@@ -143,10 +156,7 @@ export const AppPasswordsSectionNoDeps = Html.component({
   }),
 }).make({
   init: () => ({
-    name: "",
-    chosen: [],
-    nameError: null,
-    chosenError: null,
+    form: PasswordForm.init({ name: "", chosen: [] }),
     createError: null,
     saving: false,
     secret: null,
@@ -165,11 +175,11 @@ export const AppPasswordsSectionNoDeps = Html.component({
       const value = loaded($.queries.passwords);
 
       return $.evolve({
-        name: "",
-        chosen: (value?.resources ?? []).map((resource) => resource.path),
+        form: PasswordForm.init({
+          name: "",
+          chosen: (value?.resources ?? []).map((resource) => resource.path),
+        }),
         filled: value !== null,
-        nameError: null,
-        chosenError: null,
         createError: null,
       });
     },
@@ -182,7 +192,10 @@ export const AppPasswordsSectionNoDeps = Html.component({
       }
 
       return $.evolve({
-        chosen: value.resources.map((resource) => resource.path),
+        form: PasswordForm.change(
+          "chosen",
+          value.resources.map((resource) => resource.path)
+        ),
         filled: true,
       });
     },
@@ -190,39 +203,36 @@ export const AppPasswordsSectionNoDeps = Html.component({
       $.model.saving
         ? $.model
         : $.run(StepDialog.make({ dialog: null }).pipe(Command.asNoop)),
-    UpdatedName: ($, { value }) => $.evolve({ name: value, nameError: null }),
-    ToggledResource: ($, { path, checked }) =>
-      $.evolve({
-        chosen: checked
-          ? [...$.model.chosen.filter((item) => item !== path), path]
-          : $.model.chosen.filter((item) => item !== path),
-        chosenError: null,
-      }),
+    UpdatedName: ($, { value }) =>
+      $.evolve({ form: PasswordForm.change("name", value) }),
+    ToggledResource: ($, { path, checked }) => {
+      const others = $.model.form.values.chosen.filter((item) => item !== path);
+
+      return $.evolve({
+        form: PasswordForm.change(
+          "chosen",
+          checked ? [...others, path] : others
+        ),
+      });
+    },
     SubmittedCreateForm: ($) => {
       if ($.model.saving) return $.model;
-      const name = $.model.name.trim();
+      const form = PasswordForm.submit($.model.form);
+      const values = PasswordForm.validate(form).value;
 
-      const nameError =
-        name === ""
-          ? "Name the app, such as “iPhone Calendar”"
-          : name.length > MAX_NAME
-            ? `The name can be at most ${MAX_NAME} characters`
-            : null;
+      if (Option.isNone(values)) return $.evolve({ form });
 
-      const chosenError =
-        $.model.chosen.length === 0 ? "Choose what the app may use" : null;
+      const { name, chosen } = values.value;
 
-      if (nameError !== null || chosenError !== null) {
-        return $.evolve({ nameError, chosenError });
-      }
-
-      return $.evolve({ saving: true, createError: null }).run(
+      return $.evolve({ form, saving: true, createError: null }).run(
         CreateAppPassword.make({
-          payload: { name, resources: $.model.chosen },
+          payload: { name: name.trim(), resources: chosen },
         }).pipe(
           Command.match({
             onSuccess: ({ password }) =>
-              AppPasswordsMessage.SucceededCreateAppPassword({ password }),
+              AppPasswordsMessage.SucceededCreateAppPassword({
+                password: Redacted.make(password),
+              }),
             onFailure: (error) =>
               AppPasswordsMessage.FailedCreateAppPassword({
                 message: failureMessage(error),
@@ -277,6 +287,7 @@ export const AppPasswordsSectionNoDeps = Html.component({
     const busy = h.isRunning(RevokeAppPassword);
     const value = loaded(h.queries.passwords);
     const server = new URL(h.props.origin).host;
+    const { fields } = PasswordForm.validate(model.form);
 
     return h.div.class("settings-section").children(
       PageHeader(
@@ -314,8 +325,8 @@ export const AppPasswordsSectionNoDeps = Html.component({
           TextField(h, {
             key: "app-password-name",
             label: "Name",
-            value: model.name,
-            error: model.nameError,
+            value: model.form.values.name,
+            field: fields.name,
             placeholder: "iPhone Calendar",
             autocomplete: "off",
             onUpdate: (text) =>
@@ -331,7 +342,7 @@ export const AppPasswordsSectionNoDeps = Html.component({
                   .children(
                     h.input
                       .attr("type", "checkbox")
-                      .checked(model.chosen.includes(resource.path))
+                      .checked(model.form.values.chosen.includes(resource.path))
                       .disabled(model.saving)
                       .on("change", ({ checked }) =>
                         AppPasswordsMessage.ToggledResource({
@@ -350,11 +361,11 @@ export const AppPasswordsSectionNoDeps = Html.component({
                   )
               )
             ),
-            model.chosenError !== null &&
+            fields.chosen._tag === "Invalid" &&
               h.span
                 .class("err")
                 .attr("role", "alert")
-                .children(model.chosenError)
+                .children(fields.chosen.errors[0])
           )
         ),
       }),

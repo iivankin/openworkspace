@@ -19,7 +19,11 @@ import {
 } from "../../ui/blocks.ts";
 import { StepDialog } from "../../ui/dialog-route.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
-import { OneTimeSecretDialog } from "../../ui/one-time-secret-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
+import {
+  OneTimeSecretDialog,
+  Secret,
+} from "../../ui/one-time-secret-dialog.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import { AppDetail } from "./app-detail.ts";
 import { AppWizard } from "./app-wizard.ts";
@@ -48,7 +52,7 @@ import {
 const AppsFailed = FailedLoad("admin/AppsFailed", GetAdminState);
 
 export const AppsPageMessage = UiSchema.TaggedEnum({
-  ReceivedSecret: { secret: Schema.String },
+  ReceivedSecret: { secret: Secret },
   ClosedSecretDialog: {},
 });
 
@@ -70,7 +74,7 @@ export const AppsPageNoDeps = Html.component({
     /** The open app's dialog: the URL's `?dialog=`. */
     dialog: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ secret: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({ secret: Schema.NullOr(Secret) }),
   message: AppsPageMessage,
   queries: { state: { query: GetAdminState, args: () => ({}) } },
   // A secret is shown once, never brought back by Back.
@@ -95,7 +99,7 @@ export const AppsPageNoDeps = Html.component({
             },
           })
         : id === null
-          ? AsyncResult.match(h.queries.state, {
+          ? AsyncResult.match(keepLoaded(h.queries.state), {
               onInitial: () =>
                 h.div.children(
                   PageHeader(h, "Single sign-on apps"),

@@ -1,7 +1,7 @@
 import { Validation } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
 
+import { SwitchControl } from "../../ui/switch-control.ts";
 import { TextField } from "../../ui/text-field.ts";
 
 /** A handle suggested from a display name: "Team lead" becomes "team-lead". */
@@ -118,29 +118,19 @@ export const teamFields = <M>(
       descriptionError !== undefined &&
         h.span.class("err").children(descriptionError)
     ),
-    Switch(h, {
-      props: { checked: options.everyone, disabled: options.declared },
-      onToggle: ({ checked }) => options.onToggleEveryone(checked),
-      view: (parts) =>
-        h.div
-          .class("f row2")
-          .children(
-            h.span.children(
-              h.b
-                .id("team-everyone-label")
-                .children("Everyone in the workspace"),
-              h.small(
-                "People join when they're activated and leave when they're disabled."
-              )
-            ),
-            parts
-              .root(
-                h.button
-                  .class("switch")
-                  .attr("aria-labelledby", "team-everyone-label")
-              )
-              .children(parts.thumb(h.span.class("thumb")))
-          ),
-    })
+    h.div.class("f row2").children(
+      h.span.children(
+        h.b.id("team-everyone-label").children("Everyone in the workspace"),
+        h.small(
+          "People join when they're activated and leave when they're disabled."
+        )
+      ),
+      SwitchControl(h, {
+        checked: options.everyone,
+        disabled: options.declared,
+        labelledBy: "team-everyone-label",
+        onToggle: options.onToggleEveryone,
+      })
+    )
   );
 };

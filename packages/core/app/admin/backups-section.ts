@@ -17,6 +17,7 @@ import {
   PageHeader,
 } from "../ui/blocks.ts";
 import { CopyButton } from "../ui/copy-button.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { RefetchQuery } from "../ui/refetch-query.ts";
 import { addToast } from "../ui/toast.ts";
 import { BackupsTag, GetBackups } from "./admin-queries.ts";
@@ -102,7 +103,7 @@ export const BackupsSectionNoDeps = Html.component({
           title: "The backup didn't start",
           message: model.error,
         }),
-      AsyncResult.match(h.queries.backups, {
+      AsyncResult.match(keepLoaded(h.queries.backups), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: (failure) =>
           LoadFailed(

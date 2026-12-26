@@ -1,8 +1,8 @@
 import { ConfirmDialog, Icon, StepSearch } from "@open-workspace/core/ui";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiHttpApi, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlMount, HtmlSubscription } from "effect/ui/html";
 import type { Html as HtmlTypes } from "effect/ui/html";
 import {
   Archive,
@@ -109,21 +109,11 @@ const RetryMailbox = Command.make(
 );
 
 const WatchEnd = Mount.make("mail/WatchListEnd", {}, (node: HTMLElement) =>
-  Effect.callback<undefined>((resume) => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          resume(Effect.succeed(undefined));
-        }
-      },
-      { rootMargin: "400px" }
-    );
-
-    observer.observe(node);
-
-    return Effect.sync(() => observer.disconnect());
-  })
+  HtmlMount.onScreen(node, { rootMargin: "400px" }).pipe(
+    Stream.filter(Boolean),
+    Stream.runHead,
+    Effect.as(undefined)
+  )
 );
 
 /** Each row's Open button, keyed by conversation id. */

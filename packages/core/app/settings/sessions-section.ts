@@ -22,6 +22,7 @@ import {
 } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
 import { FailedLoad } from "../ui/failed-load.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetSessions, SessionsTag } from "./account-queries.ts";
 import {
@@ -120,7 +121,7 @@ export const SessionsSectionNoDeps = Html.component({
           title: "The session wasn't revoked",
           message: model.error,
         }),
-      AsyncResult.match(h.queries.sessions, {
+      AsyncResult.match(keepLoaded(h.queries.sessions), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           SessionsFailed(h, {

@@ -85,8 +85,10 @@ export const BookingSettingsNoDeps = Html.component({
     ClickedOpen: ($, { dialog }) =>
       $.run(StepDialog.make({ dialog }).pipe(Command.asNoop)),
     ToggledEnabled: ($, { id, enabled }) => {
-      const type = AsyncResult.isSuccess($.queries.types)
-        ? $.queries.types.value.types.find((item) => item.id === id)
+      const types = keepLoaded($.queries.types);
+
+      const type = AsyncResult.isSuccess(types)
+        ? types.value.types.find((item) => item.id === id)
         : undefined;
 
       if (type === undefined) return $.model;
@@ -113,6 +115,13 @@ export const BookingSettingsNoDeps = Html.component({
   view: (h) => {
     const { props } = h;
 
+    // A refresh that failed keeps the open dialog, and what's typed in it.
+    const loaded = {
+      calendars: keepLoaded(h.queries.calendars),
+      bookings: keepLoaded(h.queries.bookings),
+      senders: keepLoaded(h.queries.senders),
+    };
+
     return h.div.class("settings-section cal-settings").children(
       PageHeader(
         h,
@@ -129,8 +138,8 @@ export const BookingSettingsNoDeps = Html.component({
             BookingSettingsMessage.ClickedRetry()
           ),
         onSuccess: ({ value }) => {
-          const calendars = AsyncResult.isSuccess(h.queries.calendars)
-            ? h.queries.calendars.value
+          const calendars = AsyncResult.isSuccess(loaded.calendars)
+            ? loaded.calendars.value
             : null;
 
           const timeZone = calendars?.preferences.timeZone ?? "UTC";
@@ -139,10 +148,10 @@ export const BookingSettingsNoDeps = Html.component({
             linkCard(h, value.handle, value.base),
             typesList(h, value.types, calendars?.preferences.timeZone ?? null),
             teamsList(h, value.teams, calendars?.preferences.timeZone ?? null),
-            bookingsList(h, h.queries.bookings, timeZone, props.now),
+            bookingsList(h, loaded.bookings, timeZone, props.now),
             props.dialog !== null &&
               calendars !== null &&
-              !AsyncResult.isInitial(h.queries.senders) &&
+              !AsyncResult.isInitial(loaded.senders) &&
               BookingDialog(h, {
                 key: props.dialog,
                 props: {
@@ -152,15 +161,15 @@ export const BookingSettingsNoDeps = Html.component({
                     types: value.types,
                     calendars: ownOf(calendars.calendars),
                     defaultCalendarId: calendars.preferences.defaultCalendarId,
-                    bookings: AsyncResult.isSuccess(h.queries.bookings)
-                      ? h.queries.bookings.value.bookings
+                    bookings: AsyncResult.isSuccess(loaded.bookings)
+                      ? loaded.bookings.value.bookings
                       : [],
                   },
                   handle: value.handle,
                   base: value.base,
                   timeZone,
-                  senders: AsyncResult.isSuccess(h.queries.senders)
-                    ? h.queries.senders.value.senders
+                  senders: AsyncResult.isSuccess(loaded.senders)
+                    ? loaded.senders.value.senders
                     : null,
                 },
               }),

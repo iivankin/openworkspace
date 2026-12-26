@@ -401,12 +401,6 @@ export class ListConversations extends Query.InfiniteService<ListConversations>(
   );
 }
 
-export type ConversationArgs = {
-  readonly mailboxId: string;
-  readonly conversationId: string;
-  readonly match: string;
-};
-
 /** How many messages a page of a conversation holds. */
 export const MESSAGE_PAGE_SIZE = 25;
 

@@ -47,8 +47,6 @@ export type PdfViewerEvent =
   | { readonly _tag: "DrewTranslation"; readonly page: number }
   | { readonly _tag: "FailedTranslation"; readonly page: number };
 
-export type PdfViewerHandle = ReturnType<typeof openPdfViewer>;
-
 /**
  * A pdf.js viewer in `container` (scrolling) around `pages`: opens `url`,
  * fits it to the width, and reports pages, zoom, find matches and failures.

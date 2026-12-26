@@ -5,6 +5,23 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Changed
+
+- Colors, a team inbox's icon and other choices of one can be picked with the
+  arrow keys, and a form's error stays under its field until the value is
+  right, on booking pages, events and app passwords too.
+
+### Fixed
+
+- A search closed by swiping back no longer comes back for a
+  moment to fade out.
+- A list or a form that has loaded stays on screen when refreshing it fails,
+  and its buttons keep working: booking pages, mail rules, teams, connected
+  apps, sessions and others. An open booking page's dialog no longer closes
+  with what was typed in it.
+
 ## 0.11.2 — 2026-12-26
 
 ### Changed

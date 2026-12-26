@@ -1,15 +1,9 @@
-import { Option, Schema } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  Button,
-  FormFocusInvalid,
-  Switch,
-  Tabs,
-  ToastProvider,
-} from "effect/ui/kit";
+import { Button, FormFocusInvalid, Tabs, ToastProvider } from "effect/ui/kit";
 import { ChevronLeft, FileKey2, RotateCw, Shield, Trash2 } from "lucide";
 
 import type {
@@ -34,6 +28,8 @@ import { StepDialog } from "../../ui/dialog-route.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
+import { Secret } from "../../ui/one-time-secret-dialog.ts";
+import { SwitchControl } from "../../ui/switch-control.ts";
 import { addToast } from "../../ui/toast.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import {
@@ -158,7 +154,7 @@ export const AppDetailMessage = UiSchema.TaggedEnum({
   ClickedDelete: {},
   RequestedCloseConfirmDialog: {},
   ConfirmedRotateSecret: {},
-  SucceededRotateSecret: { secret: Schema.String },
+  SucceededRotateSecret: { secret: Secret },
   ConfirmedDelete: {},
   SucceededDeleteApp: {},
   FailedAppAction: { message: Schema.String },
@@ -167,7 +163,7 @@ export const AppDetailMessage = UiSchema.TaggedEnum({
 type Message = typeof AppDetailMessage.Type;
 
 export const AppDetailEvents = UiSchema.TaggedEnum({
-  ReceivedSecret: { secret: Schema.String },
+  ReceivedSecret: { secret: Secret },
 });
 
 const oidcEdits: OidcEdits<Message> = {
@@ -758,7 +754,9 @@ export const AppDetail = Html.component({
         RotateOidcClientSecret.make({ params: { id: $.props.id } }).pipe(
           Command.match({
             onSuccess: ({ clientSecret }) =>
-              AppDetailMessage.SucceededRotateSecret({ secret: clientSecret }),
+              AppDetailMessage.SucceededRotateSecret({
+                secret: Redacted.make(clientSecret),
+              }),
             onFailure: (error) =>
               AppDetailMessage.FailedAppAction({
                 message: failureMessage(error),
@@ -1070,34 +1068,25 @@ function DetailView(
               managed && Chip(h, "Managed by deployment", "quiet")
             )
         ),
-      Switch(h, {
-        props: {
-          checked: enabled,
-          disabled:
-            managed || toggling || (!enabled && app.accessTeams.length === 0),
-        },
-        onToggle: ({ checked }) =>
-          AppDetailMessage.ToggledSignIn({ enabled: checked }),
-        view: (parts) =>
-          h.label
-            .class("sign-in-switch")
-            .attr(
-              "title",
-              !enabled && app.accessTeams.length === 0
-                ? "Choose who may sign in before turning on sign-in"
-                : undefined
-            )
-            .children(
-              h.span(enabled ? "Sign-in on" : "Sign-in off"),
-              parts
-                .root(
-                  h.button
-                    .class("switch")
-                    .attr("aria-label", "Allow sign-in to this app")
-                )
-                .children(parts.thumb(h.span.class("thumb")))
-            ),
-      })
+      h.label
+        .class("sign-in-switch")
+        .attr(
+          "title",
+          !enabled && app.accessTeams.length === 0
+            ? "Choose who may sign in before turning on sign-in"
+            : undefined
+        )
+        .children(
+          h.span(enabled ? "Sign-in on" : "Sign-in off"),
+          SwitchControl(h, {
+            checked: enabled,
+            disabled:
+              managed || toggling || (!enabled && app.accessTeams.length === 0),
+            label: "Allow sign-in to this app",
+            onToggle: (checked) =>
+              AppDetailMessage.ToggledSignIn({ enabled: checked }),
+          })
+        )
     ),
     managed &&
       Banner(h, {

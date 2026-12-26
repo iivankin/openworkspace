@@ -117,8 +117,6 @@ export const SetupFormNoDeps = Html.component({
   model: Schema.Struct({
     form: SetupValidation.State,
     address: DomainAddress,
-    /** A submit was tried: the address says what's missing too. */
-    tried: Schema.Boolean,
     submitting: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
   }),
@@ -135,7 +133,6 @@ export const SetupFormNoDeps = Html.component({
   init: () => ({
     form: SetupValidation.init({ name: "" }),
     address: emptyAddress,
-    tried: false,
     submitting: false,
     error: null,
   }),
@@ -151,12 +148,12 @@ export const SetupFormNoDeps = Html.component({
       const { address } = resolveAddress($.model.address, domains);
 
       if (Option.isNone(name) || address === null) {
-        return $.evolve({ form, tried: true }).run(
+        return $.evolve({ form }).run(
           FormFocusInvalid.make({ ref: SetupFormRef })
         );
       }
 
-      return $.evolve({ form, tried: true, submitting: true, error: null }).run(
+      return $.evolve({ form, submitting: true, error: null }).run(
         CreateWorkspace.make({
           name: name.value.name.trim(),
           email: address,
@@ -197,7 +194,8 @@ export const SetupFormNoDeps = Html.component({
     const domains = boot?.setupDomains ?? [];
     const validated = SetupValidation.validate(model.form);
 
-    const refusal = model.tried
+    // A submit was tried: the address says what's missing too.
+    const refusal = model.form.submitted
       ? resolveAddress(model.address, domains).refusal
       : null;
 

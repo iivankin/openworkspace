@@ -186,8 +186,8 @@ test("an invitation to a series is answered for one event or all of them", () =>
     Effect.gen(function* () {
       yield* play.click(role("button", { name: /^Retro/u }));
       yield* play
-        .expect(inside(dialog("Retro"), role("button", { name: "This event" })))
-        .toHaveAttribute("aria-pressed", "true");
+        .expect(inside(dialog("Retro"), role("radio", { name: "This event" })))
+        .toHaveAttribute("aria-checked", "true");
       yield* play.click(
         inside(dialog("Retro"), role("button", { name: "Close" }))
       );
@@ -195,13 +195,18 @@ test("an invitation to a series is answered for one event or all of them", () =>
       yield* play.click(role("button", { name: /^Sync/u }));
 
       const details = dialog("Sync");
-      const answerFor = inside(details, role("group", { name: "Answer for" }));
+
+      const answerFor = inside(
+        details,
+        role("radiogroup", { name: "Answer for" })
+      );
+
       yield* play
-        .expect(inside(answerFor, role("button", { name: "Every event" })))
-        .toHaveAttribute("aria-pressed", "true");
+        .expect(inside(answerFor, role("radio", { name: "Every event" })))
+        .toHaveAttribute("aria-checked", "true");
 
       yield* play.click(
-        inside(answerFor, role("button", { name: "This event" }))
+        inside(answerFor, role("radio", { name: "This event" }))
       );
       yield* play.click(inside(details, role("button", { name: "No" })));
       yield* play
@@ -436,9 +441,6 @@ test("a start or end that can't be read is asked for, and the event keeps its le
         .expect(inside(editor, text("That date or time can't be read")))
         .toExist();
       yield* play.click(save);
-      yield* play
-        .expect(inside(editor, text("Choose when it starts")))
-        .toExist();
       yield* play.expect(starts).toHaveAttribute("aria-invalid", "true");
       yield* play.expect(and(ends, attr("aria-invalid"))).toBeAbsent();
 
@@ -1258,7 +1260,7 @@ test("the choice about appointments in mail is there only with mail", () => {
         yield* play.expect(choice).toExist();
         calendar.preferences = { ...calendar.preferences, mailEvents: null };
         // Any save brings back the preferences.
-        yield* play.click(role("button", { name: "Sunday" }));
+        yield* play.click(role("radio", { name: "Sunday" }));
         yield* play.expect(choice).toBeAbsent();
       })
   );

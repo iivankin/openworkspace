@@ -1,4 +1,4 @@
-import { addToast, Icon } from "@open-workspace/core/ui";
+import { addToast, Icon, keepLoaded } from "@open-workspace/core/ui";
 /**
  * One rich-text field of a settings form (a signature, an auto-reply
  * message): the editor with its own session, so a form can hold several.
@@ -444,9 +444,10 @@ function uploadMailboxOf(
 ) {
   if (props.uploadMailboxId) return props.uploadMailboxId;
 
-  return AsyncResult.isSuccess(mailboxes)
-    ? (mailboxes.value.find((m) => m.kind === "personal" && m.canSend)?.id ??
-        null)
+  const loaded = keepLoaded(mailboxes);
+
+  return AsyncResult.isSuccess(loaded)
+    ? (loaded.value.find((m) => m.kind === "personal" && m.canSend)?.id ?? null)
     : null;
 }
 

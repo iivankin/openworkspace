@@ -1,4 +1,4 @@
-import { addToast, AppRoute, Icon } from "@open-workspace/core/ui";
+import { addToast, AppRoute, Icon, keepLoaded } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
@@ -60,7 +60,7 @@ export const AutoReplyBannerNoDeps = Html.component({
       $.send(ToastProvider, addToast("auto-reply-banner", message, "error")),
   },
   view: (h) => {
-    const { state } = h.queries;
+    const state = keepLoaded(h.queries.state);
 
     if (!AsyncResult.isSuccess(state) || state.value.status !== "active") {
       return h.div.attr("hidden", "");

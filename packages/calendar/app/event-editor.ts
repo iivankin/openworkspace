@@ -3,12 +3,13 @@ import {
   FormDialog,
   SelectField,
   TextField,
+  SwitchControl,
+  keepLoaded,
 } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, UiStruct } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
 
 import { Calendar, Occurrence } from "../shared/api";
 import type { EventInput } from "../shared/api";
@@ -71,13 +72,6 @@ const Values = Schema.Struct({
 
 type Values = typeof Values.Type;
 
-const Errors = Schema.Struct({
-  title: Schema.NullOr(Schema.String),
-  start: Schema.NullOr(Schema.String),
-  end: Schema.NullOr(Schema.String),
-  guests: Schema.NullOr(Schema.String),
-});
-
 /** The times a timed event had before "All day": into its first day and its last. */
 const Clock = Schema.Struct({ start: Schema.Number, end: Schema.Number });
 
@@ -90,7 +84,8 @@ const EditorModel = Schema.Struct({
   /** The last start that could be read: moving it on from there keeps the length. */
   from: Schema.String,
   clock: Clock,
-  errors: Errors,
+  /** Whether Save was tried: from then on every field says what's wrong with it. */
+  tried: Schema.Boolean,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
@@ -255,7 +250,13 @@ function effectiveValues(values: Values, props: Props) {
   };
 }
 
-/** The times the values say, as instants, or why they don't add up, on the field to correct. */
+/** What to say of a date and time the field gave up on. */
+const unreadable = (allDay: boolean) =>
+  allDay
+    ? "That date can't be read"
+    : `That date or time can't be read. Times look like ${formatTime(9.25 * HOUR_MS)}`;
+
+/** The times the values say, as instants, or what's wrong with each. */
 function timesOf(values: Values, props: Props) {
   const { occurrence, timeZone } = props;
 
@@ -277,18 +278,17 @@ function timesOf(values: Values, props: Props) {
     const first = parseIsoDate(isoDay(values.start));
     const last = parseIsoDate(isoDay(values.end));
 
-    if (first === null) {
-      return { field: "start", error: "Choose the day it starts" } as const;
-    }
-
-    if (last === null) {
-      return { field: "end", error: "Choose the day it ends" } as const;
-    }
-
-    if (last < first) {
+    if (first === null || last === null || last < first) {
       return {
-        field: "end",
-        error: "The last day can't be before the first",
+        errors: {
+          start: first === null ? unreadable(true) : null,
+          end:
+            last === null
+              ? unreadable(true)
+              : first !== null && last < first
+                ? "The last day can't be before the first"
+                : null,
+        },
       } as const;
     }
 
@@ -298,19 +298,22 @@ function timesOf(values: Values, props: Props) {
   const start = parseLocal(values.start);
   const end = parseLocal(values.end);
 
-  if (start === null) {
-    return { field: "start", error: "Choose when it starts" } as const;
-  }
-
-  if (end === null) {
-    return { field: "end", error: "Choose when it ends" } as const;
+  if (start === null || end === null) {
+    return {
+      errors: {
+        start: start === null ? unreadable(false) : null,
+        end: end === null ? unreadable(false) : null,
+      },
+    } as const;
   }
 
   // One that took no time may still take none, elsewhere.
   const instant = occurrence !== null && occurrence.start === occurrence.end;
 
   if (end < start || (end === start && !instant)) {
-    return { field: "end", error: "The end must be after the start" } as const;
+    return {
+      errors: { start: null, end: "The end must be after the start" },
+    } as const;
   }
 
   return {
@@ -319,11 +322,9 @@ function timesOf(values: Values, props: Props) {
   } as const;
 }
 
-function check(values: Values, props: Props) {
+/** What's wrong with each field, whether or not it's time to say so. */
+function errorsOf(values: Values, props: Props) {
   const times = timesOf(values, props);
-
-  const timeError = (field: "start" | "end") =>
-    "error" in times && times.field === field ? times.error : null;
 
   // An invitation's guests aren't the person's to correct.
   const bad = isInvitation(props.occurrence)
@@ -335,21 +336,27 @@ function check(values: Values, props: Props) {
       values.title.trim() === "" && !isInvitation(props.occurrence)
         ? "Give the event a title"
         : null,
-    start: timeError("start"),
-    end: timeError("end"),
+    start: "errors" in times ? times.errors.start : null,
+    end: "errors" in times ? times.errors.end : null,
     guests:
       bad === undefined ? null : `“${bad.address}” isn't an email address`,
   };
 }
 
-/** What to say of a date and time the field gave up on (""). */
-const unreadable = (value: string, allDay: boolean) => {
-  if (value !== "") return null;
+/**
+ * The errors the form shows: all of them once Save was tried. A date that
+ * can't be read says so at once, as what was typed is gone from its field.
+ */
+function shownErrors(values: Values, props: Props, tried: boolean) {
+  const errors = errorsOf(values, props);
 
-  return allDay
-    ? "That date can't be read"
-    : `That date or time can't be read. Times look like ${formatTime(9.25 * HOUR_MS)}`;
-};
+  return {
+    title: tried ? errors.title : null,
+    start: tried || values.start === "" ? errors.start : null,
+    end: tried || values.end === "" ? errors.end : null,
+    guests: tried ? errors.guests : null,
+  };
+}
 
 /** Moving the start on from the last one that could be read keeps the length the event had. */
 function movedStart(values: Values, from: string, value: string) {
@@ -549,7 +556,7 @@ export const EventEditorNoDeps = Html.component({
       from: values.start,
       // One made or opened all-day: 9 to 10, once it isn't.
       clock: { start: 9 * HOUR_MS, end: 10 * HOUR_MS },
-      errors: { title: null, start: null, end: null, guests: null },
+      tried: false,
       saving: false,
       error: null,
     };
@@ -569,22 +576,6 @@ export const EventEditorNoDeps = Html.component({
       return $.evolve({
         values,
         from: parseLocal(values.start) === null ? $.model.from : values.start,
-        // A fixed field loses its error as it's fixed; new ones wait for
-        // Save, but one emptied because what was typed can't be read says so.
-        errors: {
-          title: field === "title" ? null : $.model.errors.title,
-          start:
-            field === "start"
-              ? unreadable(value, values.allDay)
-              : $.model.errors.start,
-          end:
-            field === "end"
-              ? unreadable(value, values.allDay)
-              : field === "start"
-                ? null
-                : $.model.errors.end,
-          guests: field === "guests" ? null : $.model.errors.guests,
-        },
       });
     },
     ToggledAllDay: ($, { checked }) => {
@@ -608,34 +599,29 @@ export const EventEditorNoDeps = Html.component({
             })
           ),
         },
-        errors: { ...$.model.errors, start: null, end: null },
       });
     },
     ToggledBusy: ($, { checked }) =>
-      $.evolve({ values: { ...$.model.values, busy: checked } }),
+      $.evolve({ values: UiStruct.evolve({ busy: checked }) }),
     ToggledNotify: ($, { checked }) =>
-      $.evolve({ values: { ...$.model.values, notify: checked } }),
+      $.evolve({ values: UiStruct.evolve({ notify: checked }) }),
     Cancelled: ($) =>
       $.model.saving ? $.model : $.emit(EventEditorEvents.RequestedClose()),
     Submitted: ($) => {
       if ($.model.saving) return $.model;
       const { values } = $.model;
-      const errors = check(values, $.props);
-
-      if (
-        errors.title !== null ||
-        errors.start !== null ||
-        errors.end !== null ||
-        errors.guests !== null
-      ) {
-        return $.evolve({ errors });
-      }
-
+      const errors = errorsOf(values, $.props);
       const times = timesOf(values, $.props);
 
-      if ("error" in times) return $.evolve({ errors });
+      if (
+        "errors" in times ||
+        errors.title !== null ||
+        errors.guests !== null
+      ) {
+        return $.evolve({ tried: true });
+      }
 
-      const sender = AsyncResult.match($.queries.senders, {
+      const sender = AsyncResult.match(keepLoaded($.queries.senders), {
         onInitial: () => null,
         onFailure: () => null,
         onSuccess: ({ value }) => value.senders[0]?.mailboxId ?? null,
@@ -662,7 +648,7 @@ export const EventEditorNoDeps = Html.component({
           }),
       });
 
-      const saving = $.evolve({ errors, saving: true, error: null });
+      const saving = $.evolve({ tried: true, saving: true, error: null });
 
       return occurrence === null
         ? saving.run(
@@ -699,7 +685,7 @@ export const EventEditorNoDeps = Html.component({
   },
   view: (h, model) => {
     const { props } = h;
-    const { errors } = model;
+    const errors = shownErrors(model.values, props, model.tried);
     const reach = reachOf(props.occurrence, model.values.scope);
     const values = effectiveValues(model.values, props);
     const invitation = !reach.details;
@@ -713,7 +699,7 @@ export const EventEditorNoDeps = Html.component({
         props.start
     );
 
-    const senders = AsyncResult.match(h.queries.senders, {
+    const senders = AsyncResult.match(keepLoaded(h.queries.senders), {
       onInitial: () => [],
       onFailure: () => [],
       onSuccess: ({ value }) => value.senders,
@@ -745,7 +731,7 @@ export const EventEditorNoDeps = Html.component({
     // workspace without mail), only an event that has some shows them.
     const canInvite =
       hadGuests ||
-      !AsyncResult.isSuccess(h.queries.senders) ||
+      !AsyncResult.isSuccess(keepLoaded(h.queries.senders)) ||
       senders.length > 0;
 
     // Changes go out from the address the event has, or the first one there is.
@@ -1009,20 +995,18 @@ function toggle(
   checked: boolean,
   onToggle: (checked: boolean) => Msg
 ) {
-  return Switch(h, {
-    props: { checked, disabled: false },
-    onToggle: ({ checked: next }) => onToggle(next),
-    view: (parts) =>
-      h.label
-        .key(key)
-        .class("cal-toggle")
-        .children(
-          parts
-            .root(h.button.class("switch switch-sm").attr("aria-label", label))
-            .children(parts.thumb(h.span.class("thumb"))),
-          h.span(label)
-        ),
-  });
+  return h.label
+    .key(key)
+    .class("cal-toggle")
+    .children(
+      SwitchControl(h, {
+        checked,
+        small: true,
+        label,
+        onToggle: (next) => onToggle(next),
+      }),
+      h.span(label)
+    );
 }
 
 export const EventEditor = EventEditorNoDeps.pipe(

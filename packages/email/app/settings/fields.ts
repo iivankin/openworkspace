@@ -1,8 +1,8 @@
 /** Small view helpers the mail settings and administration forms share. */
+import { SwitchControl } from "@open-workspace/core/ui";
 import type { HostShared } from "@open-workspace/core/ui";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
 
 /** A labelled switch on a row: what it does, a line under it, the switch on the right. */
 export const SwitchRow = <M>(
@@ -16,28 +16,20 @@ export const SwitchRow = <M>(
     readonly onToggle: (checked: boolean) => M;
   }
 ) =>
-  Switch(h, {
-    props: { checked: options.checked, disabled: options.disabled ?? false },
-    onToggle: ({ checked }) => options.onToggle(checked),
-    view: (parts) =>
-      h.div
-        .class("check-row")
-        .children(
-          h.span
-            .class("grow")
-            .children(
-              h.b.id(`${options.id}-label`).children(options.label),
-              options.detail !== undefined && h.small(options.detail)
-            ),
-          parts
-            .root(
-              h.button
-                .class("switch")
-                .attr("aria-labelledby", `${options.id}-label`)
-            )
-            .children(parts.thumb(h.span.class("thumb")))
-        ),
-  });
+  h.div.class("check-row").children(
+    h.span
+      .class("grow")
+      .children(
+        h.b.id(`${options.id}-label`).children(options.label),
+        options.detail !== undefined && h.small(options.detail)
+      ),
+    SwitchControl(h, {
+      checked: options.checked,
+      disabled: options.disabled,
+      labelledBy: `${options.id}-label`,
+      onToggle: options.onToggle,
+    })
+  );
 
 /** A card's header: icon, title, the line under it, and an action on the right. */
 export const CardHeader = <M>(

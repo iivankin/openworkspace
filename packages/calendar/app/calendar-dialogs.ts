@@ -4,13 +4,14 @@ import {
   CopyButton,
   FormDialog,
   Icon,
+  Secret,
   SelectField,
   StepDialog,
   TextField,
 } from "@open-workspace/core/ui";
-import { Effect, Layer, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Command, Component, UiSchema, Validation } from "effect/ui";
+import { Html, HtmlFiles, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Download, Upload } from "lucide";
 
@@ -18,10 +19,10 @@ import { Calendar } from "../shared/api";
 import { calendarColors } from "../shared/module";
 import {
   CalendarClient,
-  CalendarTag,
   CreateCalendar,
   DeleteCalendar,
   failureMessage,
+  ImportIcs,
   StartFeed,
   StartProfile,
   StopFeed,
@@ -38,6 +39,13 @@ const ImportResult = Schema.Struct({
   ),
 });
 
+const NameForm = Validation.make({
+  name: {
+    required: "Give the calendar a name",
+    isEmpty: (name: string) => name.trim() === "",
+  },
+});
+
 export const CalendarDialogMessage = UiSchema.TaggedEnum({
   RequestedClose: {},
   UpdatedName: { value: Schema.String },
@@ -47,14 +55,15 @@ export const CalendarDialogMessage = UiSchema.TaggedEnum({
   FailedCalendar: { message: Schema.String },
   ConfirmedDelete: {},
   ClickedStartFeed: { id: Schema.String },
-  SucceededStartFeed: { url: Schema.String },
+  SucceededStartFeed: { url: Secret },
   ClickedStopFeed: { id: Schema.String },
   SucceededStopFeed: {},
   ClickedStartProfile: {},
-  SucceededStartProfile: { url: Schema.String },
+  SucceededStartProfile: { url: Secret },
   ChangedInstalled: { installed: Schema.Boolean },
   PickedImportCalendar: { value: Schema.String },
   ChoseFile: { files: Schema.Array(Schema.instanceOf(File)) },
+  SucceededReadIcsFile: { name: Schema.String, ics: Schema.String },
   SubmittedImport: {},
   SucceededImport: { result: ImportResult },
   FailedImport: { message: Schema.String },
@@ -62,82 +71,53 @@ export const CalendarDialogMessage = UiSchema.TaggedEnum({
 
 type Msg = typeof CalendarDialogMessage.Type;
 
-/** Reads an .ics file and adds its events to a calendar. */
-export class ImportFile extends Command.Service<ImportFile>()(
-  "calendar/ImportFile",
-  {
-    args: { calendarId: Schema.String, file: Schema.instanceOf(File) },
-    success: CalendarDialogMessage,
-    invalidates: () => [CalendarTag],
-  }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* CalendarClient;
-
-      return ({ calendarId, file }) =>
-        Effect.gen(function* () {
-          if (file.size > 2_000_000) {
-            return CalendarDialogMessage.FailedImport({
-              message:
-                "The file is over 2 MB. Export a shorter range of events and try again.",
-            });
-          }
-
-          const text = yield* Effect.tryPromise(() => file.text()).pipe(
-            Effect.option
-          );
-
-          if (text._tag === "None") {
-            return CalendarDialogMessage.FailedImport({
-              message: "The file couldn't be read.",
-            });
-          }
-
-          return yield* client.calendars
-            .import({
-              params: { id: calendarId },
-              payload: { ics: text.value },
-            })
-            .pipe(
-              Effect.match({
-                onSuccess: (result) =>
-                  CalendarDialogMessage.SucceededImport({
-                    result: {
-                      added: result.added,
-                      updated: result.updated,
-                      skipped: result.skipped,
-                    },
-                  }),
-                onFailure: (error) =>
-                  CalendarDialogMessage.FailedImport({
-                    message: failureMessage(error),
-                  }),
-              })
-            );
-        });
-    })
-  );
-}
+/** Reads the chosen file; another one chosen meanwhile takes its place. */
+export const ReadIcsFile = Command.make(
+  "calendar/ReadIcsFile",
+  { args: { file: Schema.instanceOf(File) }, mode: "switch" },
+  ({ file }) =>
+    file.size > 2_000_000
+      ? Effect.succeed(
+          CalendarDialogMessage.FailedImport({
+            message:
+              "The file is over 2 MB. Export a shorter range of events and try again.",
+          })
+        )
+      : // oxlint-disable-next-line unicorn/prefer-blob-reading-methods -- Effect UI's, not FileReader's
+        HtmlFiles.readAsText(file).pipe(
+          Effect.match({
+            onSuccess: (ics) =>
+              CalendarDialogMessage.SucceededReadIcsFile({
+                name: file.name,
+                ics,
+              }),
+            onFailure: () =>
+              CalendarDialogMessage.FailedImport({
+                message: "The file couldn't be read.",
+              }),
+          })
+        )
+);
 
 /** Opened from a phone's or tablet's Home Screen, not in its browser. */
 export const homeScreenQuery =
   "(display-mode: standalone) and (any-pointer: coarse)";
 
 const Model = Schema.Struct({
-  name: Schema.String,
+  form: NameForm.State,
   color: Schema.Literals(calendarColors),
-  nameError: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
   /** A subscription link just made: shown once, as only its hash is kept. */
-  feedUrl: Schema.NullOr(Schema.String),
+  feedUrl: Schema.NullOr(Secret),
   /** The link to a configuration profile just made. */
-  profileUrl: Schema.NullOr(Schema.String),
+  profileUrl: Schema.NullOr(Secret),
   /** Whether `homeScreenQuery` matches. */
   installed: Schema.Boolean,
   importCalendarId: Schema.String,
-  importFile: Schema.NullOr(Schema.instanceOf(File)),
+  importFile: Schema.NullOr(
+    Schema.Struct({ name: Schema.String, ics: Schema.String })
+  ),
   imported: Schema.NullOr(ImportResult),
 });
 
@@ -173,9 +153,8 @@ export const CalendarDialogNoDeps = Html.component({
       ) ?? "c1";
 
     return {
-      name: calendar?.name ?? "",
+      form: NameForm.init({ name: calendar?.name ?? "" }),
       color: calendar?.color ?? unused,
-      nameError: null,
       busy: false,
       error: null,
       feedUrl: null,
@@ -192,16 +171,17 @@ export const CalendarDialogNoDeps = Html.component({
       $.model.busy
         ? $.model
         : $.run(StepDialog.make({ dialog: null }).pipe(Command.asNoop)),
-    UpdatedName: ($, { value }) => $.evolve({ name: value, nameError: null }),
+    UpdatedName: ($, { value }) =>
+      $.evolve({ form: NameForm.change("name", value) }),
     PickedColor: ($, { value }) => $.evolve({ color: value }),
     SubmittedCalendar: ($) => {
       if ($.model.busy) return $.model;
-      const name = $.model.name.trim();
+      const form = NameForm.submit($.model.form);
+      const values = NameForm.validate(form).value;
 
-      if (name === "") {
-        return $.evolve({ nameError: "Give the calendar a name" });
-      }
+      if (Option.isNone(values)) return $.evolve({ form });
 
+      const name = values.value.name.trim();
       const open = openOf($.props.dialog);
 
       const done = (message: string) =>
@@ -213,7 +193,7 @@ export const CalendarDialogNoDeps = Html.component({
             }),
         });
 
-      const busy = $.evolve({ busy: true, error: null });
+      const busy = $.evolve({ form, busy: true, error: null });
 
       return open.kind === "calendar"
         ? busy.run(
@@ -261,7 +241,9 @@ export const CalendarDialogNoDeps = Html.component({
             StartFeed.make({ params: { id } }).pipe(
               Command.match({
                 onSuccess: ({ url }) =>
-                  CalendarDialogMessage.SucceededStartFeed({ url }),
+                  CalendarDialogMessage.SucceededStartFeed({
+                    url: Redacted.make(url),
+                  }),
                 onFailure: (error) =>
                   CalendarDialogMessage.FailedCalendar({
                     message: failureMessage(error),
@@ -299,7 +281,9 @@ export const CalendarDialogNoDeps = Html.component({
             StartProfile.make({}).pipe(
               Command.match({
                 onSuccess: ({ url }) =>
-                  CalendarDialogMessage.SucceededStartProfile({ url }),
+                  CalendarDialogMessage.SucceededStartProfile({
+                    url: Redacted.make(url),
+                  }),
                 onFailure: (error) =>
                   CalendarDialogMessage.FailedCalendar({
                     message: failureMessage(error),
@@ -317,8 +301,12 @@ export const CalendarDialogNoDeps = Html.component({
 
       return file === undefined || $.model.busy
         ? $.model
-        : $.evolve({ importFile: file, error: null, imported: null });
+        : $.evolve({ importFile: null, error: null, imported: null }).run(
+            ReadIcsFile.make({ file })
+          );
     },
+    SucceededReadIcsFile: ($, { name, ics }) =>
+      $.evolve({ importFile: { name, ics } }),
     SubmittedImport: ($) => {
       const { busy, importCalendarId, importFile } = $.model;
 
@@ -327,7 +315,21 @@ export const CalendarDialogNoDeps = Html.component({
       return importFile === null
         ? $.evolve({ error: "Choose an .ics file first." })
         : $.evolve({ busy: true, error: null }).run(
-            ImportFile.make({ calendarId: importCalendarId, file: importFile })
+            ImportIcs.make({
+              params: { id: importCalendarId },
+              payload: { ics: importFile.ics },
+            }).pipe(
+              Command.match({
+                onSuccess: ({ added, updated, skipped }) =>
+                  CalendarDialogMessage.SucceededImport({
+                    result: { added, updated, skipped },
+                  }),
+                onFailure: (error) =>
+                  CalendarDialogMessage.FailedImport({
+                    message: failureMessage(error),
+                  }),
+              })
+            )
           );
     },
     SucceededImport: ($, { result }) =>
@@ -365,8 +367,8 @@ export const CalendarDialogNoDeps = Html.component({
           TextField(h, {
             key: "name",
             label: "Name",
-            value: model.name,
-            error: model.nameError,
+            value: model.form.values.name,
+            field: NameForm.validate(model.form).fields.name,
             onUpdate: (value) => CalendarDialogMessage.UpdatedName({ value }),
           }),
           h.div.class("f").children(
@@ -434,10 +436,13 @@ export const CalendarDialogNoDeps = Html.component({
                     .children("Turn the link off")
                 )
             : h.div.class("cal-feed").children(
-                h.code.children(model.feedUrl),
+                h.code.children(Redacted.value(model.feedUrl)),
                 CopyButton(h, {
                   key: "feed-url",
-                  props: { text: model.feedUrl, label: "Copy link" },
+                  props: {
+                    text: Redacted.value(model.feedUrl),
+                    label: "Copy link",
+                  },
                 }),
                 h.small.children(
                   "Copy it now: it's shown only once. You can always make a new one."
@@ -468,7 +473,7 @@ export const CalendarDialogNoDeps = Html.component({
           .class("fields")
           .children(
             model.profileUrl !== null &&
-              profileSteps(h, model.profileUrl, model.installed)
+              profileSteps(h, Redacted.value(model.profileUrl), model.installed)
           ),
       }),
       FormDialog(h, {
@@ -603,7 +608,7 @@ export const CalendarDialog = CalendarDialogNoDeps.pipe(
       StartFeed.layer,
       StartProfile.layer,
       StopFeed.layer,
-      ImportFile.layer
+      ImportIcs.layer
     ).pipe(
       Layer.provideMerge(CalendarClient.layer),
       Layer.merge(StepDialog.layer)

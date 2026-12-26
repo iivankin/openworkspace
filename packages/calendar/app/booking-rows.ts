@@ -1,6 +1,5 @@
-import { CopyButton } from "@open-workspace/core/ui";
+import { CopyButton, SwitchControl } from "@open-workspace/core/ui";
 import type { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
 
 import type { BookingType, TeamBookingType } from "../shared/api";
 import { hoursText } from "./booking-dialogs";
@@ -71,17 +70,11 @@ export function bookingRows<M, T extends Page>(
                   })
                   .on("click", actions.open(`delete-type:${type.id}`))
                   .children("Delete"),
-                Switch(h, {
-                  props: { checked: type.enabled, disabled: false },
-                  onToggle: ({ checked }) => actions.toggle(type.id, checked),
-                  view: (parts) =>
-                    parts
-                      .root(
-                        h.button
-                          .class("switch switch-sm")
-                          .attr("aria-label", `Bookable: ${type.title}`)
-                      )
-                      .children(parts.thumb(h.span.class("thumb"))),
+                SwitchControl(h, {
+                  checked: type.enabled,
+                  small: true,
+                  label: `Bookable: ${type.title}`,
+                  onToggle: (checked) => actions.toggle(type.id, checked),
                 }),
               ]
             )

@@ -1,4 +1,4 @@
-import { Icon, linkedText } from "@open-workspace/core/ui";
+import { Icon, linkedText, keepLoaded } from "@open-workspace/core/ui";
 import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -98,13 +98,15 @@ export const MailEventCardNoDeps = Html.component({
     FailedAdd: ($, { message }) => $.evolve({ adding: false, error: message }),
   },
   view: (h, model) =>
-    AsyncResult.match(h.queries.found, {
+    AsyncResult.match(keepLoaded(h.queries.found), {
       // A suggestion: nothing while it loads, nothing when it fails.
       onInitial: () => h.span.attr("hidden", ""),
       onFailure: () => h.span.attr("hidden", ""),
       onSuccess: ({ value }) => {
-        const timeZone = AsyncResult.isSuccess(h.queries.calendars)
-          ? h.queries.calendars.value.preferences.timeZone
+        const calendars = keepLoaded(h.queries.calendars);
+
+        const timeZone = AsyncResult.isSuccess(calendars)
+          ? calendars.value.preferences.timeZone
           : Intl.DateTimeFormat().resolvedOptions().timeZone;
 
         return value.event === null

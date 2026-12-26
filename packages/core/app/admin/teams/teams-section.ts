@@ -23,6 +23,7 @@ import {
 import { StepDialog } from "../../ui/dialog-route.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { addToast } from "../../ui/toast.ts";
 import { AdminStateTag, GetAdminState } from "../admin-queries.ts";
 import { failureMessage } from "../context.ts";
@@ -199,7 +200,7 @@ export const TeamsSectionNoDeps = Html.component({
             .on("click", TeamsMessage.ClickedNewTeam())
             .children(Icon(h, Plus), "New team")
         ),
-      AsyncResult.match(h.queries.state, {
+      AsyncResult.match(keepLoaded(h.queries.state), {
         onInitial: () => LoadingRows(h, 3),
         onFailure: (failure) =>
           TeamsFailed(h, {

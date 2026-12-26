@@ -3,7 +3,7 @@ import { Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Switch, ToastProvider } from "effect/ui/kit";
+import { ToastProvider } from "effect/ui/kit";
 import { Bot } from "lucide";
 
 import type { McpClient } from "../../shared/api/groups/admin-workspace.ts";
@@ -20,6 +20,8 @@ import {
 } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
 import { FailedLoad } from "../ui/failed-load.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
+import { SwitchControl } from "../ui/switch-control.ts";
 import { addToast } from "../ui/toast.ts";
 import { GetMcpClients, McpClientsTag } from "./admin-queries.ts";
 import { failureMessage, formatDate, formatDateTime } from "./context.ts";
@@ -179,7 +181,7 @@ export const ConnectedAppsSectionNoDeps = Html.component({
       ),
       model.error !== null &&
         ActionFailed(h, { title: "That didn't work", message: model.error }),
-      AsyncResult.match(h.queries.apps, {
+      AsyncResult.match(keepLoaded(h.queries.apps), {
         onInitial: () => LoadingRows(h, 3),
         onFailure: (failure) =>
           McpClientsFailed(h, {
@@ -195,35 +197,27 @@ export const ConnectedAppsSectionNoDeps = Html.component({
         onSuccess: ({ value }) =>
           h.div.class("connected").children(
             Group(h).children(
-              Switch(h, {
-                props: { checked: value.allowSelfRegistration, disabled: busy },
-                onToggle: ({ checked }) =>
-                  ConnectedAppsMessage.ToggledSelfRegistration({
-                    allowed: checked,
-                  }),
-                view: (parts) =>
-                  h.div
-                    .class("row")
-                    .children(
-                      h.div
-                        .class("grow")
-                        .children(
-                          h.b
-                            .id("self-registration-label")
-                            .children("Apps may register themselves"),
-                          h.small(
-                            "AI agents and editors connect without an administrator adding them first. People still approve each one."
-                          )
-                        ),
-                      parts
-                        .root(
-                          h.button
-                            .class("switch")
-                            .attr("aria-labelledby", "self-registration-label")
-                        )
-                        .children(parts.thumb(h.span.class("thumb")))
-                    ),
-              })
+              h.div.class("row").children(
+                h.div
+                  .class("grow")
+                  .children(
+                    h.b
+                      .id("self-registration-label")
+                      .children("Apps may register themselves"),
+                    h.small(
+                      "AI agents and editors connect without an administrator adding them first. People still approve each one."
+                    )
+                  ),
+                SwitchControl(h, {
+                  checked: value.allowSelfRegistration,
+                  disabled: busy,
+                  labelledBy: "self-registration-label",
+                  onToggle: (checked) =>
+                    ConnectedAppsMessage.ToggledSelfRegistration({
+                      allowed: checked,
+                    }),
+                })
+              )
             ),
             value.clients.length === 0
               ? EmptyState(h, {

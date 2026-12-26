@@ -43,13 +43,6 @@
 .access-form .btn-wide {
   margin-top: 4px;
 }
-.domain-address em,
-.domain-address .domain-pick {
-  transition: opacity 0.15s;
-}
-.domain-address .dim {
-  opacity: 0.4;
-}
 .access-alert {
   width: 100%;
   display: flex;

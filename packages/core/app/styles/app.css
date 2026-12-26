@@ -1166,6 +1166,7 @@ button {
 }
 .segm > [data-pressed],
 .segm > [aria-pressed="true"],
+.segm > [aria-checked="true"],
 .segm > [data-selected] {
   background: var(--surface);
   color: var(--ink);
@@ -1368,6 +1369,14 @@ button {
 .suffix > .select {
   flex: none;
   max-width: 60%;
+}
+/* The domain steps back while the text names one itself. */
+.domain-address em,
+.domain-address .domain-pick {
+  transition: opacity 0.15s;
+}
+.domain-address .dim {
+  opacity: 0.4;
 }
 .select-trigger.select-suffix {
   width: auto;

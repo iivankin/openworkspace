@@ -233,12 +233,6 @@ export function planned(
   };
 }
 
-export const planFailed = (files: ComposerFiles) => ({
-  ...files,
-  planKey: null,
-  planError: true,
-});
-
 export const isUploading = (files: ComposerFiles) =>
   documentFiles(files).some((file) => file.status === "uploading");
 

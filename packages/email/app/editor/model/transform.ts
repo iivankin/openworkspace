@@ -12,9 +12,8 @@ import {
   ReplaceError,
   Slice,
   createNode,
-  compatibleContent,
 } from "./node.ts";
-import type { Attrs, NodeName, ContentMatch } from "./schema.ts";
+import type { Attrs, NodeName } from "./schema.ts";
 
 // ---------------------------------------------------------------------------
 // Maps
@@ -485,40 +484,4 @@ export class Transform {
   join(pos: number, depth = 1) {
     return this.step(new ReplaceStep(pos - depth, pos + depth, Slice.empty));
   }
-}
-
-/** Whether the nodes around `pos` can be joined. */
-export function canJoin(doc: Node, pos: number) {
-  const $pos = doc.resolve(pos);
-  const index = $pos.index();
-  const { parent } = $pos;
-  const a = parent.maybeChild(index - 1);
-  const b = parent.maybeChild(index);
-
-  if (!a || !b || a.isLeaf || b.isLeaf || a.isText || b.isText) return false;
-
-  if (!compatibleContent(a.type, b.type)) return false;
-  let match: ContentMatch | null = a.contentMatchAt(a.childCount);
-
-  for (let i = 0; i < b.childCount && match; i++) {
-    match = match.matchType(b.child(i).type);
-  }
-
-  return Boolean(match && match.validEnd);
-}
-
-/** Whether `pos` can be split `depth` levels deep. */
-export function canSplit(doc: Node, pos: number, depth = 1) {
-  const $pos = doc.resolve(pos);
-  const base = $pos.depth - depth;
-
-  if (base < 0) return false;
-
-  for (let d = $pos.depth; d > base; d--) {
-    const node = $pos.node(d);
-
-    if (node.spec.isolating || node.type === "doc") return false;
-  }
-
-  return true;
 }

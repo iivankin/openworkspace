@@ -94,16 +94,6 @@ export function mimeStructure(raw: string) {
   return parts;
 }
 
-export type OriginalSenderDetails = {
-  /** Return-Path when present; Cloudflare adds none, so the SMTP MAIL FROM otherwise. */
-  readonly returnPath: string | null;
-  /** Connecting IP as seen by Cloudflare; never taken from sender-reported hops. */
-  readonly senderIp: string | null;
-  readonly mailer: string | null;
-  readonly listId: string | null;
-  readonly precedence: string | null;
-};
-
 export function originalSenderDetails(
   raw: string,
   authentication: Pick<

@@ -18,7 +18,10 @@ import {
   LoadingRows,
 } from "../../ui/blocks.ts";
 import { dateLocale } from "../../ui/date-locale.ts";
-import { OneTimeSecretDialog } from "../../ui/one-time-secret-dialog.ts";
+import {
+  OneTimeSecretDialog,
+  Secret,
+} from "../../ui/one-time-secret-dialog.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { RefreshFailed } from "../../ui/refresh-failed.ts";
 import { offeredEvents, WebhookEditor } from "./webhook-editor.ts";
@@ -34,7 +37,7 @@ import {
 const AppNavigation = Router.navigable(AppRoute);
 
 export const WebhooksPageMessage = UiSchema.TaggedEnum({
-  ReceivedSecret: { secret: Schema.String },
+  ReceivedSecret: { secret: Secret },
   ClosedSecretDialog: {},
   RequestedCloseEditor: {},
   /** An editor opened over the list. */
@@ -73,7 +76,7 @@ export const WebhooksPageNoDeps = Html.component({
   name: "WebhooksPage",
   props: Schema.Struct({ id: Schema.NullOr(Schema.String) }),
   model: Schema.Struct({
-    secret: Schema.NullOr(Schema.String),
+    secret: Schema.NullOr(Secret),
     /** The editor opened over the list: closing it goes Back. */
     openedHere: Schema.Boolean,
   }),

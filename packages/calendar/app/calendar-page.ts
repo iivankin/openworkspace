@@ -215,6 +215,16 @@ function placeOf(props: Props, phone: boolean | null, timeZone: string) {
 
 type Place = ReturnType<typeof placeOf>;
 
+/** The same, for a handler. */
+const placeIn = ($: {
+  readonly props: Props;
+  readonly model: { readonly phone: boolean | null };
+  readonly queries: {
+    readonly calendars: Parameters<typeof preferencesOf>[0];
+  };
+}) =>
+  placeOf($.props, $.model.phone, preferencesOf($.queries.calendars).timeZone);
+
 /** The calendar at a view and day, or a page in its place, which keeps them to go back to. */
 const hrefOf = (
   view: CalendarView,
@@ -340,11 +350,7 @@ export const CalendarPageNoDeps = Html.component({
     ChangedNarrow: ($, { narrow }) => $.evolve({ narrow }),
     ChangedTight: ($, { tight }) => $.evolve({ tight }),
     ClickedStep: ($, { by }) => {
-      const place = placeOf(
-        $.props,
-        $.model.phone,
-        preferencesOf($.queries.calendars).timeZone
-      );
+      const place = placeIn($);
 
       return $.run(
         NavigateCalendar.make({
@@ -358,11 +364,7 @@ export const CalendarPageNoDeps = Html.component({
       );
     },
     ClickedToday: ($) => {
-      const place = placeOf(
-        $.props,
-        $.model.phone,
-        preferencesOf($.queries.calendars).timeZone
-      );
+      const place = placeIn($);
 
       return $.run(
         NavigateCalendar.make({
@@ -372,11 +374,7 @@ export const CalendarPageNoDeps = Html.component({
       );
     },
     PickedView: ($, { view }) => {
-      const place = placeOf(
-        $.props,
-        $.model.phone,
-        preferencesOf($.queries.calendars).timeZone
-      );
+      const place = placeIn($);
 
       return $.run(
         NavigateCalendar.make({
@@ -386,11 +384,7 @@ export const CalendarPageNoDeps = Html.component({
       );
     },
     ClickedDay: ($, { day }) => {
-      const place = placeOf(
-        $.props,
-        $.model.phone,
-        preferencesOf($.queries.calendars).timeZone
-      );
+      const place = placeIn($);
 
       return $.run(
         NavigateCalendar.make({
@@ -400,11 +394,7 @@ export const CalendarPageNoDeps = Html.component({
       );
     },
     PickedDay: ($, { day }) => {
-      const place = placeOf(
-        $.props,
-        $.model.phone,
-        preferencesOf($.queries.calendars).timeZone
-      );
+      const place = placeIn($);
 
       const view = place.view === "month" ? "day" : place.view;
 
@@ -1386,7 +1376,7 @@ function dialogs(
           RequestedEdit: () => CalendarPageMessage.RequestedEdit(),
           RequestedDelete: () => CalendarPageMessage.RequestedDelete(),
           RequestedClose: close,
-          Notice: notice,
+          Notified: notice,
         },
       }),
     open?.kind === "edit" &&

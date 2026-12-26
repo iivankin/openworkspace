@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import type { Types } from "effect";
 import { Command, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -17,6 +17,7 @@ import { clientModules } from "../../modules/registry.ts";
 import { failureMessage } from "../../session/sign-in-page.ts";
 import { ConfirmDialog } from "../../ui/confirm-dialog.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { Secret } from "../../ui/one-time-secret-dialog.ts";
 import { RefreshFailed } from "../../ui/refresh-failed.ts";
 import { TextField } from "../../ui/text-field.ts";
 import { addToast } from "../../ui/toast.ts";
@@ -107,7 +108,7 @@ export const WebhookEditorMessage = UiSchema.TaggedEnum({
   ToggledResource: { id: Schema.String, checked: Schema.Boolean },
   ToggledEnabled: { checked: Schema.Boolean },
   SubmittedWebhook: {},
-  SucceededCreateWebhook: { id: Schema.String, secret: Schema.String },
+  SucceededCreateWebhook: { id: Schema.String, secret: Secret },
   SucceededUpdateWebhook: {},
   ClickedTest: {},
   SucceededTest: {},
@@ -115,7 +116,7 @@ export const WebhookEditorMessage = UiSchema.TaggedEnum({
   ClickedDelete: {},
   RequestedCloseConfirmDialog: {},
   ConfirmedRotate: {},
-  SucceededRotate: { secret: Schema.String },
+  SucceededRotate: { secret: Secret },
   ConfirmedDelete: {},
   SucceededDelete: {},
   FailedWebhookAction: { message: Schema.String },
@@ -128,7 +129,7 @@ type Message = typeof WebhookEditorMessage.Type;
 export const WebhookEditorEvents = UiSchema.TaggedEnum({
   RequestedClose: {},
   /** A new or rotated signing secret, shown once by the page. */
-  ReceivedSecret: { secret: Schema.String },
+  ReceivedSecret: { secret: Secret },
   /** Retry after the page's settings couldn't be refreshed. */
   RequestedRefresh: {},
 });
@@ -277,7 +278,7 @@ export const WebhookEditor = Html.component({
                   onSuccess: (result) =>
                     WebhookEditorMessage.SucceededCreateWebhook({
                       id: result.webhook.id,
-                      secret: result.signingSecret,
+                      secret: Redacted.make(result.signingSecret),
                     }),
                   onFailure,
                 })
@@ -371,7 +372,7 @@ export const WebhookEditor = Html.component({
           Command.match({
             onSuccess: (result) =>
               WebhookEditorMessage.SucceededRotate({
-                secret: result.signingSecret,
+                secret: Redacted.make(result.signingSecret),
               }),
             onFailure: (error) =>
               WebhookEditorMessage.FailedWebhookAction({

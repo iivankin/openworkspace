@@ -42,7 +42,8 @@ export const AiTabNoDeps = Html.component({
     }),
     saving: Schema.Boolean,
     notice: Notice,
-    thresholdError: Schema.NullOr(Schema.String),
+    /** A save was tried: the confidence says when it can't be used. */
+    tried: Schema.Boolean,
   }),
   message: AiTabMessage,
   queries: {
@@ -57,7 +58,7 @@ export const AiTabNoDeps = Html.component({
     draft: { instructions: null, threshold: null },
     saving: false,
     notice: null,
-    thresholdError: null,
+    tried: false,
   }),
   update: {
     ClickedRetry: ($) => $.run(RetryAiSettings.make()),
@@ -70,7 +71,6 @@ export const AiTabNoDeps = Html.component({
       $.evolve({
         draft: (draft) => ({ ...draft, threshold: value }),
         notice: null,
-        thresholdError: null,
       }),
     SubmittedAiSettings: ($) => {
       const saved = savedAi($.queries.settings);
@@ -80,20 +80,15 @@ export const AiTabNoDeps = Html.component({
       const draft = shownAi(saved, $.model.draft);
 
       if (!changedAi(saved, draft)) return $.model;
-      const threshold = Number(draft.threshold);
 
-      if (!Number.isInteger(threshold) || threshold < 50 || threshold > 100) {
-        return $.evolve({
-          thresholdError: "Enter a whole number from 50 to 100",
-        });
-      }
+      if (!usableThreshold(draft.threshold)) return $.evolve({ tried: true });
 
-      return $.evolve({ saving: true, notice: null }).run(
+      return $.evolve({ tried: false, saving: true, notice: null }).run(
         SaveAiSettings.make({
           params: { id: $.props.mailboxId },
           payload: {
             instructions: draft.instructions,
-            confidenceThreshold: threshold,
+            confidenceThreshold: Number(draft.threshold),
           },
         }).pipe(
           Command.match({
@@ -131,6 +126,7 @@ export const AiTabNoDeps = Html.component({
       const saved = aiFields(value);
       const shown = shownAi(saved, model.draft);
       const dirty = changedAi(saved, shown);
+      const invalid = model.tried && !usableThreshold(shown.threshold);
 
       return h.form
         .class("mx-tab-body")
@@ -156,7 +152,7 @@ export const AiTabNoDeps = Html.component({
                 .class("chip", value.globalEnabled ? "chip-ok" : "")
                 .children(value.globalEnabled ? "Enabled" : "Off")
             ),
-          h.div.class("f", model.thresholdError !== null && "bad").children(
+          h.div.class("f", invalid && "bad").children(
             h.label
               .class("l")
               .attr("for", `ai-confidence-${mailboxId}`)
@@ -170,6 +166,10 @@ export const AiTabNoDeps = Html.component({
                   max: "100",
                   step: "5",
                   inputmode: "numeric",
+                  "aria-invalid": invalid ? "true" : undefined,
+                  "aria-describedby": invalid
+                    ? `ai-confidence-${mailboxId}-error`
+                    : undefined,
                   readonly: canOrganize ? undefined : "",
                 })
                 .value(shown.threshold)
@@ -178,11 +178,15 @@ export const AiTabNoDeps = Html.component({
                 ),
               h.em("%")
             ),
-            model.thresholdError === null
+            invalid
               ? h.span
+                  .class("err")
+                  .id(`ai-confidence-${mailboxId}-error`)
+                  .attr("role", "alert")
+                  .children("Enter a whole number from 50 to 100")
+              : h.span
                   .class("help")
                   .children("Lower-confidence decisions stay in Inbox.")
-              : h.span.class("err").children(model.thresholdError)
           ),
           h.div.class("f").children(
             h.label
@@ -236,6 +240,13 @@ export const AiTabNoDeps = Html.component({
     });
   },
 });
+
+/** A percentage the server takes: whole, from 50 to 100. */
+function usableThreshold(text: string) {
+  const threshold = Number(text);
+
+  return Number.isInteger(threshold) && threshold >= 50 && threshold <= 100;
+}
 
 type AiFields = { readonly instructions: string; readonly threshold: string };
 

@@ -10,12 +10,13 @@ import {
   RefetchQuery,
   SelectField,
   verbatim,
+  SwitchControl,
 } from "@open-workspace/core/ui";
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { FormFocusInvalid, Switch } from "effect/ui/kit";
+import { FormFocusInvalid } from "effect/ui/kit";
 import {
   ArrowDown,
   ArrowUp,
@@ -274,6 +275,22 @@ function inputOf(draft: RuleDraft) {
 }
 
 /** What's wrong with a draft, by field: `name`, `condition-<i>`, `action-<i>`. */
+/** The person's own folders, in the order the menus show them. */
+function customFoldersOf(
+  answer: AsyncResult.AsyncResult<
+    { readonly folders: readonly MailFolder[] },
+    unknown
+  >
+) {
+  const folders = keepLoaded(answer);
+
+  return AsyncResult.isSuccess(folders)
+    ? orderedFolders(folders.value.folders).filter(
+        (folder) => folder.kind === "custom"
+      )
+    : [];
+}
+
 function problemsOf(draft: RuleDraft, folders: readonly MailFolder[]) {
   const problems: Record<string, string> = {};
 
@@ -389,12 +406,7 @@ export const RuleEditorNoDeps = Html.component({
   update: ($, message) => {
     const draft: RuleDraft = $.model.draft;
 
-    const customFolders = () =>
-      AsyncResult.isSuccess($.queries.folders)
-        ? orderedFolders($.queries.folders.value.folders).filter(
-            (folder) => folder.kind === "custom"
-          )
-        : [];
+    const customFolders = () => customFoldersOf($.queries.folders);
 
     const edit = (next: RuleDraft) =>
       $.evolve({ draft: next, error: null }).emit(RuleEditorEvents.Edited());
@@ -625,11 +637,7 @@ export const RuleEditorNoDeps = Html.component({
     }
   },
   view: (h, model) => {
-    const folders = AsyncResult.isSuccess(h.queries.folders)
-      ? orderedFolders(h.queries.folders.value.folders).filter(
-          (folder) => folder.kind === "custom"
-        )
-      : [];
+    const folders = customFoldersOf(h.queries.folders);
 
     const { draft } = model;
     const problems = model.checked ? problemsOf(draft, folders) : {};
@@ -817,20 +825,14 @@ export const RuleEditorNoDeps = Html.component({
               "Moving and archiving apply to new conversations, as AI sorting does."
             )
         ),
-        Switch(h, {
-          props: { checked: draft.stopProcessing },
-          onToggle: ({ checked }) =>
-            RuleEditorMessage.ToggledStopProcessing({ checked }),
-          view: (parts) =>
-            h.label
-              .class("mx-switch-row")
-              .children(
-                parts
-                  .root(h.button.class("switch"))
-                  .children(parts.thumb(h.span.class("thumb"))),
-                h.span("Stop running later rules when this one matches")
-              ),
-        }),
+        h.label.class("mx-switch-row").children(
+          SwitchControl(h, {
+            checked: draft.stopProcessing,
+            onToggle: (checked) =>
+              RuleEditorMessage.ToggledStopProcessing({ checked }),
+          }),
+          h.span("Stop running later rules when this one matches")
+        ),
         shownTest !== null &&
           h.p
             .class("mx-rule-test")
@@ -1010,7 +1012,7 @@ export const RulesTabNoDeps = Html.component({
         )
       ),
     ClickedMoveRule: ($, { index, direction }) => {
-      const { rules } = $.queries;
+      const rules = keepLoaded($.queries.rules);
 
       if (!AsyncResult.isSuccess(rules)) return $.model;
       const ids = rules.value.rules.map((rule) => rule.id);
@@ -1054,11 +1056,7 @@ export const RulesTabNoDeps = Html.component({
     FailedChangeRules: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) => {
-    const folders = AsyncResult.isSuccess(h.queries.folders)
-      ? h.queries.folders.value.folders.filter(
-          (folder) => folder.kind === "custom"
-        )
-      : [];
+    const folders = customFoldersOf(h.queries.folders);
 
     const rules = keepLoaded(h.queries.rules);
 
@@ -1185,21 +1183,12 @@ function RuleRow(
     .key(rule.id)
     .class("mx-org-row mx-rule")
     .children(
-      Switch(h, {
-        props: { checked: rule.enabled, disabled: !canEdit },
-        onToggle: ({ checked }) =>
+      SwitchControl(h, {
+        checked: rule.enabled,
+        disabled: !canEdit,
+        label: `${rule.enabled ? "Turn off" : "Turn on"} ${rule.name}`,
+        onToggle: (checked) =>
           RulesTabMessage.ToggledRule({ ruleId: rule.id, enabled: checked }),
-        view: (parts) =>
-          parts
-            .root(
-              h.button
-                .class("switch")
-                .attr(
-                  "aria-label",
-                  `${rule.enabled ? "Turn off" : "Turn on"} ${rule.name}`
-                )
-            )
-            .children(parts.thumb(h.span.class("thumb"))),
       }),
       h.div
         .class("grow")

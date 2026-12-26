@@ -234,7 +234,7 @@ function loaded(queries: {
 /** The owner's name, a team's handle, and whether the viewer may change the addresses. */
 function ownerOf(
   props: Props,
-  directory: AsyncResult.AsyncResult<
+  answer: AsyncResult.AsyncResult<
     {
       readonly users: readonly {
         readonly id: string;
@@ -252,6 +252,8 @@ function ownerOf(
   >
 ) {
   const team = props.owner === "team";
+
+  const directory = keepLoaded(answer);
 
   if (!AsyncResult.isSuccess(directory)) {
     return { name: "", slug: null, manageable: team };
@@ -788,6 +790,10 @@ function MailboxFace(
     .children(face.text);
 }
 
+/** What stands for "no icon" and "no color" among the choices. */
+const INITIALS = "initials";
+const AUTO = "auto";
+
 /** A team inbox's icon and colour, with how the mail app will show them. */
 function faceFields(
   h: Html.H<Msg>,
@@ -820,33 +826,42 @@ function faceFields(
     ),
     h.div.class("mbx-face-pick").children(
       h.span.class("l").id(h.id("icon")).children("Icon"),
-      h.div
-        .class("mbx-emojis")
-        .attrs({ role: "group", "aria-labelledby": h.id("icon") })
-        .children(
-          h.button
-            .key("none")
-            .class("mbx-emoji none")
-            .attrs({
-              type: "button",
-              "aria-pressed": icon === "" ? "true" : "false",
-            })
-            .disabled(busy)
-            .on("click", AddressPanelMessage.PickedIcon({ icon: "" }))
-            .children("Initials"),
-          suggestedIcons.map((emoji) =>
-            h.button
-              .key(emoji)
-              .class("mbx-emoji")
-              .attrs({
-                type: "button",
-                "aria-pressed": icon === emoji ? "true" : "false",
-              })
-              .disabled(busy)
-              .on("click", AddressPanelMessage.PickedIcon({ icon: emoji }))
-              .children(emoji)
-          )
-        ),
+      RadioGroup(h, {
+        key: "icons",
+        props: {
+          // One typed below is none of these.
+          value: icon === "" ? INITIALS : icon,
+          items: [INITIALS, ...suggestedIcons].map((value) => ({ value })),
+          disabled: busy,
+        },
+        onEmit: {
+          Picked: ({ value }) =>
+            AddressPanelMessage.PickedIcon({
+              icon: value === INITIALS ? "" : value,
+            }),
+        },
+        view: (group) =>
+          group
+            .root(
+              h.div.class("mbx-emojis").attr("aria-labelledby", h.id("icon"))
+            )
+            .children(
+              group
+                .radio({
+                  element: h.button.key(INITIALS).class("mbx-emoji none"),
+                  value: INITIALS,
+                })
+                .children("Initials"),
+              suggestedIcons.map((emoji) =>
+                group
+                  .radio({
+                    element: h.button.key(emoji).class("mbx-emoji"),
+                    value: emoji,
+                  })
+                  .children(emoji)
+              )
+            ),
+      }),
       TextField(h, {
         key: "icon",
         label: "Or type an emoji",
@@ -859,36 +874,51 @@ function faceFields(
     ),
     h.div.class("mbx-face-pick").children(
       h.span.class("l").id(h.id("colour")).children("Color"),
-      h.div
-        .class("mbx-swatches")
-        .attrs({ role: "group", "aria-labelledby": h.id("colour") })
-        .children(
-          h.button
-            .key("auto")
-            .class("mbx-swatch auto")
-            .attrs({
-              type: "button",
-              "aria-pressed": form.color === null ? "true" : "false",
-              title: "Automatic",
-            })
-            .disabled(busy)
-            .on("click", AddressPanelMessage.PickedColor({ color: null }))
-            .children("Auto"),
-          mailboxColors.map((color) =>
-            h.button
-              .key(color)
-              .class("mbx-swatch")
-              .attrs({
-                type: "button",
-                "aria-pressed": form.color === color ? "true" : "false",
-                "aria-label": mailboxPalette[color].label,
-                title: mailboxPalette[color].label,
-              })
-              .style({ "--swatch": mailboxPalette[color].background })
-              .disabled(busy)
-              .on("click", AddressPanelMessage.PickedColor({ color }))
-          )
-        )
+      RadioGroup(h, {
+        key: "colors",
+        props: {
+          value: form.color ?? AUTO,
+          items: [AUTO, ...mailboxColors].map((value) => ({ value })),
+          disabled: busy,
+        },
+        onEmit: {
+          Picked: ({ value }) =>
+            AddressPanelMessage.PickedColor({
+              color: mailboxColors.find((color) => color === value) ?? null,
+            }),
+        },
+        view: (group) =>
+          group
+            .root(
+              h.div
+                .class("mbx-swatches")
+                .attr("aria-labelledby", h.id("colour"))
+            )
+            .children(
+              group
+                .radio({
+                  element: h.button
+                    .key(AUTO)
+                    .class("mbx-swatch auto")
+                    .attr("title", "Automatic"),
+                  value: AUTO,
+                })
+                .children("Auto"),
+              mailboxColors.map((color) =>
+                group.radio({
+                  element: h.button
+                    .key(color)
+                    .class("mbx-swatch")
+                    .attrs({
+                      "aria-label": mailboxPalette[color].label,
+                      title: mailboxPalette[color].label,
+                    })
+                    .style({ "--swatch": mailboxPalette[color].background }),
+                  value: color,
+                })
+              )
+            ),
+      })
     )
   );
 }

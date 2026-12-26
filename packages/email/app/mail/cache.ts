@@ -21,10 +21,7 @@ import type {
   Mailbox,
   MailFolder,
 } from "../../shared/api/mail-schemas.ts";
-import {
-  conversationFolder,
-  DRAFTS_FOLDER_ID,
-} from "../../shared/folder-order.ts";
+import { DRAFTS_FOLDER_ID } from "../../shared/folder-order.ts";
 
 export const Place = Schema.Struct({
   mailboxState: Schema.optional(MailboxState),
@@ -218,22 +215,6 @@ export function placeAfter(
           ? before.folderId
           : update.folderId,
   };
-}
-
-/** The folder id a place is listed in; undefined when unknown, null when gone. */
-export function placeFolder(place: Place) {
-  if (place.gone) return null;
-
-  if (place.mailboxState === undefined) return undefined;
-
-  const filed: Parameters<typeof conversationFolder>[0] = {
-    mailboxState: place.mailboxState,
-    folderId: place.folderId ?? null,
-  };
-
-  if (place.hasIncoming !== undefined) filed.hasIncoming = place.hasIncoming;
-
-  return conversationFolder(filed);
 }
 
 /** Newest first, as lists are ordered (`timeline_at desc, latest_email_id desc`). */

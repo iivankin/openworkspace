@@ -109,6 +109,55 @@ test("a page that emailed guests saves once the workspace has no mail", () => {
   );
 });
 
+test("booking pages keep working after a refresh of them fails", () => {
+  const calendar = new FakeCalendar();
+  const api = calendarApi(sam, calendar.fakes());
+
+  api.answer({
+    booking: {
+      types: () => ({
+        ok: true,
+        handle: "sam",
+        base: "https://example.com/book",
+        types: [introCall],
+        teams: [],
+      }),
+      updateType: ({ payload }) => ({
+        ok: true,
+        type: { ...introCall, ...payload },
+      }),
+    },
+  });
+
+  return playApp({ url: "/settings/booking", api }, (play) =>
+    Effect.gen(function* () {
+      const toggle = role("switch", { name: /Intro call/u });
+
+      const saved = () =>
+        api.bodies("PUT", "/api/calendar/booking-types/bt_intro");
+
+      yield* play.expect(toggle).toExist();
+
+      // The connection drops right after a change is saved.
+      api.intercept((sent) =>
+        sent.method === "GET" && sent.path.startsWith("/api/calendar/")
+          ? "network"
+          : undefined
+      );
+
+      yield* play.click(toggle);
+      yield* play.expect(toggle).toExist();
+      yield* play.click(toggle);
+      expect(saved()).toHaveLength(2);
+
+      yield* play.click(role("button", { name: "Edit Intro call" }));
+      yield* play
+        .expect(role("dialog", { name: "Edit booking page" }))
+        .toExist();
+    })
+  );
+});
+
 test("a booking page opened by its address starts from the page, and its hours' zone can change", () => {
   const calendar = new FakeCalendar();
   const api = calendarApi(sam, calendar.fakes());

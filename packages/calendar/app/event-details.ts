@@ -3,13 +3,15 @@ import {
   Icon,
   linkedText,
   SelectField,
+  SwitchControl,
+  Segmented,
 } from "@open-workspace/core/ui";
 import { dateLocale } from "@open-workspace/core/ui/date-locale";
 import { Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Dialog, Switch } from "effect/ui/kit";
+import { Dialog } from "effect/ui/kit";
 import { CalendarDays, Clock, MapPin, Repeat, Users, Video, X } from "lucide";
 
 import { Calendar, Occurrence } from "../shared/api";
@@ -56,7 +58,7 @@ export const EventDetailsEvents = UiSchema.TaggedEnum({
   RequestedEdit: {},
   RequestedDelete: {},
   RequestedClose: {},
-  Notice: { message: Schema.String, failed: Schema.Boolean },
+  Notified: { message: Schema.String, failed: Schema.Boolean },
 });
 
 const DetailsModel = Schema.Struct({
@@ -138,7 +140,7 @@ export const EventDetailsNoDeps = Html.component({
         : $.model,
     SucceededAnswer: ($, { answer }) =>
       $.evolve({ answering: null }).emit(
-        EventDetailsEvents.Notice({
+        EventDetailsEvents.Notified({
           message:
             answer === "DECLINED"
               ? "You told the organizer you're not going"
@@ -150,7 +152,7 @@ export const EventDetailsNoDeps = Html.component({
       ),
     FailedAnswer: ($, { message }) =>
       $.evolve({ answering: null }).emit(
-        EventDetailsEvents.Notice({ message, failed: true })
+        EventDetailsEvents.Notified({ message, failed: true })
       ),
     ClickedEdit: ($) => $.emit(EventDetailsEvents.RequestedEdit()),
     ClickedDelete: ($) => $.emit(EventDetailsEvents.RequestedDelete()),
@@ -337,30 +339,20 @@ function details(
         .children(...linkedText(h, occurrence.description)),
     occurrence.status !== "cancelled" &&
       scopesFor(occurrence, "answer").length > 0 &&
-      h.div
-        .class("cal-rsvp")
-        .attrs({ role: "group", "aria-label": "Answer for" })
-        .children(
-          h.span.children("For"),
-          h.div.class("segm").children(
-            (
-              [
-                ["this", "This event"],
-                ["all", "Every event"],
-              ] as const
-            ).map(([value, label]) =>
-              h.button
-                .key(value)
-                .attrs({
-                  type: "button",
-                  "aria-pressed": answerFor === value ? "true" : "false",
-                })
-                .disabled(answering !== null)
-                .on("click", EventDetailsMessage.PickedAnswerFor({ value }))
-                .children(label)
-            )
-          )
-        ),
+      h.div.class("cal-rsvp").children(
+        h.span.children("For"),
+        Segmented(h, {
+          key: "answer-for",
+          label: "Answer for",
+          value: answerFor,
+          choices: [
+            ["this", "This event"],
+            ["all", "Every event"],
+          ],
+          disabled: answering !== null,
+          onPick: (value) => EventDetailsMessage.PickedAnswerFor({ value }),
+        })
+      ),
     invited &&
       occurrence.status !== "cancelled" &&
       h.div
@@ -555,26 +547,16 @@ export const DeleteEventDialogNoDeps = Html.component({
           ),
         told === "guests" &&
           !booked &&
-          Switch(h, {
-            props: { checked: model.notify, disabled: model.busy },
-            onToggle: ({ checked }) => DeleteMessage.ToggledNotify({ checked }),
-            view: (parts) =>
-              h.label
-                .class("cal-toggle")
-                .children(
-                  parts
-                    .root(
-                      h.button
-                        .class("switch switch-sm")
-                        .attr(
-                          "aria-label",
-                          "Email the guests that it's cancelled"
-                        )
-                    )
-                    .children(parts.thumb(h.span.class("thumb"))),
-                  h.span("Email the guests that it's cancelled")
-                ),
-          })
+          h.label.class("cal-toggle").children(
+            SwitchControl(h, {
+              checked: model.notify,
+              disabled: model.busy,
+              small: true,
+              label: "Email the guests that it's cancelled",
+              onToggle: (checked) => DeleteMessage.ToggledNotify({ checked }),
+            }),
+            h.span("Email the guests that it's cancelled")
+          )
       ),
     });
   },

@@ -135,13 +135,8 @@ export const NODES: Record<NodeName, NodeSpec> = {
   storedImage: spec("storedImage", "inline", null, { atom: true }),
 };
 
-export const isBlockName = (name: NodeName) => NODES[name].group === "block";
-
 export const isListName = (name: NodeName) =>
   name === "bulletList" || name === "orderedList";
-
-export const isCellName = (name: NodeName) =>
-  name === "tableCell" || name === "tableHeader";
 
 /** Default attributes per node type (every attribute the type has). */
 export const DEFAULT_ATTRS: Record<

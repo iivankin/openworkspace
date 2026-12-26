@@ -11,7 +11,7 @@ import {
   Validation,
 } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Button, FormFocusInvalid, Switch, ToastProvider } from "effect/ui/kit";
+import { Button, FormFocusInvalid, ToastProvider } from "effect/ui/kit";
 import {
   ChevronLeft,
   KeyRound,
@@ -56,8 +56,10 @@ import { CopyButton } from "../../ui/copy-button.ts";
 import { dialogOf, StepDialog } from "../../ui/dialog-route.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
 import { FormDialog } from "../../ui/form-dialog.ts";
+import { keepLoaded } from "../../ui/keep-loaded.ts";
 import { RefetchQuery } from "../../ui/refetch-query.ts";
 import { RefreshFailed } from "../../ui/refresh-failed.ts";
+import { SwitchControl } from "../../ui/switch-control.ts";
 import { TextField } from "../../ui/text-field.ts";
 import { addToast } from "../../ui/toast.ts";
 import {
@@ -1155,31 +1157,21 @@ function permissionsCard(
           )
       ),
       h.div.class("checks").children(
-        Switch(h, {
-          props: { checked: powers.role === "admin", disabled: !editable },
-          onToggle: ({ checked }) =>
-            PersonMessage.ToggledAdministrator({ checked }),
-          view: (parts) =>
-            h.div
-              .class("check-row")
-              .children(
-                h.span
-                  .class("grow")
-                  .children(
-                    h.b.id("administrator-label").children("Administrator"),
-                    h.small(
-                      "Workspace settings, sign-in, and everything below."
-                    )
-                  ),
-                parts
-                  .root(
-                    h.button
-                      .class("switch")
-                      .attr("aria-labelledby", "administrator-label")
-                  )
-                  .children(parts.thumb(h.span.class("thumb")))
-              ),
-        }),
+        h.div.class("check-row").children(
+          h.span
+            .class("grow")
+            .children(
+              h.b.id("administrator-label").children("Administrator"),
+              h.small("Workspace settings, sign-in, and everything below.")
+            ),
+          SwitchControl(h, {
+            checked: powers.role === "admin",
+            disabled: !editable,
+            labelledBy: "administrator-label",
+            onToggle: (checked) =>
+              PersonMessage.ToggledAdministrator({ checked }),
+          })
+        ),
         powers.role === "member" &&
           available.map((permission) =>
             h.label
@@ -1263,7 +1255,7 @@ function sessionsCard(
     .attr("aria-label", "Signed in now")
     .children(
       h.h5("Signed in now"),
-      AsyncResult.match(sessions, {
+      AsyncResult.match(keepLoaded(sessions), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           PersonSessionsFailed(h, {
@@ -1316,7 +1308,7 @@ function sessionsCard(
 
 /** The person's app passwords, when they have any: what each reaches, and revoking one. */
 function appPasswordsCard(h: Html.H<Msg>, passwords: AppPasswordsResult) {
-  return AsyncResult.match(passwords, {
+  return AsyncResult.match(keepLoaded(passwords), {
     onInitial: () => null,
     onFailure: () =>
       h.section
@@ -1409,29 +1401,21 @@ function editDialog(
         onBlur: PersonMessage.BlurredName(),
       }),
       person.status !== "invited" &&
-        Switch(h, {
-          props: { checked: model.active, disabled: self },
-          onToggle: ({ checked }) =>
-            PersonMessage.ToggledAccountAccess({ active: checked }),
-          view: (parts) =>
-            h.div
-              .class("f row2")
-              .children(
-                h.span.children(
-                  h.b.id("account-access-label").children("Account access"),
-                  h.small(
-                    "Turning it off signs them out on every device and ends their apps' access."
-                  )
-                ),
-                parts
-                  .root(
-                    h.button
-                      .class("switch")
-                      .attr("aria-labelledby", "account-access-label")
-                  )
-                  .children(parts.thumb(h.span.class("thumb")))
-              ),
-        })
+        h.div.class("f row2").children(
+          h.span.children(
+            h.b.id("account-access-label").children("Account access"),
+            h.small(
+              "Turning it off signs them out on every device and ends their apps' access."
+            )
+          ),
+          SwitchControl(h, {
+            checked: model.active,
+            disabled: self,
+            labelledBy: "account-access-label",
+            onToggle: (checked) =>
+              PersonMessage.ToggledAccountAccess({ active: checked }),
+          })
+        )
     ),
   });
 }

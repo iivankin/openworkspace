@@ -1,3 +1,4 @@
+import { Redacted, Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
 import { X } from "lucide";
@@ -6,17 +7,23 @@ import { Icon } from "../components/icon.ts";
 import { CopyButton } from "./copy-button.ts";
 
 /**
+ * A secret in a Model or a message: logs show `<redacted>`, and history never
+ * keeps it. The view alone reads it.
+ */
+export const Secret = Schema.Redacted(Schema.String);
+
+/**
  * The one way a secret shown only once is handed over (a webhook's signing
  * secret, an app's client secret): a dialog that stays until it's closed.
- * The caller owns the secret (keep it out of history with `restore`) and
- * gets `onClose` for Esc, the backdrop, × and Done.
+ * The caller owns the secret (`restore` clears it, so the rest of the page
+ * still comes back) and gets `onClose` for Esc, the backdrop, × and Done.
  */
 export const OneTimeSecretDialog = <M>(
   h: Html.H<M>,
   options: {
     readonly key: string;
     /** The secret; null closes the dialog. */
-    readonly secret: string | null;
+    readonly secret: typeof Secret.Type | null;
     /** What it is, e.g. "signing secret". */
     readonly what: string;
     /** Where it goes, e.g. "the receiving service". */
@@ -84,12 +91,18 @@ export const OneTimeSecretDialog = <M>(
                     options.what.charAt(0).toUpperCase() + options.what.slice(1)
                   ),
               h.div.class("secret-box").children(
-                h.code.class("code").children(options.secret ?? ""),
+                h.code
+                  .class("code")
+                  .children(
+                    options.secret === null
+                      ? ""
+                      : Redacted.value(options.secret)
+                  ),
                 options.secret !== null &&
                   CopyButton(h, {
                     key: `${options.key}-copy`,
                     props: {
-                      text: options.secret,
+                      text: Redacted.value(options.secret),
                       label: `Copy ${options.what}`,
                     },
                   })

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  resolveDomainAddress,
+  resolveAddress,
   settleAddressText,
   splitAddressText,
-} from "../../app/ui/domain-address.ts";
-import type { DomainAddressState } from "../../app/ui/domain-address.ts";
+} from "../../app/ui/domain-address-field.ts";
+import type { DomainAddress } from "../../app/ui/domain-address-field.ts";
 
 const one = ["example.com"];
 const several = ["example.com", "example.org", "example.co"];
@@ -15,7 +15,7 @@ const empty = (domain = "example.com") =>
     text: "",
     domain,
     rejectedDomain: null,
-  }) satisfies DomainAddressState;
+  }) satisfies DomainAddress;
 
 describe("address fields on the workspace's mail domains", () => {
   it("splits typed or pasted text at its first @", () => {
@@ -31,17 +31,19 @@ describe("address fields on the workspace's mail domains", () => {
   });
 
   it("builds the address on the picked domain", () => {
-    expect(resolveDomainAddress({ ...empty(), text: "ada" }, one)).toEqual({
+    expect(resolveAddress({ ...empty(), text: "ada" }, one)).toEqual({
       address: "ada@example.com",
-      domain: "example.com",
       error: null,
       refusal: null,
     });
     expect(
-      resolveDomainAddress({ ...empty("example.org"), text: "ada" }, several)
-        .address
+      resolveAddress({ ...empty("example.org"), text: "ada" }, several).address
     ).toBe("ada@example.org");
-    expect(resolveDomainAddress(empty(), one).address).toBeNull();
+    expect(resolveAddress(empty(), one)).toEqual({
+      address: null,
+      error: null,
+      refusal: "Enter the part before the @",
+    });
   });
 
   it("moves a full address on a listed domain into the local part and the picker", () => {
@@ -64,33 +66,31 @@ describe("address fields on the workspace's mail domains", () => {
       domain: "example.com",
       rejectedDomain: "gmail.com",
     });
-    expect(resolveDomainAddress(settled, one)).toEqual({
+    expect(resolveAddress(settled, one)).toEqual({
       address: null,
-      domain: "example.com",
       error:
         "gmail.com isn't a workspace domain. Use an address at example.com.",
-      refusal: "Use an address at example.com",
+      refusal: "Use an address at example.com.",
     });
     expect(
-      resolveDomainAddress(
+      resolveAddress(
         settleAddressText(empty(), "ada@gmail.com", several),
         several
       ).refusal
     ).toBe(
-      "Use an address on one of the workspace's domains: example.com, example.org, example.co"
+      "Use an address on one of the workspace's domains: example.com, example.org, example.co."
     );
   });
 
   it("blocks text that names another domain while it is still being typed", () => {
     const typing = { ...empty(), text: "ada@gmai" };
-    expect(resolveDomainAddress(typing, one)).toMatchObject({
+    expect(resolveAddress(typing, one)).toMatchObject({
       address: null,
       error: null,
-      refusal: "Use an address at example.com",
+      refusal: "Use an address at example.com.",
     });
     expect(
-      resolveDomainAddress({ ...empty(), text: "ada@example.org" }, several)
-        .address
+      resolveAddress({ ...empty(), text: "ada@example.org" }, several).address
     ).toBe("ada@example.org");
   });
 });

@@ -1,6 +1,5 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Switch } from "effect/ui/kit";
 import { Download, ExternalLink, KeyRound, TriangleAlert } from "lucide";
 
 import type {
@@ -20,6 +19,7 @@ import { CopyButton } from "../../ui/copy-button.ts";
  * the components pass values and messages in.
  */
 import { dateLocale } from "../../ui/date-locale.ts";
+import { SwitchControl } from "../../ui/switch-control.ts";
 import type { AccessTeamDraft, testSignIn } from "./app-form.ts";
 import {
   accessTeamOrder,
@@ -258,21 +258,14 @@ export const SwitchRow = <M>(
     readonly onToggle: (checked: boolean) => M;
   }
 ) =>
-  Switch(h, {
-    props: { checked: options.checked, disabled: options.disabled ?? false },
-    onToggle: ({ checked }) => options.onToggle(checked),
-    view: (parts) =>
-      h.label
-        .class("switch-row")
-        .children(
-          h.span
-            .class("grow")
-            .children(h.b(options.label), h.small(options.detail)),
-          parts
-            .root(h.button.class("switch"))
-            .children(parts.thumb(h.span.class("thumb")))
-        ),
-  });
+  h.label.class("switch-row").children(
+    h.span.class("grow").children(h.b(options.label), h.small(options.detail)),
+    SwitchControl(h, {
+      checked: options.checked,
+      disabled: options.disabled,
+      onToggle: options.onToggle,
+    })
+  );
 
 /**
  * "Who can sign in?": the teams whose members may. When the app is told

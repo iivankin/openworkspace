@@ -224,11 +224,11 @@ test("a team inbox takes an emoji and a colour, and saves only those", () => {
       );
       yield* play.expect(inside(editor, text("Use one emoji"))).toExist();
 
-      yield* play.click(inside(editor, role("button", { name: "🛟" })));
-      yield* play.click(inside(editor, role("button", { name: "Peach" })));
+      yield* play.click(inside(editor, role("radio", { name: "🛟" })));
+      yield* play.click(inside(editor, role("radio", { name: "Peach" })));
       yield* play
-        .expect(inside(editor, role("button", { name: "Peach" })))
-        .toHaveAttribute("aria-pressed", "true");
+        .expect(inside(editor, role("radio", { name: "Peach" })))
+        .toHaveAttribute("aria-checked", "true");
       yield* play.click(
         inside(editor, role("button", { name: "Save address" }))
       );

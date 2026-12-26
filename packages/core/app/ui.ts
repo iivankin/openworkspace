@@ -33,7 +33,11 @@ export { Brand } from "./components/brand.ts";
 
 export { TextField, verbatim } from "./ui/text-field.ts";
 
+export { Segmented } from "./ui/segmented.ts";
+
 export { SelectField } from "./ui/select-field.ts";
+
+export { SwitchControl } from "./ui/switch-control.ts";
 
 export { DateTimeField } from "./ui/date-time-field.ts";
 
@@ -90,6 +94,8 @@ export { discardQuestion, GuardedDialog } from "./ui/guarded-dialog.ts";
 export { dialogOf, StepDialog, StepSearch } from "./ui/dialog-route.ts";
 
 export { CopyButton } from "./ui/copy-button.ts";
+
+export { Secret } from "./ui/one-time-secret-dialog.ts";
 
 export {
   changeAddress,

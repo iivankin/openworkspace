@@ -6,6 +6,7 @@ import { Html } from "effect/ui/html";
 
 import { CoreClient } from "../services/core-client.ts";
 import { SessionTag } from "../session/get-bootstrap.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 
 /** GET /api/auth/apps: the single sign-on apps the person's teams admit them to. */
 export class GetLaunchableApps extends UiHttpApi.QueryService<GetLaunchableApps>()(
@@ -49,7 +50,7 @@ export const HomeAppsNoDeps = Html.component({
   init: () => null,
   update: ($) => $.model,
   view: (h) => {
-    const result = h.queries.apps;
+    const result = keepLoaded(h.queries.apps);
     const apps = AsyncResult.isSuccess(result) ? result.value.apps : [];
 
     if (apps.length === 0) return h.span.attr("hidden", "");

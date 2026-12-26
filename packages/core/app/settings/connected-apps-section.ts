@@ -17,6 +17,7 @@ import { ActionFailed } from "../ui/action-failed.ts";
 import { EmptyState, LoadingRows, PageHeader } from "../ui/blocks.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.ts";
 import { FailedLoad } from "../ui/failed-load.ts";
+import { keepLoaded } from "../ui/keep-loaded.ts";
 import { addToast } from "../ui/toast.ts";
 import { ConnectedAppsTag, GetConnectedApps } from "./account-queries.ts";
 import { fullDate, shortDate } from "./format.ts";
@@ -132,7 +133,7 @@ export const ConnectedAppsSectionNoDeps = Html.component({
           title: "The app wasn't disconnected",
           message: model.error,
         }),
-      AsyncResult.match(h.queries.apps, {
+      AsyncResult.match(keepLoaded(h.queries.apps), {
         onInitial: () => LoadingRows(h, 2),
         onFailure: () =>
           ConnectedAppsFailed(h, {

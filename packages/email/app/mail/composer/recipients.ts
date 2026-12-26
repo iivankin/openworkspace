@@ -158,15 +158,6 @@ function hasInvalidRecipientInput(value: RecipientFieldValue) {
   return parseComposerRecipients(value.input).invalidParts.length > 0;
 }
 
-export type ValidatedComposerRecipients = {
-  to: string[];
-  cc: string[];
-  bcc: string[];
-  replyTo: string | undefined;
-  count: number;
-  error: string | null;
-};
-
 const recipientErrors = {
   address: "Check the recipient addresses",
   empty: "Add at least one recipient in To, Cc, or Bcc",

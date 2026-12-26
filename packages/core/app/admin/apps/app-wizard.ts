@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Struct } from "effect";
+import { Effect, Option, Redacted, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -13,6 +13,8 @@ import { ActionFailed } from "../../ui/action-failed.ts";
 import { LoadingRows } from "../../ui/blocks.ts";
 import { FailedLoad } from "../../ui/failed-load.ts";
 import { keepLoaded } from "../../ui/keep-loaded.ts";
+import { Secret } from "../../ui/one-time-secret-dialog.ts";
+import { Segmented } from "../../ui/segmented.ts";
 import { verbatim } from "../../ui/text-field.ts";
 import { GetAdminState } from "../admin-queries.ts";
 import type { SamlValues } from "./app-form.ts";
@@ -119,7 +121,7 @@ export const AppWizardMessage = UiSchema.TaggedEnum({
   SubmittedWizard: {},
   SucceededCreateApp: {
     created: Created,
-    secret: Schema.NullOr(Schema.String),
+    secret: Schema.NullOr(Secret),
   },
   FailedCreateApp: { message: Schema.String },
   ClickedOpenApp: {},
@@ -129,7 +131,7 @@ type Message = typeof AppWizardMessage.Type;
 
 /** What the wizard tells the page: a new app's client secret, shown once there. */
 export const AppWizardEvents = UiSchema.TaggedEnum({
-  ReceivedSecret: { secret: Schema.String },
+  ReceivedSecret: { secret: Secret },
 });
 
 const protocols = [
@@ -321,7 +323,10 @@ export const AppWizard = Html.component({
                   onSuccess: (result) =>
                     AppWizardMessage.SucceededCreateApp({
                       created: { ...created, id: result.clientId },
-                      secret: result.clientSecret,
+                      secret:
+                        result.clientSecret === null
+                          ? null
+                          : Redacted.make(result.clientSecret),
                     }),
                   onFailure: (error) =>
                     AppWizardMessage.FailedCreateApp({
@@ -657,26 +662,16 @@ function MetadataImport(h: Html.H<Message>, model: MetadataModel) {
         .children(
           "Paste the app's metadata URL or its XML. You can also type the values below yourself."
         ),
-      h.div
-        .class("segm")
-        .attr("role", "group")
-        .attr("aria-label", "Metadata source")
-        .children(
-          h.button
-            .attrs({
-              type: "button",
-              "aria-pressed": model.metadataMode === "url" ? "true" : "false",
-            })
-            .on("click", AppWizardMessage.PickedMetadataMode({ mode: "url" }))
-            .children("Metadata URL"),
-          h.button
-            .attrs({
-              type: "button",
-              "aria-pressed": model.metadataMode === "xml" ? "true" : "false",
-            })
-            .on("click", AppWizardMessage.PickedMetadataMode({ mode: "xml" }))
-            .children("Metadata XML")
-        ),
+      Segmented(h, {
+        key: "metadata-mode",
+        label: "Metadata source",
+        value: model.metadataMode,
+        choices: [
+          ["url", "Metadata URL"],
+          ["xml", "Metadata XML"],
+        ],
+        onPick: (mode) => AppWizardMessage.PickedMetadataMode({ mode }),
+      }),
       model.metadataMode === "url"
         ? h.input
             .class("input code")

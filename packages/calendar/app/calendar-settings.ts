@@ -8,12 +8,14 @@ import {
   RefetchQuery,
   SelectField,
   StepDialog,
+  SwitchControl,
+  Segmented,
 } from "@open-workspace/core/ui";
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Switch, ToastProvider } from "effect/ui/kit";
+import { ToastProvider } from "effect/ui/kit";
 import { Plus, Upload } from "lucide";
 
 import type { Calendar, Preferences } from "../shared/api";
@@ -196,22 +198,16 @@ function preferencesCard(
     ),
     h.div.class("cal-pref f").children(
       h.span.class("l").attr("id", h.id("week")).children("Weeks start on"),
-      h.div
-        .class("segm")
-        .attrs({ role: "group", "aria-labelledby": h.id("week") })
-        .children(
-          (["monday", "sunday"] as const).map((value) =>
-            h.button
-              .key(value)
-              .attrs({
-                type: "button",
-                "aria-pressed":
-                  preferences.weekStart === value ? "true" : "false",
-              })
-              .on("click", CalendarSettingsMessage.PickedWeekStart({ value }))
-              .children(value === "monday" ? "Monday" : "Sunday")
-          )
-        )
+      Segmented(h, {
+        key: "week",
+        labelledBy: h.id("week"),
+        value: preferences.weekStart,
+        choices: [
+          ["monday", "Monday"],
+          ["sunday", "Sunday"],
+        ],
+        onPick: (value) => CalendarSettingsMessage.PickedWeekStart({ value }),
+      })
     ),
     h.div.class("cal-pref f").children(
       h.label
@@ -231,31 +227,22 @@ function preferencesCard(
       })
     ),
     preferences.mailEvents !== null &&
-      Switch(h, {
-        props: { checked: preferences.mailEvents },
-        onToggle: ({ checked }) =>
-          CalendarSettingsMessage.ToggledMailEvents({ checked }),
-        view: (parts) =>
-          h.div
-            .class("cal-pref cal-pref-switch")
-            .children(
-              h.span
-                .class("grow")
-                .children(
-                  h.b.id(h.id("mail-events")).children("Appointments in mail"),
-                  h.small(
-                    "Show “Add to calendar” above messages that give a time: bookings, visits, flights. Read from the message's calendar file or markup, and by AI when your workspace turns it on."
-                  )
-                ),
-              parts
-                .root(
-                  h.button
-                    .class("switch")
-                    .attr("aria-labelledby", h.id("mail-events"))
-                )
-                .children(parts.thumb(h.span.class("thumb")))
-            ),
-      })
+      h.div.class("cal-pref cal-pref-switch").children(
+        h.span
+          .class("grow")
+          .children(
+            h.b.id(h.id("mail-events")).children("Appointments in mail"),
+            h.small(
+              "Show “Add to calendar” above messages that give a time: bookings, visits, flights. Read from the message's calendar file or markup, and by AI when your workspace turns it on."
+            )
+          ),
+        SwitchControl(h, {
+          checked: preferences.mailEvents,
+          labelledBy: h.id("mail-events"),
+          onToggle: (checked) =>
+            CalendarSettingsMessage.ToggledMailEvents({ checked }),
+        })
+      )
   );
 }
 

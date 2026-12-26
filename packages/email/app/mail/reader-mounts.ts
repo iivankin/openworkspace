@@ -1,39 +1,23 @@
 /** What the reader watches on the page: a message read, the open top, the reply's place. */
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { Mount } from "effect/ui";
+import { HtmlMount } from "effect/ui/html";
 
 /** Reports when a message has been on screen long enough to count as read. */
 export const WatchRead = Mount.make(
   "mail/WatchRead",
   { args: { id: Schema.String } },
   (node: HTMLElement, { id }) =>
-    Effect.callback<string>((resume) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const visible = entries.some((entry) => entry.isIntersecting);
-
-          if (visible && timer === undefined) {
-            timer = setTimeout(() => {
-              observer.disconnect();
-              resume(Effect.succeed(id));
-            }, 600);
-          } else if (!visible && timer !== undefined) {
-            clearTimeout(timer);
-            timer = undefined;
-          }
-        },
-        { threshold: [0, 0.4] }
-      );
-
-      observer.observe(node);
-
-      return Effect.sync(() => {
-        clearTimeout(timer);
-        observer.disconnect();
-      });
-    })
+    // Any of it: a long message never shows much of itself at once.
+    HtmlMount.onScreen(node, {}).pipe(
+      Stream.switchMap((onScreen) =>
+        onScreen
+          ? Stream.fromEffect(Effect.as(Effect.sleep("600 millis"), id))
+          : Stream.empty
+      ),
+      Stream.runHead,
+      Effect.as(id)
+    )
 );
 
 /**

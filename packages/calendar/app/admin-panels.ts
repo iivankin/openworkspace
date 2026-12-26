@@ -172,7 +172,7 @@ export const TeamCalendarPanelNoDeps = Html.component({
             ColorChoices(h, {
               labelledBy: h.id("color"),
               value: calendar.color,
-              disabled: model.busy,
+              busy: model.busy,
               onPick: (color) => TeamCalendarMessage.PickedColor({ color }),
             })
           ),
@@ -250,8 +250,10 @@ export const TeamBookingPanelNoDeps = Html.component({
     ClickedOpen: ($, { dialog }) =>
       $.run(StepDialog.make({ dialog }).pipe(Command.asNoop)),
     ToggledEnabled: ($, { id, enabled }) => {
-      const type = AsyncResult.isSuccess($.queries.booking)
-        ? $.queries.booking.value.types.find((item) => item.id === id)
+      const booking = keepLoaded($.queries.booking);
+
+      const type = AsyncResult.isSuccess(booking)
+        ? booking.value.types.find((item) => item.id === id)
         : undefined;
 
       if (type === undefined) return $.model;
