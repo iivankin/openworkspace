@@ -9,7 +9,7 @@ import { oidcIssuer } from "./keys";
 const ISSUER_REL = "http://openid.net/specs/connect/1.0/issuer";
 
 /**
- * WebFinger (RFC 7033) on the workspace's domains, where `webfinger` is on:
+ * WebFinger (RFC 7033) on the workspace's domains, unless `webfinger` is off:
  * an app given someone's address (Tailscale) asks the address's domain who
  * signs them in, and gets the OIDC issuer. Every address on a workspace
  * domain gets the same answer, whether or not it exists, so nothing can be

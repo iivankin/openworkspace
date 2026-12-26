@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { WorkspaceModuleInfra } from "@open-workspace/core/alchemy";
 import { Random } from "alchemy/Random";
 import { Effect } from "effect";
@@ -52,8 +53,8 @@ const packageDir = resolve(import.meta.dirname, "..");
  * pages email no one; everything else works.
  *
  * Its data is in the workspace's D1 database. Reminders go out from a cron
- * that runs every minute. The booking form uses Cloudflare Turnstile when
- * `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set at deploy.
+ * that runs every minute. The deploy makes a Cloudflare Turnstile widget for
+ * the booking form; `alchemy dev` has none.
  */
 export function Calendar(props: CalendarProps = {}) {
   const bookingHostname = bookingHostnameOf(props.bookingHostname);
@@ -75,19 +76,30 @@ export function Calendar(props: CalendarProps = {}) {
         // Encrypts the app password in a configuration profile's link;
         // minted once, kept in state.
         const linkKey = yield* Random("CalendarLinkKey", { bytes: 32 });
+        const bindings = { CALENDAR_LINK_KEY: linkKey.text };
+
+        // `alchemy dev` (http) attaches no hostnames, so the pages stay at
+        // /book there, and creates nothing in the account.
+        if (!origin.startsWith("https://")) {
+          return { ...bindings, BOOKING_HOSTNAME: "" };
+        }
+
+        const widget = yield* Cloudflare.Turnstile.Widget("BookingForm", {
+          domains: [
+            new URL(origin).hostname,
+            ...(bookingHostname === null ? [] : [bookingHostname]),
+          ],
+          mode: "managed",
+        });
 
         return {
-          CALENDAR_LINK_KEY: linkKey.text,
-          // Only on a deploy (https): `alchemy dev` attaches no hostnames,
-          // so the pages stay at /book there.
-          BOOKING_HOSTNAME:
-            bookingHostname !== null && origin.startsWith("https://")
-              ? bookingHostname
-              : "",
+          ...bindings,
+          BOOKING_HOSTNAME: bookingHostname ?? "",
+          TURNSTILE_SITE_KEY: widget.sitekey,
+          TURNSTILE_SECRET_KEY: widget.secret,
         };
       }),
     crons: [REMINDER_CRON],
-    secrets: ["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"],
     aiFeatures: {
       mail_events:
         "Finding appointments in incoming mail, to offer adding them to the calendar",

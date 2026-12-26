@@ -17,9 +17,11 @@ const ask = (query: string) =>
 const DOMAIN = "secondary.test";
 
 describe("WebFinger", () => {
-  afterEach(() => hooks.call("webfinger", false));
+  afterEach(() => hooks.call("webfinger", true));
 
-  it("is not there unless alchemy.run.ts turns it on", async () => {
+  it("is not there when alchemy.run.ts turns it off", async () => {
+    await hooks.call("webfinger", false);
+
     const response = await ask(
       `resource=${encodeURIComponent(`acct:anyone@${DOMAIN}`)}`
     );
@@ -29,8 +31,6 @@ describe("WebFinger", () => {
   });
 
   it("names the OIDC issuer for any address on a workspace domain, and nothing for others", async () => {
-    await hooks.call("webfinger", true);
-
     const resource = `acct:no-such-person@${DOMAIN.toUpperCase()}`;
 
     const response = await ask(

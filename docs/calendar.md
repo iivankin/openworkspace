@@ -40,6 +40,7 @@ chat and a 30-minute meeting.
 - Guests see times in their own time zone, only when you're free.
 - Bookings go on your calendar. With **Send emails from** set, guests get an
   invitation and can move or cancel the booking.
+- A Cloudflare Turnstile check keeps bots off the form. The deploy sets it up.
 
 To serve the pages on a domain of their own, set `bookingHostname`:
 

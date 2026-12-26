@@ -431,6 +431,8 @@ const turnstileOn = (env: Env) =>
 
 async function turnstilePassed(c: Context<AppEnv>, token: string) {
   if (!turnstileOn(c.env)) return true;
+
+  if (!token) return false;
   const body = new FormData();
   body.set("secret", c.env.TURNSTILE_SECRET_KEY ?? "");
   body.set("response", token);
@@ -713,7 +715,7 @@ function formPage(
 <label class="field"><b>Email address <i>*</i></b><input name="email" type="email" required maxlength="254" autocomplete="email" value="${escape(values.email ?? "")}"></label>
 <label class="field"><b>Additional notes</b><textarea name="notes" maxlength="2000" placeholder="Please share anything that will help prepare for our meeting.">${escape(values.notes ?? "")}</textarea></label>
 <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
-${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
+${siteKey ? `<div class="cf-turnstile" data-sitekey="${escape(siteKey)}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><noscript><p>Turn on JavaScript to book: it checks that you're a person.</p></noscript>` : ""}
 <div class="form-foot"><a class="btn" href="${days}">Back</a><button class="btn btn-brand" type="submit">Confirm</button></div></form></section></div>`,
     200,
     true

@@ -71,8 +71,8 @@ To use an API token instead of a browser login, set `CLOUDFLARE_API_TOKEN` and
 token missing a permission fails partway through. Give it:
 
 - **Account:** Workers Scripts, D1, Workers R2 Storage, Queues, Containers,
-  Cloudflare Images, Email Routing Addresses, Email Sending, Account API Tokens
-  (the deploy makes tokens of its own), all **Edit**; Account Settings
+  Cloudflare Images, Email Routing Addresses, Email Sending, Turnstile, Account
+  API Tokens (the deploy makes tokens of its own), all **Edit**; Account Settings
   **Read**; with the `cloudflare` AI provider, Workers AI and AI Gateway
   **Read**.
 - **Zone**, for the hostname's zone and each mail domain: Zone **Read**; DNS,

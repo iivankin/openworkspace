@@ -5,6 +5,23 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Upgrade notes
+
+- If one of your domains answers WebFinger itself, as a Mastodon server does,
+  set `webfinger: false` in `alchemy.run.ts` before you update.
+- If you deploy a workspace with the calendar using an API token, give the
+  token **Turnstile: Edit**.
+
+### Changed
+
+- WebFinger is on by default, so apps such as Tailscale find your workspace
+  from an address on your domains.
+- The deploy creates the Turnstile check on the calendar's booking form.
+  `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.env` are no longer
+  read.
+
 ## 0.11.0 — 2026-12-26
 
 ### Upgrade notes

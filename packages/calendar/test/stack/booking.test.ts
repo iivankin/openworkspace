@@ -150,6 +150,30 @@ describe("booking pages", () => {
     ]);
   });
 
+  it("takes no booking without an answer from the form's Turnstile widget", async () => {
+    const start = at(4 * 24 + 10);
+
+    const form = await worker.fetch(`${ORIGIN}${page}?slot=${start}&tz=UTC`, {
+      headers: { "x-test-turnstile": "1" },
+    });
+
+    expect(await form.text()).toContain('data-sitekey="site-key"');
+
+    const refused = await worker.fetch(`${ORIGIN}${page}?tz=UTC`, {
+      method: "POST",
+      headers: { "x-test-turnstile": "1" },
+      body: new URLSearchParams({
+        slot: String(start),
+        name: "Bot",
+        email: "bot@example.net",
+      }),
+      redirect: "manual",
+    });
+
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("Confirm you&#39;re a person");
+  });
+
   it("books a time once, however many guests ask for it at the same moment", async () => {
     const answers = await Promise.all([
       book(at(14), "First", "first@example.net"),

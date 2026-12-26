@@ -194,7 +194,9 @@ export type OpenWorkspaceProps = {
    * `domains`, with this workspace as the OIDC issuer, for apps that find
    * who signs someone in from their address (Tailscale). The deploy routes
    * only that path of each domain to the Worker; the site there is
-   * untouched, but the domain must be proxied by Cloudflare.
+   * untouched, but the domain must be proxied by Cloudflare. On by default;
+   * `false` leaves the path to the site, for a domain that answers
+   * WebFinger itself (Mastodon).
    */
   webfinger?: boolean;
   /** Module infrastructure, e.g. `Email()`. */
@@ -906,7 +908,7 @@ const deployWorkspace = (props: OpenWorkspaceProps & WorkspaceDevProps) =>
       const { hostname } = new URL(origin);
 
       const served = [
-        { paths: props.webfinger ? ["/.well-known/webfinger"] : [] },
+        { paths: config.webfinger ? ["/.well-known/webfinger"] : [] },
         ...modules.map((module) => module.onDomains?.(config) ?? {}),
       ];
 

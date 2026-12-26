@@ -576,7 +576,7 @@ export const wellKnownRoutes = new Hono<AppEnv>()
 
     return c.json(authorizationServerMetadata(oidcIssuer(c.env)));
   })
-  // On the workspace's domains too, where alchemy.run.ts turns it on.
+  // On the workspace's domains too, unless alchemy.run.ts turns it off.
   .get("/webfinger", webfinger)
   // Browser-based MCP clients (MCP Inspector) read all of these cross-origin.
   .options("/*", (c) => corsPreflight(c, "*", "GET, OPTIONS"))

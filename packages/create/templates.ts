@@ -308,9 +308,8 @@ ${
 The calendar (\`Calendar()\` in \`alchemy.run.ts\`) keeps its data in the
 workspace's database and sends reminders from a cron that runs every minute.
 Booking pages are at https://${answers.hostname}/book; phones and desktop
-calendar apps connect over CalDAV with an app password. Set
-\`TURNSTILE_SITE_KEY\` and \`TURNSTILE_SECRET_KEY\` in \`.env\` to protect the
-booking form with Cloudflare Turnstile.
+calendar apps connect over CalDAV with an app password. A Cloudflare
+Turnstile widget the deploy creates protects the booking form.
 `
     : ""
 }
@@ -356,13 +355,6 @@ export function envFile(input: {
     "",
     "# Optional:",
     ...(input.modules?.includes("email") ? ["# SPAMHAUS_DQS_KEY="] : []),
-    ...(input.modules?.includes("calendar")
-      ? [
-          "# Cloudflare Turnstile on the booking form:",
-          "# TURNSTILE_SITE_KEY=",
-          "# TURNSTILE_SECRET_KEY=",
-        ]
-      : []),
     "# SCIM tokens of single sign-on apps declared in alchemy.run.ts, e.g. GRAFANA_SCIM_TOKEN=",
     "",
   ].join("\n");

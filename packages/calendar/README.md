@@ -46,9 +46,7 @@ account ends their subscription links. Confirmations go to the
 address a guest types, which no one checks, so they carry only the
 host's words (not the guest's name or notes), one address may book a host
 three times a day, and a guest may move a booking five times. The booking
-form uses Cloudflare Turnstile
-when the optional secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`
-are set.
+form has a Cloudflare Turnstile widget, which the deploy makes.
 
 The first time a person opens their booking pages, they get a link made from
 their name, which is theirs for good, and two pages, a 15-minute chat and a 30-minute meeting.

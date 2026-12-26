@@ -3,6 +3,9 @@ import { clearBucket, testWorker } from "@open-workspace/core/testing/worker";
 /** A test request naming the booking pages' own hostname, as `Calendar({ bookingHostname })` sets it on a deploy. */
 const BOOKING_HOSTNAME_HEADER = "x-test-booking-hostname";
 
+/** A test request for a Worker with a Turnstile widget, as a deploy makes one. */
+const TURNSTILE_HEADER = "x-test-turnstile";
+
 const withHooks = testWorker({
   reset: async (env) => {
     await clearBucket(env.MAIL_STORAGE);
@@ -23,7 +26,14 @@ export default function calendarTestWorker(
 
       return handlers.fetch(
         request,
-        hostname === null ? env : { ...env, BOOKING_HOSTNAME: hostname },
+        {
+          ...env,
+          ...(hostname !== null && { BOOKING_HOSTNAME: hostname }),
+          ...(request.headers.has(TURNSTILE_HEADER) && {
+            TURNSTILE_SITE_KEY: "site-key",
+            TURNSTILE_SECRET_KEY: "secret-key",
+          }),
+        },
         ctx
       );
     },

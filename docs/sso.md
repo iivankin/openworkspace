@@ -52,12 +52,15 @@ https://mail.example.com/.well-known/openid-configuration
 ### Apps that find the issuer from an address
 
 Some apps, such as Tailscale, find who signs a person in from their address
-with WebFinger at `https://<domain>/.well-known/webfinger`. To answer it, set
-`webfinger: true` in alchemy.run.ts. The deploy routes only this path of each
-of your `domains` to the workspace and leaves any site there as it is. The
-domain must be proxied by Cloudflare and must not be another Worker's custom
-domain. Every address on your domains gets the workspace as its issuer,
-whether or not the person exists.
+with WebFinger at `https://<domain>/.well-known/webfinger`. The workspace
+answers it. The deploy routes only this path of each of your `domains` to the
+workspace and leaves any site there as it is. The domain must be proxied by
+Cloudflare and must not be another Worker's custom domain. Every address on
+your domains gets the workspace as its issuer, whether or not the person
+exists.
+
+If a domain answers WebFinger itself, as a Mastodon server does, set
+`webfinger: false` in alchemy.run.ts.
 
 ## SAML
 

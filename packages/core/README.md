@@ -40,7 +40,7 @@ export default Alchemy.Stack(
 | `ai`          | AI providers and the features that use them.                 |
 | `backups`     | Daily snapshots to a bucket of their own, e.g. `{}`.         |
 | `signIn`      | Hardware passkeys or device-bound sessions only.             |
-| `webfinger`   | WebFinger on each domain, for apps such as Tailscale.        |
+| `webfinger`   | `false` turns off WebFinger on each domain (Tailscale).      |
 | `modules`     | Workspace modules, such as `Email()`.                        |
 | `ssoApps`     | Single sign-on apps declared in code.                        |
 | `webhooks`    | Webhook endpoints declared in code.                          |

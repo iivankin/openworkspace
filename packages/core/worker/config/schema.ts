@@ -233,7 +233,7 @@ export const workspaceConfigSchema = z
     /** WebFinger on each domain (worker/oidc/webfinger.ts). */
     webfinger: z
       .boolean()
-      .default(false)
+      .default(true)
       .describe(
         "Answer WebFinger on each domain with the OIDC issuer, for apps that find who signs someone in from their address (Tailscale)"
       ),
