@@ -5,6 +5,25 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## 0.11.4 — 2026-12-26
+
+### Changed
+
+- A new-mail notification waits up to a day for a phone that is offline. It
+  was dropped after 15 minutes.
+- The AI spam check sees what the sender's organization sent the mailbox
+  before, so product news, newsletters and offers from services you use stay
+  out of Spam, and so do sign-in notices and one-time codes.
+
+### Fixed
+
+- The browser tab names the page you're on: Home, Calendar, a section of
+  Settings, or an open conversation's subject. It said only the workspace's
+  name, and the folder's for a conversation.
+- A device whose browser dropped its push subscription, as iOS can, gets
+  notifications again the next time the app starts, without a question. Only a
+  browser that wants a click for it still asks.
+
 ## 0.11.3 — 2026-12-26
 
 ### Changed
