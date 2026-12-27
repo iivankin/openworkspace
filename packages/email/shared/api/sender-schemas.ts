@@ -342,7 +342,7 @@ export const MessageSecurity = Schema.Struct({
   warnings: Schema.Array(SecurityWarning),
   /** First message from this external address, and this mailbox never wrote to it. */
   firstTimeSender: Schema.Boolean,
-  /** Reply-To points at another organization than From (and the message is not from a list). */
+  /** Reply-To points at another organization than From (and isn't the mailing list itself). */
   replyToMismatch: Schema.NullOr(
     Schema.Struct({ address: Schema.String, domain: Schema.String })
   ),

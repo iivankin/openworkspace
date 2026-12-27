@@ -375,6 +375,58 @@ describe("trust boundary", () => {
     ]);
   });
 
+  it.each([
+    [
+      "the same organization",
+      "a@news.vendor.example",
+      ["b@vendor.example"],
+      null,
+      null,
+    ],
+    [
+      "elsewhere",
+      "a@vendor.example",
+      ["b@other.example"],
+      null,
+      "b@other.example",
+    ],
+    [
+      "the list itself",
+      "a@vendor.example",
+      ["Team@lists.example"],
+      "team@lists.example",
+      null,
+    ],
+    [
+      "elsewhere, through a list",
+      "a@vendor.example",
+      ["team@lists.example", "b@other.example"],
+      "team@lists.example",
+      "b@other.example",
+    ],
+    [
+      "the author, from a list that writes itself into From",
+      "team@lists.example",
+      ["a@vendor.example"],
+      "team@lists.example",
+      null,
+    ],
+  ])(
+    "warns when Reply-To leads away from the sender: %s",
+    (_, fromAddress, replyTo, listPostAddress, warned) => {
+      expect(
+        messageSecurity({
+          fromAddress,
+          authentication: null,
+          listUnsubscribe: null,
+          workspaceDomains: ["acme.example"],
+          replyTo,
+          listPostAddress,
+        }).replyToMismatch?.address ?? null
+      ).toBe(warned);
+    }
+  );
+
   it("softens a DMARC failure on forwarded mail with a passing ARC chain", () => {
     const raw = [
       ...cloudflareBlock([

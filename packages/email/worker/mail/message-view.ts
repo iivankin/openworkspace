@@ -70,7 +70,7 @@ export function emailSecurity(
     intel: storedSenderIntel(email.senderIntelJson),
     history: history[from.address.toLocaleLowerCase()] ?? null,
     replyTo: email.replyToJson.map((item) => item.address),
-    listId: email.listId,
+    listPostAddress: email.listPostAddress,
     delivery: email.deliveryJson ?? null,
     trusted: Boolean(status?.trustedAt) && !status?.block,
   });

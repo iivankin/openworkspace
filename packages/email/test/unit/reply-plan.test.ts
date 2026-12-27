@@ -146,7 +146,7 @@ describe("buildReplyPlan", () => {
     });
   });
 
-  it("answers a mailing list post to the list, and privately to its author, never to Reply-To", () => {
+  it("answers a mailing list post to the list, and privately to its author, not to a Reply-To that is the list", () => {
     expect(
       plan({
         from: ["anna@example.net"],
@@ -187,6 +187,30 @@ describe("buildReplyPlan", () => {
         { mode: "reply", label: "Reply", to: ["anna@example.net"], cc: [] },
       ],
     });
+  });
+
+  it("answers where Reply-To asks, but for the list's own address", () => {
+    const reply = (input: Parameters<typeof plan>[0]) =>
+      plan({ to: ["sam@example.test"], ...input }).actions[0]?.to;
+
+    // A tracker's notification: a List-ID with nowhere to post.
+    expect(
+      reply({
+        from: ["notify@tracker.example"],
+        replyTo: ["issue+key@tracker.example"],
+        listId: "project.tracker.example",
+      })
+    ).toEqual(["issue+key@tracker.example"]);
+
+    // A list that writes itself into From names the author in Reply-To.
+    expect(
+      reply({
+        from: ["team@lists.example.net"],
+        replyTo: ["Team@lists.example.net", "anna@example.net"],
+        listId: "team.lists.example.net",
+        listPost: "team@lists.example.net",
+      })
+    ).toEqual(["anna@example.net"]);
   });
 
   it("continues sent mail to its recipients, each once", () => {

@@ -129,14 +129,15 @@ export function buildReplyPlan(
 
   // List managers commonly rewrite Reply-To to the list itself. A private
   // reply must still target the actual author; List-Post is handled separately.
-  const replyTargets = uniqueAddresses(
-    email.listId
-      ? email.fromJson
-      : email.replyToJson.length
-        ? email.replyToJson
-        : email.fromJson,
-    isOwn
+  const replyTo = email.replyToJson.filter(
+    (item) =>
+      !email.listId ||
+      !email.listPostAddress ||
+      normalizeAddress(item.address) !== normalizeAddress(email.listPostAddress)
   );
+
+  const answered = replyTo.length ? replyTo : email.fromJson;
+  const replyTargets = uniqueAddresses(answered, isOwn);
 
   const visibleParticipants = uniqueAddresses(
     [...email.fromJson, ...email.toJson, ...email.ccJson],
@@ -144,15 +145,7 @@ export function buildReplyPlan(
   );
 
   const replyAllParticipants = uniqueAddresses(
-    [
-      ...(email.listId
-        ? email.fromJson
-        : email.replyToJson.length
-          ? email.replyToJson
-          : email.fromJson),
-      ...email.toJson,
-      ...email.ccJson,
-    ],
+    [...answered, ...email.toJson, ...email.ccJson],
     isOwn
   );
 

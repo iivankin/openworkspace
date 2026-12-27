@@ -49,19 +49,23 @@ const warningOrder: Record<SecurityWarning["kind"], number> = {
 
 /**
  * The first Reply-To address whose organizational domain differs from the
- * From organizational domain. Mailing lists legitimately redirect replies.
+ * From organizational domain. A list may direct replies to itself, and one
+ * that writes itself into From names the author there.
  */
 export function replyToMismatch(input: {
   fromAddress: string;
   replyTo: readonly string[];
-  listId: string | null;
+  listPostAddress: string | null;
 }) {
-  if (input.listId) return null;
+  const list = input.listPostAddress?.toLowerCase();
+
+  if (list && list === input.fromAddress.toLowerCase()) return null;
   const fromOrg = organizationalDomain(input.fromAddress);
 
   if (!fromOrg) return null;
 
   for (const address of input.replyTo) {
+    if (address.toLowerCase() === list) continue;
     const domain = organizationalDomain(address);
 
     if (domain && domain !== fromOrg) {
@@ -87,7 +91,7 @@ export function securityWarnings(input: {
   internalNames: ReadonlyMap<string, string>;
   history: SenderHistory | null;
   replyTo?: readonly string[];
-  listId?: string | null;
+  listPostAddress?: string | null;
   delivery?: DeliveryFacts | null;
   /** Trusted senders keep only danger-level warnings. */
   trusted?: boolean;
@@ -168,7 +172,7 @@ export function securityWarnings(input: {
   const mismatch = replyToMismatch({
     fromAddress: input.fromAddress,
     replyTo: input.replyTo ?? [],
-    listId: input.listId ?? null,
+    listPostAddress: input.listPostAddress ?? null,
   });
 
   if (mismatch) {
@@ -202,7 +206,7 @@ export function messageSecurity(input: {
   intel?: SenderIntel | null;
   history?: SenderHistory | null;
   replyTo?: readonly string[];
-  listId?: string | null;
+  listPostAddress?: string | null;
   delivery?: DeliveryFacts | null;
   trusted?: boolean;
 }) {
@@ -255,7 +259,7 @@ export function messageSecurity(input: {
       internalNames: input.internalNames ?? new Map(),
       history,
       replyTo: input.replyTo,
-      listId: input.listId,
+      listPostAddress: input.listPostAddress,
       delivery: input.delivery,
       trusted,
     }),
@@ -269,7 +273,7 @@ export function messageSecurity(input: {
     replyToMismatch: replyToMismatch({
       fromAddress: input.fromAddress,
       replyTo: input.replyTo ?? [],
-      listId: input.listId ?? null,
+      listPostAddress: input.listPostAddress ?? null,
     }),
     trusted,
   } satisfies MessageSecurity;

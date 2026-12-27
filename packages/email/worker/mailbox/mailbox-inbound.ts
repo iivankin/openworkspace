@@ -339,7 +339,7 @@ export async function inboundSenderSignals(
       outboundCount: history?.outboundCount ?? 0,
     },
     replyTo: (email.replyToJson ?? []).map((item) => item.address),
-    listId: email.listId ?? null,
+    listPostAddress: email.listPostAddress ?? null,
     delivery,
     trusted,
   });
