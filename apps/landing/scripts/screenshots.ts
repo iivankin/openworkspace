@@ -2,11 +2,11 @@
 
 /**
  * Retakes the app's screenshots on the landing page and in the README from the
- * local demo: `bun run dev` at the repository root, then
+ * local demo with the calendar: `bun run dev` in packages/calendar, then
  * `bun run --cwd apps/landing screenshots` (SCREENSHOTS_URL if the demo isn't
- * on http://localhost:5173). It signs in to the seeded demo, adds the SSO apps
+ * on http://localhost:5174). It signs in to the seeded demo, adds the SSO apps
  * the pictures show if they are missing, and sets which conversations are read.
- * `-- --readme` retakes only the README's picture, `-- --og` only the link
+ * `-- --readme` retakes only the README's pictures, `-- --og` only the link
  * preview's, which needs no demo.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -16,7 +16,7 @@ import { chromium } from "playwright";
 import type { BrowserContextOptions, Page } from "playwright";
 import sharp from "sharp";
 
-const base = process.env.SCREENSHOTS_URL ?? "http://localhost:5173";
+const base = process.env.SCREENSHOTS_URL ?? "http://localhost:5174";
 const root = new URL("../../../", import.meta.url).pathname;
 const images = `${root}apps/landing/public/images`;
 const schemes = ["light", "dark"] as const;
@@ -39,6 +39,8 @@ async function signedIn(options: BrowserContextOptions) {
   const context = await browser.newContext({
     deviceScaleFactor: 2,
     reducedMotion: "reduce",
+    // The calendar's week is made in UTC, and keeps the zone it's first opened in.
+    timezoneId: "UTC",
     ...options,
   });
 
@@ -67,10 +69,13 @@ async function signedIn(options: BrowserContextOptions) {
   });
   const page = await context.newPage();
   await page.goto(`${base}/`);
-  await page
-    .getByRole("button", { name: "Open the demo as an administrator" })
-    .click();
-  await page.waitForURL(/\/mail\//u);
+
+  const open = page.getByRole("button", {
+    name: "Open the demo as an administrator",
+  });
+
+  await open.click();
+  await open.waitFor({ state: "hidden" });
 
   // Sam's own folders right after Inbox (the demo sign-in resets the order).
   const order = await page.request.put(
@@ -514,24 +519,51 @@ for (const scheme of readmeOnly ? [] : schemes) {
   await page.context().close();
 }
 
-// The README's picture, last: opening Kai's conversation reads it. The app
+// The README's pictures, last: opening Kai's conversation reads it. The app
 // is light only.
-for (const scheme of ["light"] as const) {
-  const page = await signedIn({
+{
+  const readme = {
     viewport: { width: 1440, height: 860 },
-    colorScheme: scheme,
+    colorScheme: "light" as const,
+  };
+
+  // The demo's mail came in the last hours: where that was the morning.
+  // (Etc/GMT-9 is nine hours ahead of UTC.)
+  const ahead = 14 - new Date().getUTCHours();
+
+  const mail = await signedIn({
+    ...readme,
+    timezoneId: `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`,
   });
 
-  await openConversation(page, "The craft behind fast software");
+  await openConversation(mail, "The craft behind fast software");
   // Kai's message too, not only the reply.
-  await page
+  await mail
     .getByText("I kept thinking about our conversation")
     .first()
     .click();
-  await settle(page);
+  await settle(mail);
+  await webp(
+    await mail.screenshot(),
+    `${root}.github/assets/mail.webp`,
+    undefined,
+    undefined,
+    88
+  );
+  await mail.context().close();
+
+  // Wednesday morning of the week the demo was made in, with the standup next.
+  const wednesday = new Date();
+  wednesday.setUTCDate(
+    wednesday.getUTCDate() - ((wednesday.getUTCDay() + 6) % 7) + 2
+  );
+  wednesday.setUTCHours(9, 40, 0, 0);
+  const page = await signedIn(readme);
+  await page.clock.setFixedTime(wednesday);
+  await visit(page, "/calendar");
   await webp(
     await page.screenshot(),
-    `${root}.github/assets/mail-${scheme}.webp`,
+    `${root}.github/assets/calendar.webp`,
     undefined,
     undefined,
     88

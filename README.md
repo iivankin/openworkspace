@@ -5,7 +5,7 @@
 <h1 align="center">OpenWorkspace</h1>
 
 <p align="center">
-  Team mail, passkey sign-in, and single sign-on for your other apps,<br>
+  Team mail, a calendar, passkey sign-in, and single sign-on for your other apps,<br>
   deployed to your own Cloudflare account.
 </p>
 
@@ -22,7 +22,7 @@
   <a href="https://openworkspace.dev/docs/development">Development</a>
 </p>
 
-<img src=".github/assets/mail-light.webp" alt="The OpenWorkspace mail app: a mailbox list, an inbox, and an open conversation with two messages.">
+<img src=".github/assets/mail.webp" alt="Mail in OpenWorkspace: your own and a shared mailbox, an inbox, and an open conversation with two messages.">
 
 ## Features
 
@@ -43,6 +43,8 @@
 - Everything runs in your Cloudflare account on Workers, D1, Durable Objects,
   R2, Queues, the Images binding, Email Service, and Containers. There is no
   per-seat pricing.
+
+<img src=".github/assets/calendar.webp" alt="The calendar in OpenWorkspace: a week with a standup, a design review and focus time, and a team's shared calendar.">
 
 ## Quick start
 

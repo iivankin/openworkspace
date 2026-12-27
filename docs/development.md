@@ -102,12 +102,13 @@ Pushes to `master` that change the site or `docs/` deploy it
 (`.github/workflows/landing.yml`). To deploy by hand, run `bun run deploy` in
 `apps/landing`.
 
-The site's screenshots, its link preview (`og.png`) and the README's picture
+The site's screenshots, its link preview (`og.png`) and the README's pictures
 come from the local demo. If you change what they show, retake them all while
-`bun run dev` is running:
+the demo with the calendar (`bun run dev` in `packages/calendar`) is running:
 
 ```sh
 bun run --cwd apps/landing screenshots
+bun run --cwd apps/landing screenshots --readme  # only the README's
 ```
 
 ## Release
