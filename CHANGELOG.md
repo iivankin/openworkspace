@@ -5,7 +5,7 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
-## Unreleased
+## 0.11.5 — 2026-12-27
 
 ### Fixed
 
