@@ -3,9 +3,13 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { TagRecord } from "@open-workspace/core/alchemy";
+import {
+  CnameRecord,
+  EmailRouting,
+  EmailSending,
+  TagRecord,
+} from "@open-workspace/core/alchemy";
 import type { WorkspaceModuleInfra } from "@open-workspace/core/alchemy";
-import { adopt } from "alchemy/AdoptPolicy";
 import { AlchemyContext } from "alchemy/AlchemyContext";
 import { Random } from "alchemy/Random";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
@@ -409,6 +413,7 @@ export function Email(props: EmailInfraProps = {}) {
         // own: a subdomain's would take the parent zone's mail, and removing
         // it would turn routing off there. So each domain must be a zone.
         const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
+        const zones: { domain: string; zoneId: string }[] = [];
 
         for (const domain of config.domains) {
           const zone = yield* Cloudflare.Zone.findZoneByName({
@@ -423,55 +428,29 @@ export function Email(props: EmailInfraProps = {}) {
               )
             );
           }
+
+          zones.push({ domain, zoneId: zone.id });
         }
 
         const { queueId: deliveryQueueId } = yield* deliveryEventsQueue;
 
-        for (const domain of config.domains) {
+        for (const { domain, zoneId } of zones) {
           const id = domain.replaceAll(".", "-");
 
-          const routing = yield* Cloudflare.Email.Routing(`Routing-${id}`, {
-            zone: domain,
-          });
+          const routing = yield* EmailRouting(`Routing-${id}`, { zoneId });
 
           yield* Cloudflare.Email.CatchAll(`CatchAll-${id}`, {
             zone: routing.zoneId,
             actions: [{ type: "worker", value: [workerName] }],
           });
-          yield* Cloudflare.Email.SendingSubdomain(`Sending-${id}`, {
-            zoneId: routing.zoneId,
-            name: domain,
-          });
-          yield* Cloudflare.Queues.Subscription(`DeliveryEvents-${id}`, {
-            source: { type: "email.sending", zoneId: routing.zoneId, domain },
-            events: deliveryEvents,
-            queueId: deliveryQueueId,
-          });
 
-          if (mtaSts) {
-            // Cloudflare's policy id, which it changes with the policy. A
-            // domain set up by Cloudflare's guide has this CNAME already, so
-            // it is adopted and, as it may be theirs, kept when MTA-STS goes.
-            yield* Cloudflare.DNS.Record(`MtaSts-${id}`, {
-              zoneId: routing.zoneId,
-              name: `_mta-sts.${domain}`,
-              type: "CNAME",
-              content: EMAIL_ROUTING_MTA_STS,
-              proxied: false,
-            }).pipe(adopt(true), RemovalPolicy.retain(true));
-
-            yield* TagRecord(`TlsReports-${id}`, {
-              zoneId: routing.zoneId,
-              name: `_smtp._tls.${domain}`,
-              version: "TLSRPTv1",
-              append: {
-                rua: reportUris("tls-reports", domain, mtaSts.reports),
-              },
-            });
-          }
+          // Before sending is on: Cloudflare then gives a domain without a
+          // DMARC record one that rejects, which would turn away the mail of
+          // the domain's other senders, and never takes it back.
+          let sendingZone = routing.zoneId;
 
           if (dmarc) {
-            yield* TagRecord(`Dmarc-${id}`, {
+            const record = yield* TagRecord(`Dmarc-${id}`, {
               zoneId: routing.zoneId,
               name: `_dmarc.${domain}`,
               version: "DMARC1",
@@ -482,6 +461,45 @@ export function Email(props: EmailInfraProps = {}) {
                 : { defaults: { p: "none" } }),
               append: {
                 rua: reportUris("dmarc-reports", domain, dmarc.reports),
+              },
+            });
+
+            sendingZone = record.zoneId;
+          }
+
+          const sending = yield* EmailSending(`Sending-${id}`, {
+            zoneId: sendingZone,
+            name: domain,
+          });
+
+          yield* Cloudflare.Queues.Subscription(`DeliveryEvents-${id}`, {
+            // Its name, not `domain`: only a domain that sends has events, so
+            // this waits for sending to be on.
+            source: {
+              type: "email.sending",
+              zoneId: routing.zoneId,
+              domain: sending.name,
+            },
+            events: deliveryEvents,
+            queueId: deliveryQueueId,
+          });
+
+          if (mtaSts) {
+            // Cloudflare's policy id, which it changes with the policy. A
+            // domain set up by Cloudflare's guide has this CNAME already,
+            // and keeps it when MTA-STS or the workspace goes.
+            yield* CnameRecord(`MtaStsRecord-${id}`, {
+              zoneId: routing.zoneId,
+              name: `_mta-sts.${domain}`,
+              target: EMAIL_ROUTING_MTA_STS,
+            });
+
+            yield* TagRecord(`TlsReports-${id}`, {
+              zoneId: routing.zoneId,
+              name: `_smtp._tls.${domain}`,
+              version: "TLSRPTv1",
+              append: {
+                rua: reportUris("tls-reports", domain, mtaSts.reports),
               },
             });
           }

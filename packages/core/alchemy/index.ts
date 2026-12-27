@@ -38,6 +38,12 @@ export { Webhook } from "./webhooks.ts";
 
 export type { WebhookProps } from "./webhooks.ts";
 
+export { CnameRecord } from "./cname-record.ts";
+
+export type { CnameRecordProps } from "./cname-record.ts";
+
+export { EmailRouting, EmailSending } from "./email-domain.ts";
+
 export { TagRecord } from "./tag-records.ts";
 
 export type { TagRecordProps } from "./tag-records.ts";

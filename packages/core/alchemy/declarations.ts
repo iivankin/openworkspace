@@ -1,6 +1,11 @@
+import { Resolver } from "node:dns/promises";
+import { request } from "node:https";
+import type { LookupFunction } from "node:net";
+
 import { Action } from "alchemy";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import { getDomain } from "tldts";
 import { z } from "zod";
 
 export type WorkspaceDeclarationsInput = {
@@ -28,6 +33,81 @@ const answer = z.object({
 const ATTEMPTS = 12;
 const RETRY_MS = 5000;
 
+/**
+ * The addresses of a hostname the deploy may have only just made, from its
+ * zone's own nameservers. Any other resolver, asked before the record is
+ * there, goes on saying the name doesn't exist for half an hour: to the
+ * deploy's next tries, and to the browser that then opens the workspace.
+ */
+async function newAddresses(hostname: string) {
+  // Named here: on macOS, node:dns finds none of the system's resolvers.
+  const publicDns = new Resolver({ timeout: 3000, tries: 2 });
+
+  publicDns.setServers(["1.1.1.1", "8.8.8.8"]);
+
+  const nameservers = await publicDns.resolveNs(
+    getDomain(hostname) ?? hostname
+  );
+
+  const zone = new Resolver({ timeout: 3000, tries: 2 });
+
+  zone.setServers(await publicDns.resolve4(nameservers[0] ?? ""));
+
+  return zone.resolve4(hostname);
+}
+
+function postTo(
+  addresses: string[],
+  url: URL,
+  headers: Record<string, string>
+) {
+  const found = addresses.map((address) => ({ address, family: 4 }));
+
+  const lookup: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) callback(null, found);
+    else callback(null, addresses[0] ?? "", 4);
+  };
+
+  return new Promise<{ status: number; text: string }>((resolve, reject) => {
+    const sent = request(
+      url,
+      { method: "POST", headers, lookup, timeout: 10_000 },
+      (response) => {
+        let text = "";
+
+        response.setEncoding("utf-8");
+        response.on("data", (chunk: string) => (text += chunk));
+        response.on("error", reject);
+        response.on("end", () => {
+          resolve({ status: response.statusCode ?? 0, text });
+        });
+      }
+    );
+
+    sent.on("timeout", () => sent.destroy(new Error("No answer in time")));
+    sent.on("error", reject);
+    sent.end();
+  });
+}
+
+async function post(url: URL, headers: Record<string, string>, last: boolean) {
+  if (url.protocol === "https:") {
+    try {
+      return await postTo(await newAddresses(url.hostname), url, headers);
+    } catch (error) {
+      const code = error instanceof Error && "code" in error && error.code;
+
+      // Not there yet: the system's resolver isn't asked until the last try.
+      if (!last && (code === "ENOTFOUND" || code === "ENODATA")) throw error;
+      // Otherwise this network may allow only its own resolver or a proxy.
+    }
+  }
+
+  const response = await fetch(url, { method: "POST", headers });
+
+  return { status: response.status, text: await response.text() };
+}
+
 async function applyDeclarations(input: WorkspaceDeclarationsInput) {
   if (!input.url) {
     throw new Error("The Worker has no URL to apply the declarations at");
@@ -39,26 +119,23 @@ async function applyDeclarations(input: WorkspaceDeclarationsInput) {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     try {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one try after the other
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${Redacted.value(input.key)}` },
-      });
+      const { status, text } = await post(
+        url,
+        { authorization: `Bearer ${Redacted.value(input.key)}` },
+        attempt === ATTEMPTS
+      );
 
-      // A Worker that answers but refuses won't change its mind.
-      if (response.ok || (response.status >= 400 && response.status < 500)) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the answer to this try
-        const text = await response.text();
+      if (status === 200) return answer.parse(JSON.parse(text));
 
-        if (!response.ok) {
-          throw new Error(
-            `The Worker refused to apply the declarations (${response.status}): ${text}`
-          );
-        }
-
-        return answer.parse(JSON.parse(text));
+      // A Worker that answers but refuses won't change its mind. Cloudflare's
+      // own errors, before the domain is attached, aren't JSON.
+      if (status >= 400 && status < 500 && text.startsWith("{")) {
+        throw new Error(
+          `The Worker refused to apply the declarations (${status}): ${text}`
+        );
       }
 
-      failure = `HTTP ${response.status}`;
+      failure = `HTTP ${status}`;
     } catch (error) {
       if (
         error instanceof Error &&

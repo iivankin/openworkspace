@@ -88,7 +88,9 @@ To retire a domain cleanly:
 2. Delete the old addresses.
 3. Remove the domain from `domains` and deploy.
 
-The deploy then turns Email Routing off for the domain's zone, which also
+If Email Routing or Email Sending was on for the domain before the workspace,
+it stays on, and the catch-all goes back to what it was. Otherwise the deploy
+turns them off. For a domain added before 0.11.5 it always does, which also
 removes any Email Routing rules you made there yourself.
 
 ## Backups
@@ -296,8 +298,9 @@ modules: [Email({ mtaSts: false })],
   MTA-STS off for a domain that also receives mail elsewhere or has its own
   MTA-STS policy. The deploy doesn't replace an existing policy and stops
   instead.
-- Turning MTA-STS off leaves the `_mta-sts` record in place. Delete it if you
-  don't need it.
+- Turning MTA-STS off, or destroying the workspace, deletes the `_mta-sts`
+  record if the deploy made it. One the domain had before stays, and so does
+  one from a deploy before 0.11.5: delete it if you don't need it.
 
 ## DMARC
 

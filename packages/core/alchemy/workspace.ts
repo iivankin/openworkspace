@@ -30,7 +30,9 @@ import {
 import type { RateLimitBinding } from "../worker/lib/rate-limit-bindings.ts";
 import { buildClient } from "./client.ts";
 import type { WorkspaceModuleClient } from "./client.ts";
+import { cnameRecordProviders } from "./cname-record.ts";
 import { WorkspaceDeclarations } from "./declarations.ts";
+import { emailDomainProviders } from "./email-domain.ts";
 import { coreClasses, workerEntrySource, writeWorkerEntry } from "./entry.ts";
 import type { WorkspaceServerEntry } from "./entry.ts";
 import {
@@ -336,7 +338,9 @@ export const providers = () =>
     ssoProviders(),
     webhookProviders(),
     teamProviders(),
-    // Writes DNS through the same Cloudflare API as Cloudflare's own.
+    // Through the same Cloudflare API as Cloudflare's own.
+    cnameRecordProviders(),
+    emailDomainProviders(),
     tagRecordProviders()
   ).pipe(Layer.provideMerge(Cloudflare.providers()));
 

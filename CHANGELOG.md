@@ -5,6 +5,31 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## Unreleased
+
+### Fixed
+
+- A reply to mail with a List-ID goes where its Reply-To asks, as trackers'
+  notifications and newsletters need; it went to the From address. A Reply-To
+  that is the list itself is still left out of a private reply. A Reply-To at
+  another organization's domain is now warned about in newsletters and list
+  mail too.
+- The first deploy of a new workspace no longer fails at the end with "Could
+  not reach the Worker", or with "domain is not an enabled sending subdomain".
+  It asked for the workspace's address before the address existed, and the
+  network then went on answering that it doesn't, to the browser as well.
+- Destroying a workspace, or turning MTA-STS off, deletes the `_mta-sts`
+  record the deploy made. In workspaces deployed before this release it still
+  stays. A deploy now stops at a different CNAME there instead of replacing it.
+- Email Routing and Email Sending that were on for a domain before the workspace
+  stay on when the domain or the workspace is removed. Routing was always turned
+  off, and with it any forwarding you had. For domains deployed before this
+  release it still is.
+- A domain that already uses Email Sending no longer stops the first deploy.
+- A new domain without a DMARC record gets the documented `p=none`. Cloudflare
+  could add its own `p=reject` first, which turns away mail other services send
+  as your domain. Check `_dmarc` if you didn't set a policy.
+
 ## 0.11.4 — 2026-12-26
 
 ### Changed
