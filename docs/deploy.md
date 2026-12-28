@@ -192,3 +192,16 @@ bun create @open-workspace acme-workspace --yes \
 A scripted run needs an existing Alchemy login, or `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID`. It won't deploy while a mail domain has another
 provider's MX records.
+
+## Telemetry
+
+The wizard counts installs. When its deploy finishes, it sends one empty
+request to `openworkspace.dev`, and we keep only the number of installs per day.
+Nothing about you or your workspace is sent, and the workspace itself sends
+nothing.
+
+To opt out, set `DO_NOT_TRACK=1`:
+
+```sh
+curl -fsSL https://openworkspace.dev/install.sh | DO_NOT_TRACK=1 sh
+```

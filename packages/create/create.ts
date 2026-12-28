@@ -49,7 +49,20 @@ export function main(args: readonly string[]) {
       projectAlchemy(directory, { profile, interactive }),
     cloudflare: (auth) => cloudflareApi(auth),
     git: (directory) => startRepository(directory),
+    countInstall,
   });
+}
+
+/** Adds one to openworkspace.dev's count of installs. The request is empty, and a failed one is let go. */
+async function countInstall() {
+  try {
+    await fetch("https://openworkspace.dev/installs", {
+      method: "POST",
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // The workspace is deployed either way.
+  }
 }
 
 /** `git init` plus a first commit, in a project that isn't already inside a repository. */

@@ -12,6 +12,7 @@
  * saves one as Alchemy's would (to the first account), without a browser.
  */
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -101,10 +102,12 @@ process.exitCode = await runCreate(parsed.options, {
   env,
   interactive: interactive && !parsed.options.yes,
   install(directory) {
-    symlinkSync(
-      join(import.meta.dirname, "../node_modules"),
-      join(directory, "node_modules")
-    );
+    const modules = join(directory, "node_modules");
+
+    // It installs again once the modules are chosen.
+    if (!existsSync(modules)) {
+      symlinkSync(join(import.meta.dirname, "../node_modules"), modules);
+    }
 
     return Bun.sleep(400).then(() => ({ ok: true, output: "" }));
   },
@@ -128,6 +131,7 @@ process.exitCode = await runCreate(parsed.options, {
   },
   cloudflare: (auth) => cloudflareApi(auth, mockFetch(state)),
   git: () => Promise.resolve("committed"),
+  countInstall: () => Promise.resolve(),
 });
 
 // The session is over: its project and Alchemy home go.

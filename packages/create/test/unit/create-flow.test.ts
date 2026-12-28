@@ -670,6 +670,31 @@ describe("bun create @open-workspace", () => {
     );
   });
 
+  test.each([
+    ["a finished deploy", [], {}, true, 1],
+    ["a failed deploy", [], {}, false, 0],
+    ["a project that isn't deployed", ["--no-deploy"], {}, true, 0],
+    ["DO_NOT_TRACK", [], { DO_NOT_TRACK: "1" }, true, 0],
+  ] as const)(
+    "counts installs: %s",
+    async (_case, flags, env, deployResult, installs) => {
+      const state = world({
+        environment: { token: "ci", accountId: ACME.id },
+        zones: { [ACME.id]: acmeZones },
+        deployResult,
+      });
+
+      const run = await create(
+        ["acme-workspace", "--yes", "--domains", "acme.com", ...flags],
+        [],
+        state,
+        { env }
+      );
+
+      expect(run.installs).toBe(installs);
+    }
+  );
+
   test("preserves files added to the destination while setup is running", async () => {
     const state = world({
       environment: { token: "ci", accountId: ACME.id },

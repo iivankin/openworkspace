@@ -23,9 +23,20 @@ export default Alchemy.Stack(
           "/docs.md",
           "/404",
           "/404.md",
+          "/installs",
         ],
         htmlHandling: "auto-trailing-slash",
         notFoundHandling: "404-page",
+      },
+      env: {
+        INSTALLS: Cloudflare.DurableObject("INSTALLS", {
+          className: "InstallCount",
+        }),
+      },
+      // A log of every request would hold the address it came from.
+      observability: {
+        enabled: true,
+        logs: { enabled: true, invocationLogs: false },
       },
       domain: "openworkspace.dev",
     });

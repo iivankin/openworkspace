@@ -28,9 +28,46 @@ function wantsMarkdown(accept: string) {
 
 type Assets = { fetch(request: Request): Promise<Response> };
 
+type Installs = {
+  getByName(name: string): { fetch(url: string): Promise<Response> };
+};
+
+type Storage = { sql: { exec(query: string, ...values: string[]): void } };
+
+/**
+ * How many workspaces the installer deployed, by UTC day: all that's kept of
+ * its request. One object, "installs"; read it in the Cloudflare dashboard's
+ * Data Studio.
+ */
+export class InstallCount {
+  private readonly sql: Storage["sql"];
+
+  constructor(state: { storage: Storage }) {
+    this.sql = state.storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS installs (day TEXT PRIMARY KEY, count INTEGER NOT NULL)"
+    );
+  }
+
+  fetch() {
+    this.sql.exec(
+      "INSERT INTO installs (day, count) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET count = count + 1",
+      new Date().toISOString().slice(0, 10)
+    );
+
+    return new Response(null, { status: 204 });
+  }
+}
+
 export default {
-  async fetch(request: Request, env: { ASSETS: Assets }) {
+  async fetch(request: Request, env: { ASSETS: Assets; INSTALLS: Installs }) {
     const url = new URL(request.url);
+
+    // Nothing of the request itself is passed on.
+    if (url.pathname === "/installs" && request.method === "POST") {
+      return env.INSTALLS.getByName("installs").fetch(url.origin);
+    }
+
     const path = url.pathname.replace(/\/$/u, "");
     const direct = path.endsWith(".md");
     const page = !path.split("/").at(-1)?.includes(".");

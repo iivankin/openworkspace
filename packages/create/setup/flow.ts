@@ -60,6 +60,8 @@ export type CreateDeps = {
    * set), or "skipped" (no git, or the directory is already in a repository).
    */
   git(directory: string): Promise<"committed" | "initialized" | "skipped">;
+  /** Tells openworkspace.dev that one more workspace was installed, and nothing else. */
+  countInstall(): Promise<void>;
 };
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/u;
@@ -1301,6 +1303,15 @@ async function deploy(
     }
   }
 
+  // https://consoledonottrack.com
+  const counted = ["", "0"].includes(deps.env.DO_NOT_TRACK ?? "");
+
+  if (counted) {
+    ui.aside(
+      "OpenWorkspace counts installs anonymously. Learn more or opt out: https://openworkspace.dev/docs/deploy#telemetry"
+    );
+  }
+
   ui.step(
     "Deploying with Alchemy (bun run deploy). The first deploy takes a few minutes."
   );
@@ -1320,6 +1331,9 @@ async function deploy(
   }
 
   ui.success(`Deployed to ${target.account.name}.`);
+
+  if (counted) await deps.countInstall();
+
   ui.note(
     `Open ${url}
 Create the first administrator with an address at ${target.primary} and register a passkey.

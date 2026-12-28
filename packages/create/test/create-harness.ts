@@ -154,6 +154,10 @@ export class ScriptedUi implements Ui {
     this.log("●", message);
   }
 
+  aside(message: string) {
+    this.log("│", message);
+  }
+
   success(message: string) {
     this.log("◆", message);
   }
@@ -527,6 +531,8 @@ export async function create(
   const ui = new ScriptedUi(answers);
   const fetchImpl = mockFetch(state);
 
+  let installs = 0;
+
   const exitCode = await runCreate(createOptions, {
     ui,
     cwd,
@@ -550,7 +556,12 @@ export async function create(
     alchemy: (_directory, profile) => fakeAlchemy(state, profile),
     cloudflare: (auth) => cloudflareApi(auth, fetchImpl),
     git: () => Promise.resolve("committed"),
+    countInstall: () => {
+      installs += 1;
+
+      return Promise.resolve();
+    },
   });
 
-  return { exitCode, cwd, ui, transcript: ui.transcript.join("\n") };
+  return { exitCode, cwd, ui, installs, transcript: ui.transcript.join("\n") };
 }

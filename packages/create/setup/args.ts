@@ -60,7 +60,10 @@ Options:
 
 Without a terminal, or with --yes, nothing is asked, and signing in
 can't happen: it needs a Cloudflare login in your Alchemy profile (from
-an earlier run), or CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.`;
+an earlier run), or CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+
+Installs are counted anonymously; DO_NOT_TRACK=1 opts out:
+https://openworkspace.dev/docs/deploy#telemetry`;
 
 const options = {
   account: { type: "string" },

@@ -1,5 +1,7 @@
 // The terminal conversation, behind an interface so the flow can be driven
 // by a script in tests. `clackUi` is the real one.
+import { styleText } from "node:util";
+
 import * as p from "@clack/prompts";
 
 export type Choice<T extends string> = {
@@ -36,6 +38,8 @@ export type Ui = {
     required?: boolean;
   }): Promise<T[]>;
   info(message: string): void;
+  /** Small print: dimmed, without a symbol. */
+  aside(message: string): void;
   success(message: string): void;
   warn(message: string): void;
   error(message: string): void;
@@ -116,6 +120,7 @@ export const clackUi: Ui = {
       .map((option) => option.value);
   },
   info: (message) => p.log.info(message),
+  aside: (message) => p.log.message(styleText("dim", message)),
   success: (message) => p.log.success(message),
   warn: (message) => p.log.warn(message),
   error: (message) => p.log.error(message),
