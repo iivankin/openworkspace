@@ -5,6 +5,21 @@ workspace. Every package (`@open-workspace/core`, `@open-workspace/email`,
 `@open-workspace/calendar`, `@open-workspace/create`) shares one version. To update, see
 [Deploy → Update](https://openworkspace.dev/docs/deploy#update).
 
+## 0.11.6 — 2026-12-29
+
+### Added
+
+- `bun create @open-workspace` counts installs anonymously: a finished deploy
+  sends one empty request, and only the number per day is kept.
+  `DO_NOT_TRACK=1` opts out. See
+  [Telemetry](https://openworkspace.dev/docs/deploy#telemetry).
+
+### Fixed
+
+- On an iPhone, the installed app no longer opens with its header under the
+  clock, out of reach. iOS sometimes leaves the app over the whole screen; its
+  pages, messages, search and dialogs now keep below the status bar themselves.
+
 ## 0.11.5 — 2026-12-27
 
 ### Fixed
