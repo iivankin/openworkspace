@@ -550,6 +550,7 @@ body:has(.cx-window) .toasts {
   .cx-dock.has-open {
     inset: var(--viewport-top, 0px) 0 auto;
     height: var(--viewport-height, 100dvh);
+    padding-top: env(safe-area-inset-top);
     z-index: 70;
   }
   /* The page behind mustn't show around it while the keyboard moves. */

@@ -258,6 +258,8 @@
   .finder {
     grid-template-rows: none;
     padding: 0;
+    /* Results scroll under neither the clock nor the camera. */
+    border-top: env(safe-area-inset-top) solid var(--surface);
     align-items: stretch;
   }
   .fbox {

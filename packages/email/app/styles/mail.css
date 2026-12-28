@@ -1299,6 +1299,8 @@
        Send can scroll into sight; the shadow covers the page behind below it. */
     inset: var(--viewport-top, 0px) 0 auto;
     height: var(--viewport-height, 100%);
+    /* A border, not padding: the message scrolls, and must not pass under the clock. */
+    border-top: env(safe-area-inset-top) solid var(--surface);
     box-shadow: 0 60vh 0 var(--surface);
     z-index: 40;
     background: var(--surface);
